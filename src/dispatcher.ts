@@ -1,0 +1,510 @@
+/**
+ * Dispatcher (runs inside the dashboard process).
+ *  - Workers: while fewer than settings.parallel runs are active, takes the next todo task whose dependencies are done, picks engine+model
+ *    from the team table (task.model > team[task.level]), and runs it headlessly in the project folder or a fresh git worktree:
+ *      agy    --model <id> --mode accept-edits --print-timeout 900s -p "<prompt>"
+ *      claude -p "<prompt>" --model <alias> [--effort <level>] --permission-mode acceptEdits --no-session-persistence   ("opus-high" -> --model opus --effort high)
+ *    Result → task `review` (or `blocked` on failure).
+ *  - Manager: Claude (headless, with the collab MCP server attached) plans a project on request (startPlan) and, when settings.autoReview
+ *    is on, reviews tasks that reach `review`. One manager run at a time.
+ * No shell is used: arguments go straight to the executables.
+ */
+import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { COLLAB_DIR, readState, withState, type Permission, type Project, type Run, type State, type Task } from "./store.js";
+import { agyPath, claudePath, refreshModels, resolveRoute, splitClaude, type Route } from "./models.js";
+import { planPrompt, reviewPrompt, workerPrompt, chatPrompt, triagePrompt, invokedSkillsBlock, figmaBlock, type BridgeCtx, type WorkerTeamCtx } from "./prompts.js";
+import { loadWorkerSkills, loadSkillsForManager, migrateLegacySkills, skillDir, readSkillContent } from "./skills.js";
+import { peersOf, bridgeOwner, readBridge, channelSince, teamWaiting } from "./teams.js";
+import { prepareContext7Files, context7Server, type Ctx7Files } from "./context7.js";
+import { prepareAgySettings, neutralCwd } from "./sandbox.js";
+
+const RUN_TIMEOUT_S = 900;
+const MAX_ATTEMPTS = 3;
+const MANAGER_TIMEOUT_S = 1500;
+const OUTPUT_CAP = 20_000;
+const INDEX_JS = fileURLToPath(new URL("./index.js", import.meta.url));
+const PRIORITY_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
+
+interface Handle { child: ChildProcess; kind: NonNullable<Run["kind"]>; taskId: number; stopped: boolean; /** The user changed the task's status while this run was alive: stop it and leave the task alone. */ orphan?: boolean }
+const handles = new Map<number, Handle>(); // by run id
+const reviewAttempts = new Map<number, number>(); // task id → automatic reviews that left it in `review`
+let managerBackoffUntil = 0;
+
+export const isRunning = (runId: number) => handles.has(runId);
+export const managerActive = () => [...handles.values()].some(h => h.kind !== "worker");
+export const activeRunCount = () => handles.size;
+/** Set while no panel is open: running jobs finish, but nothing new is started. */
+let holdNewWork = false;
+export function setHoldNewWork(hold: boolean) { holdNewWork = hold; }
+
+function git(cwd: string, args: string[]): Promise<string> {
+  return new Promise((resolve, reject) =>
+    execFile("git", args, { cwd, windowsHide: true }, (err, stdout, stderr) => (err ? reject(new Error(stderr || err.message)) : resolve(stdout))));
+}
+
+function killTree(child: ChildProcess) {
+  if (!child.pid) return;
+  if (process.platform === "win32") execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], () => undefined);
+  else child.kill("SIGKILL");
+}
+
+/** Stops every live worker run of a task without touching the task afterwards (the user moved the task elsewhere, e.g. reopened it). */
+export function abandonTaskRuns(taskId: number): number {
+  let n = 0;
+  for (const h of handles.values()) if (h.kind === "worker" && h.taskId === taskId) { h.stopped = true; h.orphan = true; killTree(h.child); n++; }
+  return n;
+}
+
+export function stopRun(runId: number): boolean {
+  const h = handles.get(runId);
+  if (!h) return false;
+  h.stopped = true;
+  killTree(h.child);
+  return true;
+}
+
+/** Last chat messages the human operator addressed to the manager (or everyone): standing instructions for manager runs. */
+function humanNotes(s: State): string[] {
+  const humans = new Set(Object.entries(s.agents).filter(([, a]) => a.role === "human").map(([n]) => n));
+  const from = s.settings.chatContextFrom ?? 0; // /temizle and /compact hide older chat from the manager
+  return s.messages.filter(m => m.id >= from && humans.has(m.from) && (m.to === "manager" || m.to === "all")).slice(-8)
+    .map(m => `[${m.at.slice(0, 16).replace("T", " ")}] ${m.text.slice(0, 600)}`);
+}
+
+const memoryNote = (s: State) => (s.notes["manager/hafiza"]?.content ?? "").slice(0, 4000);
+
+const workerLabel = (r: Route) => (r.engine === "claude" ? `claude-${r.model}` : r.model);
+
+// ------------------------------------------------------------------ process plumbing ----
+
+interface Spawned { child: ChildProcess; read: () => string }
+
+function spawnEngine(
+  r: { engine: "agy" | "claude"; model: string }, prompt: string, cwd: string, permission: Permission,
+  manager?: { mcpConfig: string; addDirs: string[]; commands: string[]; context7?: boolean; figma?: boolean }, addDirs: string[] = [], ctx7?: Ctx7Files, agySettings?: string
+): Spawned {
+  let cmd: string, args: string[];
+  if (r.engine === "claude") {
+    cmd = claudePath();
+    const { model, effort } = splitClaude(r.model);
+    args = ["-p", prompt, "--model", model, ...(effort ? ["--effort", effort] : []), "--no-session-persistence", "--output-format", "text"];
+    if (manager) {
+      args.push("--permission-mode", "acceptEdits", "--mcp-config", manager.mcpConfig, "--strict-mcp-config",
+        "--allowedTools", "mcp__collab", ...(manager.context7 ? ["mcp__context7"] : []), ...(manager.figma ? [FIGMA_TOOLS] : []), ...manager.commands.map(c => `Bash(${c}:*)`), "--disallowedTools", "PowerShell", ...(manager.addDirs.length ? ["--add-dir", ...manager.addDirs] : []));
+    } else {
+      args.push(...(permission === "full" ? ["--dangerously-skip-permissions"] : ["--permission-mode", "acceptEdits"]));
+      if (ctx7) args.push("--mcp-config", ctx7.claudeConfig, "--strict-mcp-config", "--allowedTools", "mcp__context7");
+      if (addDirs.length) args.push("--add-dir", ...addDirs);
+    }
+  } else {
+    cmd = agyPath();
+    const perm = permission === "full" ? ["--dangerously-skip-permissions"] : permission === "sandbox" ? ["--sandbox"] : ["--mode", "accept-edits"];
+    args = ["--model", r.model, ...perm, "--print-timeout", `${RUN_TIMEOUT_S}s`, ...addDirs.flatMap(d => ["--add-dir", d]), ...(agySettings ? ["--settings", agySettings] : []), "-p", prompt];
+  }
+  const child = spawn(cmd, args, { cwd, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+  let tail = "";
+  const onData = (b: Buffer) => { tail = (tail + b.toString("utf8")).slice(-OUTPUT_CAP); };
+  child.stdout!.on("data", onData);
+  child.stderr!.on("data", onData);
+  return { child, read: () => tail };
+}
+
+/** Periodically copies the process output into the run record so the dashboard can show it live. */
+function liveFlush(actor: string, runId: number, sp: Spawned): NodeJS.Timeout {
+  let last = "";
+  return setInterval(() => {
+    const out = sp.read();
+    if (out === last) return;
+    last = out;
+    void withState(actor, "worker", s => { const r = s.runs.find(x => x.id === runId); if (r) { r.output = out; r.pid = sp.child.pid; } }).catch(() => undefined);
+  }, 4000);
+}
+
+// Same name and url as the Figma server of Claude Code's "design" plugin, so the stored Figma login is found. Only this server is given; nothing else is opened.
+const FIGMA_SERVER = "plugin:design:figma";
+const FIGMA_TOOLS = "mcp__plugin_design_figma";
+async function writeManagerMcpConfig(withContext7: boolean, withFigma = false): Promise<string> {
+  const file = path.join(COLLAB_DIR, "manager-mcp.json");
+  const servers: Record<string, unknown> = { collab: { command: process.execPath, args: [INDEX_JS], env: { AGENT_NAME: "manager", ROLE: "manager", COLLAB_DIR } } };
+  if (withContext7) servers.context7 = context7Server();
+  if (withFigma) servers[FIGMA_SERVER] = { type: "http", url: "https://mcp.figma.com/mcp" };
+  const cfg = { mcpServers: servers };
+  await fs.mkdir(COLLAB_DIR, { recursive: true });
+  await fs.writeFile(file, JSON.stringify(cfg, null, 2));
+  return file;
+}
+
+// ------------------------------------------------------------------ workers ----
+
+async function prepareWorkdir(s: State, task: Task, runId: number, label: string): Promise<{ workdir: string; branch?: string; base?: string }> {
+  const proj = s.projects[task.project ?? ""];
+  if (!proj) {
+    const dir = path.join(COLLAB_DIR, "work", "scratch");
+    await fs.mkdir(dir, { recursive: true });
+    return { workdir: dir };
+  }
+  if (proj.git && s.settings.worktrees) {
+    const base = `${label}-t${task.id}-r${runId}`;
+    const branch = `collab/${base}`.replace(/[^\w/.-]/g, "-");
+    const dir = path.join(COLLAB_DIR, "worktrees", base.replace(/[^\w.-]/g, "-"));
+    await fs.mkdir(path.dirname(dir), { recursive: true });
+    const baseCommit = (await git(proj.path, ["rev-parse", "HEAD"])).trim();
+    await git(proj.path, ["worktree", "add", "-b", branch, dir]);
+    return { workdir: dir, branch, base: baseCommit };
+  }
+  return { workdir: proj.path };
+}
+
+async function executeWorker(taskId: number, runId: number, route: Route, label: string) {
+  const s0 = await readState();
+  const task = s0.tasks.find(t => t.id === taskId)!;
+  let finished = false;
+  let flush: NodeJS.Timeout | undefined;
+  let sp: Spawned | undefined;
+  const chanBefore: { peer: string; size: number }[] = []; // CHANNEL.md sizes when the worker started, to announce what it wrote
+  const finish = async (status: "ok" | "error", note: string, taskStatus: "review" | "blocked" | "todo", branch?: string, stopped?: boolean) => {
+    if (finished) return;
+    finished = true;
+    if (flush) clearInterval(flush);
+    const orphan = handles.get(runId)?.orphan === true;
+    handles.delete(runId);
+    const out = sp?.read() ?? "";
+    for (const c of chanBefore) { // team messages the worker appended → show them in the dashboard feed
+      const added = await channelSince(task.team ?? "", c.peer, c.size).catch(() => "");
+      if (added) await withState("dispatcher", "system", s => { s.messages.push({ id: s.nextMessageId++, from: "dispatcher", to: "all", at: new Date().toISOString(), text: `Takım yazışması (${task.team} ↔ ${c.peer}):\n${added.slice(0, 700)}` }); }).catch(() => undefined);
+    }
+    await withState(label, "worker", s => {
+      const run = s.runs.find(r => r.id === runId);
+      if (run) { run.status = status; run.endedAt = new Date().toISOString(); run.output = out; delete run.pid; if (stopped) run.stopped = true; }
+      const t = s.tasks.find(x => x.id === taskId);
+      if (t && !orphan) {
+        t.status = taskStatus; t.updatedAt = new Date().toISOString();
+        if (taskStatus === "todo") t.assignee = null;
+        t.log.push({ by: label, at: new Date().toISOString(), note: note + (branch ? `\n(git dalı: ${branch})` : "") });
+      }
+    });
+  };
+  try {
+    const { workdir, branch, base } = await prepareWorkdir(s0, task, runId, label);
+    await withState(label, "worker", s => { const run = s.runs.find(r => r.id === runId); if (run) { run.workdir = workdir; if (branch) run.branch = branch; if (base) run.baseCommit = base; } });
+    const { inline: skills, index } = await loadWorkerSkills(s0, task, route.level);
+    const proj = s0.projects[task.project ?? ""];
+    const ctx7 = s0.settings.context7 ? await prepareContext7Files() : undefined;
+    const team = task.team ? s0.teams[task.team] : undefined;
+    const dirs: string[] = proj && proj.path !== workdir ? [proj.path] : [];
+    // sandbox mounts: --add-dir folders are not writable from the sandboxed terminal unless a write_file rule says so
+    const sbxRules: string[] = proj && proj.path !== workdir ? [`write_file(${path.join(proj.path, ".git")})`] : [];
+    const bridges: BridgeCtx[] = [];
+    if (team) {
+      for (const peer of peersOf(s0, team.name)) {
+        const v = await readBridge(team.name, peer);
+        const peerProj = s0.projects[s0.teams[peer]?.project ?? ""];
+        const peerPath = peerProj && peerProj.path !== proj?.path ? peerProj.path : undefined;
+        bridges.push({ peer, dir: v.dir, owner: bridgeOwner(s0, team.name, peer), api: v.api, channel: v.channel, ...(peerPath ? { peerPath } : {}) });
+        chanBefore.push({ peer, size: v.channelSize });
+        dirs.push(v.dir); sbxRules.push(`write_file(${v.dir})`); if (peerPath) { dirs.push(peerPath); sbxRules.push(`read_file(${peerPath})`); }
+      }
+    }
+    if (index.length) { dirs.push(skillDir()); sbxRules.push(`read_file(${skillDir()})`); }
+    const tc: WorkerTeamCtx | undefined = team || index.length ? { ...(team ? { team } : {}), index, skillsDir: skillDir(), bridges } : undefined;
+    // agy in sandbox mode: neutral cwd + write_file/read_file rules instead of --add-dir (see sandbox.ts for why)
+    const sbxAgy = route.engine === "agy" && s0.settings.permission === "sandbox";
+    if (sbxAgy) { sbxRules.unshift(`write_file(${workdir})`); if (proj && proj.path !== workdir) sbxRules.push(`read_file(${proj.path})`); }
+    const agySettings = route.engine === "agy" ? await prepareAgySettings({ sandbox: sbxAgy, context7: !!ctx7, extra: [...(s0.settings.sandboxAllow ?? []), ...sbxRules] }) : undefined;
+    const runCwd = sbxAgy ? await neutralCwd() : workdir;
+    sp = spawnEngine(route, workerPrompt(label, task, workdir, skills, "", proj?.conventions, s0.settings.language, !!ctx7, tc, sbxAgy, s0.notes), runCwd, s0.settings.permission, undefined, sbxAgy ? [] : [...new Set(dirs)], ctx7, agySettings);
+    const handle: Handle = { child: sp.child, kind: "worker", taskId, stopped: false };
+    handles.set(runId, handle);
+    flush = liveFlush(label, runId, sp);
+    const timer = setTimeout(() => { handle.stopped = false; killTree(sp!.child); }, (RUN_TIMEOUT_S + 30) * 1000);
+    sp.child.on("error", e => { clearTimeout(timer); void finish("error", `${route.engine} başlatılamadı: ${e.message}`, "blocked"); });
+    sp.child.on("close", code => {
+      clearTimeout(timer);
+      if (handle.stopped) return void finish("error", "Durduruldu (kullanıcı); kaldığı yerden yeniden denenecek.", "todo", branch, true);
+      const out = sp!.read().trim();
+      const summary = out.slice(-1500) || "(çıktı yok)";
+      if (code === 0 && /headless mode cannot prompt for/i.test(out)) {
+        void finish("error", `Bu gorev komut calistirma izni istedi ama izin modu buna izin vermiyor (${s0.settings.permission}). Takim > Izin modu'nu "Korumali alan" yapin ya da gorevi dosya duzenlemeye indirgeyin.\n${summary}`, "blocked", branch);
+      } else if (code === 0) {
+        const empty = out ? "" : "\nUyarı: ajan çıktı vermedi; izin reddedilmiş olabilir. Sonucu inceleyin.";
+        void finish("ok", `Tamamlandı (${route.engine}: ${route.model}, ${route.why}) — inceleme bekliyor.\n${summary}${empty}`, "review", branch);
+      } else {
+        const hint = /login|log in|sign in|auth|quota|429|rate limit|permission/i.test(out) ? `\nİpucu: ${route.engine} girişi veya kotası sorunlu olabilir.` : "";
+        void finish("error", `Çıkış kodu ${code} (${route.engine}: ${route.model}).\n${summary}${hint}`, "blocked", branch);
+      }
+    });
+  } catch (e) {
+    await finish("error", `Hazırlık hatası: ${(e as Error).message}`, "blocked");
+  }
+}
+
+const depsDone = (s: State, t: Task) => (t.dependsOn ?? []).every(id => { const d = s.tasks.find(x => x.id === id); return !d || d.status === "done"; });
+
+/** Claim up to `slots` eligible tasks atomically and start them. */
+async function startWorkers(slots: number) {
+  const known = await refreshModels("dispatcher");
+  for (let i = 0; i < slots; i++) {
+    const claimed = await withState("dispatcher", "system", s => {
+      const manual = new Set(Object.keys(s.profiles));
+      const attempts = (t: Task) => s.runs.filter(r => r.kind === "worker" && r.taskId === t.id && !r.stopped && r.id >= (t.attemptsSince ?? 0)).length;
+      for (const t of s.tasks) { // a task that failed review/ran 3 times stops here instead of burning more quota
+        if (t.status === "todo" && attempts(t) >= MAX_ATTEMPTS && (t.assignee === null || !manual.has(t.assignee))) {
+          t.status = "blocked"; t.updatedAt = new Date().toISOString();
+          t.log.push({ by: "dispatcher", at: new Date().toISOString(), note: `${MAX_ATTEMPTS} deneme sonuçsuz kaldı; otomatik çalıştırma durdu. Görevi/açıklamayı elle gözden geçirin.` });
+        }
+      }
+      const pick = s.tasks
+        .filter(t => t.status === "todo" && (t.assignee === null || !manual.has(t.assignee)) && depsDone(s, t) && teamWaiting(s, t).length === 0)
+        .sort((a, b) => (PRIORITY_RANK[a.priority ?? "medium"]! - PRIORITY_RANK[b.priority ?? "medium"]!) || a.id - b.id)[0];
+      if (!pick) return null;
+      const route = resolveRoute(pick, s.settings, known);
+      const label = workerLabel(route);
+      pick.assignee = label; pick.status = "in_progress"; pick.updatedAt = new Date().toISOString();
+      pick.log.push({ by: label, at: new Date().toISOString(), note: `Başladı (seviye ${route.level} → ${route.engine}: ${route.model} — ${route.why})` });
+      const run: Run = { id: s.nextRunId++, taskId: pick.id, agent: label, model: `${route.engine}:${route.model}`, engine: route.engine, kind: "worker",
+        project: pick.project, startedAt: new Date().toISOString(), status: "running", workdir: "", output: "" };
+      s.runs.push(run);
+      return { taskId: pick.id, runId: run.id, route, label };
+    });
+    if (!claimed) return;
+    void executeWorker(claimed.taskId, claimed.runId, claimed.route, claimed.label);
+  }
+}
+
+// ------------------------------------------------------------------ manager ----
+
+export async function listRequirementFiles(project: Project, inbox: string): Promise<{ path: string; kind: string }[]> {
+  const out: { path: string; kind: string }[] = [];
+  const add = async (dir: string, kind: string, deep: boolean) => {
+    let names: string[] = [];
+    try { names = await fs.readdir(dir); } catch { return; }
+    for (const n of names.sort()) {
+      const full = path.join(dir, n);
+      if (/\.(md|markdown|txt|pdf)$/i.test(n)) { try { if ((await fs.stat(full)).isFile()) out.push({ path: full, kind }); } catch { /* skip */ } }
+      else if (deep && /^(docs?|requirements?|spec|specs|gereksinim\w*)$/i.test(n)) await add(full, kind, false);
+    }
+  };
+  await add(inbox, "uploaded in the app", false);
+  await add(project.path, "in the project folder", true);
+  return out.slice(0, 60);
+}
+
+export const inboxDir = (project: string) => path.join(COLLAB_DIR, "projects", project.replace(/[^\w.-]/g, "_"), "inbox");
+
+async function executeManager(kind: "plan" | "review" | "chat" | "triage", prompt: string, runId: number, cwd: string, addDirs: string[], model: string, commands: string[], onDone: (ok: boolean, out: string) => Promise<void>) {
+  let finished = false;
+  let sp: Spawned | undefined;
+  let flush: NodeJS.Timeout | undefined;
+  const finish = async (ok: boolean, note: string) => {
+    if (finished) return;
+    finished = true;
+    if (flush) clearInterval(flush);
+    handles.delete(runId);
+    const out = sp?.read() ?? "";
+    await withState("manager", "manager", s => {
+      const r = s.runs.find(x => x.id === runId);
+      if (r) { r.status = ok ? "ok" : "error"; r.endedAt = new Date().toISOString(); r.output = out || note; delete r.pid; }
+    });
+    if (!ok) managerBackoffUntil = Date.now() + 3 * 60_000;
+    await onDone(ok, out || note).catch(() => undefined);
+  };
+  try {
+    const cfg = (await readState()).settings;
+    const useCtx7 = cfg.context7, useFigma = cfg.managerFigma === true;
+    const mcp = await writeManagerMcpConfig(useCtx7, useFigma);
+    sp = spawnEngine({ engine: "claude", model }, prompt, cwd, "edits", { mcpConfig: mcp, addDirs, commands, context7: useCtx7, figma: useFigma });
+    const handle: Handle = { child: sp.child, kind, taskId: 0, stopped: false };
+    handles.set(runId, handle);
+    flush = liveFlush("manager", runId, sp);
+    const timer = setTimeout(() => killTree(sp!.child), MANAGER_TIMEOUT_S * 1000);
+    sp.child.on("error", e => { clearTimeout(timer); void finish(false, `claude başlatılamadı: ${e.message}`); });
+    sp.child.on("close", code => {
+      clearTimeout(timer);
+      if (handle.stopped) return void finish(false, "Durduruldu (kullanıcı).");
+      void finish(code === 0, code === 0 ? "" : `Çıkış kodu ${code}.\n${sp!.read().slice(-800)}`);
+    });
+  } catch (e) {
+    await finish(false, `Hazırlık hatası: ${(e as Error).message}`);
+  }
+}
+
+/** Manager plans a project: reads requirements, writes .collab/ROADMAP.md, creates leveled tasks. */
+export async function startPlan(projectName: string): Promise<{ ok: boolean; error?: string }> {
+  if (managerActive()) return { ok: false, error: "Üst ajan şu an başka bir işte; bitmesini bekleyin." };
+  const s0 = await readState();
+  if (s0.settings.paused) return { ok: false, error: "Duraklatıldı. Önce üstteki \"Devam et\"e basın." };
+  const project = s0.projects[projectName];
+  if (!project) return { ok: false, error: "Proje bulunamadı." };
+  const inbox = inboxDir(project.name);
+  await fs.mkdir(path.join(project.path, ".collab"), { recursive: true });
+  const files = await listRequirementFiles(project, inbox);
+  const before = s0.tasks.filter(t => t.project === project.name).length;
+  const run = await withState("manager", "manager", s => {
+    const p = s.projects[projectName];
+    if (!p) return null;
+    p.planStatus = "planning"; delete p.planNote;
+    const r: Run = { id: s.nextRunId++, taskId: 0, agent: "manager", model: `claude:${s.settings.manager.model}`, engine: "claude", kind: "plan", project: projectName, startedAt: new Date().toISOString(), status: "running", workdir: project.path, output: "" };
+    s.runs.push(r);
+    return { id: r.id, model: s.settings.manager.model };
+  });
+  if (!run) return { ok: false, error: "Proje bulunamadı." };
+  const planSkills = await loadSkillsForManager(s0);
+  void executeManager("plan", planPrompt(project, files, s0.settings, Object.keys(s0.skills).length, humanNotes(s0), planSkills, s0.teams, memoryNote(s0)), run.id, project.path, [COLLAB_DIR], run.model, s0.settings.managerCommands, async (ok, out) => {
+    let roadmap = false;
+    try { await fs.access(path.join(project.path, ".collab", "ROADMAP.md")); roadmap = true; } catch { /* missing */ }
+    await withState("manager", "manager", s => {
+      const p = s.projects[projectName];
+      const created = s.tasks.filter(t => t.project === projectName).length - before;
+      if (p) {
+        p.planStatus = ok && roadmap ? "ready" : "error"; p.plannedAt = new Date().toISOString();
+        p.planNote = ok && roadmap ? `${created} görev oluşturuldu.` : (roadmap ? out.slice(-400) : "Yol haritası dosyası oluşmadı. " + out.slice(-300));
+      }
+      s.messages.push({ id: s.nextMessageId++, from: "manager", to: "all", at: new Date().toISOString(),
+        text: ok && roadmap ? `"${projectName}" için plan hazır: ${created} görev oluşturuldu. Yol haritası: ${project.path}\\.collab\\ROADMAP.md` : `"${projectName}" planı tamamlanamadı: ${(p?.planNote ?? "").slice(0, 300)}` });
+    });
+  });
+  return { ok: true };
+}
+
+async function maybeStartReview() {
+  if (managerActive() || Date.now() < managerBackoffUntil) return;
+  const s = await readState();
+  if (!s.settings.autoReview) return;
+  const tasks = s.tasks.filter(t => t.status === "review" && (reviewAttempts.get(t.id) ?? 0) < 2).slice(0, 8);
+  if (!tasks.length) return;
+  const run = await withState("manager", "manager", st => {
+    const r: Run = { id: st.nextRunId++, taskId: tasks[0]!.id, agent: "manager", model: `claude:${st.settings.manager.model}`, engine: "claude", kind: "review", startedAt: new Date().toISOString(), status: "running", workdir: COLLAB_DIR, output: "" };
+    st.runs.push(r);
+    return { id: r.id, model: st.settings.manager.model };
+  });
+  const dirs = [...new Set(tasks.map(t => (t.project ? s.projects[t.project]?.path : undefined)).filter((x): x is string => !!x)), path.join(COLLAB_DIR, "worktrees")];
+  const cwd = dirs.find(d => d !== path.join(COLLAB_DIR, "worktrees")) ?? COLLAB_DIR;
+  const ids = tasks.map(t => t.id);
+  const reviewSkills = await loadSkillsForManager(s);
+  void executeManager("review", reviewPrompt(tasks, s.settings, s.projects, humanNotes(s), reviewSkills, s.teams, memoryNote(s)), run.id, cwd, [...dirs.filter(d => d !== cwd), ...(Object.keys(s.teams).length ? [path.join(COLLAB_DIR, "bridges")] : [])], run.model, s.settings.managerCommands, async () => {
+    const after = await readState();
+    for (const id of ids) if (after.tasks.find(t => t.id === id)?.status === "review") reviewAttempts.set(id, (reviewAttempts.get(id) ?? 0) + 1);
+    const stuck = ids.filter(id => (reviewAttempts.get(id) ?? 0) >= 2 && after.tasks.find(t => t.id === id)?.status === "review");
+    if (stuck.length) await withState("manager", "manager", st => { st.messages.push({ id: st.nextMessageId++, from: "manager", to: "all", at: new Date().toISOString(), text: `Otomatik inceleme #${stuck.join(", #")} için sonuç üretemedi; lütfen elle bakın.` }); });
+  });
+}
+
+const chatAttempts = new Map<number, number>(); // newest pending message id → tries
+
+/** The user wrote to the manager and nobody answered yet: run the manager once to reply (and act). */
+async function maybeStartChat() {
+  if (managerActive() || Date.now() < managerBackoffUntil) return;
+  const s = await readState();
+  const humans = new Set(Object.entries(s.agents).filter(([, a]) => a.role === "human").map(([n]) => n));
+  const lastReply = Math.max(0, ...s.messages.filter(m => m.from === "manager").map(m => m.id));
+  const pend = s.messages.filter(m => humans.has(m.from) && m.to === "manager" && m.id > lastReply);
+  if (!pend.length) return;
+  const newest = pend[pend.length - 1]!.id;
+  const tries = chatAttempts.get(newest) ?? 0;
+  if (tries >= 2) return;
+  chatAttempts.set(newest, tries + 1);
+  const fmt = (m: { at: string; from: string; text: string }) => "[" + m.at.slice(0, 16).replace("T", " ") + "] " + m.from + ": " + m.text.slice(0, 600);
+  const from = s.settings.chatContextFrom ?? 0;
+  const recent = s.messages.filter(m => m.id >= from && m.id <= newest && !pend.includes(m)).slice(-6).map(fmt);
+  const projs = Object.values(s.projects);
+  const cwd = projs.length === 1 ? projs[0]!.path : COLLAB_DIR;
+  const dirs = [...new Set([...projs.map(p => p.path), path.join(COLLAB_DIR, "worktrees")])].filter(d => d !== cwd);
+  const run = await withState("manager", "manager", st => {
+    const r: Run = { id: st.nextRunId++, taskId: 0, agent: "manager", model: "claude:" + st.settings.manager.model, engine: "claude", kind: "chat", startedAt: new Date().toISOString(), status: "running", workdir: cwd, output: "" };
+    st.runs.push(r);
+    return { id: r.id, model: st.settings.manager.model };
+  });
+  // a message that starts with /<skill-name> invokes that library skill: its text goes into this run's prompt (within a budget)
+  const invoked: { name: string; content: string }[] = [];
+  const byLower = new Map(Object.keys(s.skills).map(n => [n.toLowerCase(), n]));
+  let budget = 12_000;
+  for (const m of pend) {
+    const mm = /^\/(\S+)/.exec(m.text.trim());
+    const real = mm ? byLower.get(mm[1]!.toLowerCase()) : undefined;
+    if (!real || invoked.some(x => x.name === real) || budget < 500) continue;
+    let content = (await readSkillContent(real, s.skills[real])).trim();
+    if (content.length > budget) content = content.slice(0, budget) + "\n…[skill truncated to fit the prompt]";
+    budget -= content.length;
+    invoked.push({ name: real, content });
+  }
+  const skills = await loadSkillsForManager(s);
+  void executeManager("chat", chatPrompt(pend.map(fmt), recent, s.tasks, s.settings, s.projects, skills, s.teams, memoryNote(s), invokedSkillsBlock(invoked, skillDir()) + (s.settings.managerFigma ? figmaBlock(skillDir()) : "")), run.id, cwd, dirs, run.model, s.settings.managerCommands, async (ok, out) => {
+    await withState("manager", "manager", st => {
+      if (st.messages.some(m => m.from === "manager" && m.id > newest)) return; // it answered through collab_send_message
+      const text = ok && out.trim() ? out.trim().slice(-1500) : "Mesajınıza yanıt üretemedim" + (tries + 1 >= 2 ? "." : "; bir kez daha deneyeceğim.");
+      st.messages.push({ id: st.nextMessageId++, from: "manager", to: "all", at: new Date().toISOString(), text });
+    });
+    // /compact: the summary note is written, so older chat can be dropped from the manager's context now
+    if (pend.some(m => m.text.startsWith("[/compact]"))) await withState("manager", "manager", st => { st.settings.chatContextFrom = st.nextMessageId; }).catch(() => undefined);
+  });
+}
+
+const TRIAGE_BATCH = 6; // blocked tasks the manager looks at in one run
+const TRIAGE_MAX = 3; // automatic diagnoses per task (each one may reopen it)
+
+/** The manager looks at blocked tasks, finds out why they stopped and reopens them with a fix (or leaves them with a clear note). */
+async function maybeStartTriage() {
+  if (managerActive() || Date.now() < managerBackoffUntil) return;
+  const s = await readState();
+  if (!s.settings.autoReview) return; // same switch as the automatic review
+  const tasks = s.tasks.filter(t => t.status === "blocked" && (t.triages ?? 0) < TRIAGE_MAX && (t.triagedLog ?? -1) !== t.log.length).slice(0, TRIAGE_BATCH);
+  if (!tasks.length) return;
+  const ids = tasks.map(t => t.id);
+  const projsAll = [...new Set(tasks.map(t => t.project).filter((x): x is string => !!x))].map(n => s.projects[n]).filter((p): p is Project => !!p);
+  // a deleted project folder cannot be a working directory (spawn would fail with ENOENT); keep only folders that exist
+  const projs: Project[] = [];
+  for (const p of projsAll) { try { await fs.access(p.path); projs.push(p); } catch { /* missing */ } }
+  const cwd = projs.length === 1 ? projs[0]!.path : COLLAB_DIR;
+  const dirs = [...new Set([...projs.map(p => p.path), COLLAB_DIR])].filter(d => d !== cwd);
+  const run = await withState("manager", "manager", st => {
+    const r: Run = { id: st.nextRunId++, taskId: ids[0]!, agent: "manager", model: "claude:" + st.settings.manager.model, engine: "claude", kind: "triage", startedAt: new Date().toISOString(), status: "running", workdir: cwd, output: "" };
+    st.runs.push(r);
+    for (const t of st.tasks) if (ids.includes(t.id)) { t.triages = (t.triages ?? 0) + 1; t.triagedLog = t.log.length; }
+    return { id: r.id, model: st.settings.manager.model };
+  });
+  const items = tasks.map(t => {
+    const last = [...s.runs].reverse().find(r => r.kind === "worker" && r.taskId === t.id && r.output);
+    return { task: t, lastOut: last?.output ?? "" };
+  });
+  void executeManager("triage", triagePrompt(items, s.settings, s.projects, s.teams, memoryNote(s)), run.id, cwd, dirs, run.model, s.settings.managerCommands, async () => {
+    // the manager's own notes are log entries too: remember the length AFTER this run so they do not trigger another diagnosis
+    await withState("manager", "manager", st => { for (const t of st.tasks) if (ids.includes(t.id)) t.triagedLog = t.log.length; }).catch(() => undefined);
+  });
+}
+
+// ------------------------------------------------------------------ loop ----
+
+export function startDispatcher(log: (m: string) => void) {
+  let busy = false;
+  const tick = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const s = await readState();
+      await maybeStartChat(); // replying to the user is allowed while paused: it starts no workers
+      if (s.settings.paused || holdNewWork) return; // global pause or panel closed: start nothing (running jobs finish on their own)
+      const activeWorkers = [...handles.values()].filter(h => h.kind === "worker").length;
+      const free = Math.max(0, Math.min(6, s.settings.parallel) - activeWorkers);
+      if (free > 0 && s.tasks.some(t => t.status === "todo")) await startWorkers(free);
+      await maybeStartReview();
+      await maybeStartTriage();
+    } catch (e) { log(`dispatcher: ${(e as Error).message}`); }
+    finally { busy = false; }
+  };
+  // Runs recorded as "running" by a previous process are dead now: mark them failed and free their tasks / projects.
+  void migrateLegacySkills("dispatcher").catch(() => undefined);
+  void withState("dispatcher", "system", s => {
+    for (const r of s.runs.filter(x => x.status === "running")) {
+      r.status = "error"; r.endedAt = new Date().toISOString(); r.output += "\n[panel yeniden başlatıldı]";
+      const t = s.tasks.find(x => x.id === r.taskId);
+      if (r.kind === "worker" && t && t.status === "in_progress") { t.status = "todo"; t.assignee = null; t.log.push({ by: "dispatcher", at: new Date().toISOString(), note: "Panel yeniden başlatıldığı için görev geri alındı." }); }
+      if (r.kind === "plan" && r.project && s.projects[r.project]?.planStatus === "planning") { s.projects[r.project]!.planStatus = "error"; s.projects[r.project]!.planNote = "Panel yeniden başlatıldı; planı tekrar başlatın."; }
+    }
+  }).catch(() => undefined);
+  setInterval(() => void tick(), 3000).unref();
+}
+
+export function stopAll() { for (const id of [...handles.keys()]) stopRun(id); }

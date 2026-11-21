@@ -1,0 +1,336 @@
+/**
+ * Self-check: starts TWO server processes (claude-code + antigravity) on one shared dir
+ * and verifies they really share state. Run: npm run build && npm run smoke
+ */
+import { strict as assert } from "node:assert";
+import { mkdtempSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Client } from "@modelcontextprotocol/client";
+import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+
+const dir = mkdtempSync(path.join(os.tmpdir(), "collab-smoke-"));
+
+async function connect(agent: string, role = "peer"): Promise<Client> {
+  const c = new Client({ name: `smoke-${agent}`, version: "1.0.0" });
+  await c.connect(new StdioClientTransport({
+    command: "node", args: ["dist/index.js"],
+    env: { ...getDefaultEnvironment(), COLLAB_DIR: dir, AGENT_NAME: agent, ROLE: role }
+  }));
+  return c;
+}
+const call = async (c: Client, name: string, args: Record<string, unknown> = {}) => {
+  const r = await c.callTool({ name, arguments: args });
+  const t = (r.content as { text: string }[])[0]!.text;
+  return { isError: !!r.isError, t };
+};
+
+const cc = await connect("claude-code");
+const ag = await connect("antigravity", "worker");
+
+const { tools } = await cc.listTools();
+assert.equal(tools.length, 13, "expected 13 tools");
+
+// messaging
+await call(cc, "collab_send_message", { to: "antigravity", text: "hello from claude" });
+let r = await call(ag, "collab_read_messages");
+assert.match(r.t, /hello from claude/);
+r = await call(ag, "collab_read_messages");
+assert.match(r.t, /No unread/);
+
+// tasks + claim exclusivity
+await call(cc, "collab_create_task", { title: "Build UI" });
+r = await call(ag, "collab_update_task", { id: 1, claim: true });
+assert.ok(!r.isError);
+r = await call(cc, "collab_update_task", { id: 1, claim: true });
+assert.ok(r.isError && /already owned by antigravity/.test(r.t));
+
+// worker cannot mark done; review flow
+r = await call(ag, "collab_update_task", { id: 1, status: "done" });
+assert.ok(r.isError && /review/.test(r.t));
+r = await call(ag, "collab_update_task", { id: 1, status: "review", note: "ready" });
+assert.ok(!r.isError);
+
+// wait_for_work: returns immediately when work exists, times out otherwise
+await call(cc, "collab_send_message", { to: "antigravity", text: "ping" });
+r = await call(ag, "collab_wait_for_work", { timeout_seconds: 5 });
+assert.match(r.t, /ping/);
+await call(ag, "collab_read_messages");
+const t0 = Date.now();
+r = await call(ag, "collab_wait_for_work", { timeout_seconds: 2 });
+assert.match(r.t, /Nothing new/);
+assert.ok(Date.now() - t0 >= 1500, "should have waited");
+
+// notes
+await call(cc, "collab_write_note", { key: "plan", content: "step 1" });
+await call(ag, "collab_write_note", { key: "plan", content: "step 2", append: true });
+r = await call(cc, "collab_read_note", { key: "plan" });
+assert.match(r.t, /step 1\nstep 2/);
+
+// locks
+r = await call(cc, "collab_lock_file", { action: "acquire", path: "src/a.ts" });
+assert.ok(!r.isError);
+r = await call(ag, "collab_lock_file", { action: "acquire", path: "src\\a.ts" });
+assert.ok(r.isError && /locked by claude-code/.test(r.t));
+
+// model routing: list models, difficulty on tasks, unknown model rejected
+r = await call(cc, "collab_list_models");
+if (r.isError) console.error("note: agy not available here, skipping model checks:", r.t.slice(0, 80));
+else {
+  assert.match(r.t, /# Team/);
+  assert.match(r.t, /Level 1 \(Çok basit\)/);
+  assert.match(r.t, /claude:haiku/);
+}
+r = await call(cc, "collab_create_task", { title: "Tiny edit", level: 2, priority: "low" });
+assert.ok(!r.isError && /level: 2/.test(r.t), "level should be stored: " + r.t);
+r = await call(cc, "collab_create_task", { title: "Second", level: 3, dependsOn: [999] });
+assert.ok(r.isError && /unknown task id/.test(r.t), "unknown dependency must be rejected: " + r.t);
+r = await call(cc, "collab_create_task", { title: "Bad model", model: "definitely-not-a-model" });
+assert.ok(r.isError, "unqualified/unknown model must be rejected");
+r = await call(cc, "collab_create_task", { title: "Claude job", level: 1, model: "claude:haiku" });
+assert.ok(!r.isError && /model: claude:haiku/.test(r.t), "claude model override: " + r.t);
+r = await call(cc, "collab_update_task", { id: 3, level: 4 });
+assert.ok(!r.isError && /level: 4/.test(r.t), "update level: " + r.t);
+
+// skill library: search, attach to a task, worker prompt gets only attached skills within budget
+process.env.COLLAB_DIR = dir;
+const { saveSkill, loadWorkerSkills } = await import("../dist/skills.js");
+const loadSkillsForTask = async (s: Parameters<typeof loadWorkerSkills>[0], t: Parameters<typeof loadWorkerSkills>[1], lv?: number) => (await loadWorkerSkills(s, t, lv)).inline;
+const { readState } = await import("../dist/store.js");
+await saveSkill("smoke", { name: "ui-design", content: "Use an 8px grid.", description: "UI design guidance", source: "test", global: false });
+await saveSkill("smoke", { name: "huge-global", content: "x".repeat(40_000), description: "big", source: "test", global: true });
+r = await call(cc, "collab_list_skills", { query: "design" });
+assert.ok(!r.isError && /ui-design/.test(r.t), "list_skills should find ui-design: " + r.t);
+r = await call(cc, "collab_list_skills", { query: "zzz-nothing" });
+assert.match(r.t, /No skill matches/);
+r = await call(cc, "collab_create_task", { title: "UI job", level: 2, skills: ["ui-design"] });
+assert.ok(!r.isError, "create with skills: " + r.t);
+r = await call(cc, "collab_create_task", { title: "Bad skill", skills: ["does-not-exist"] });
+assert.ok(r.isError && /Unknown skill/.test(r.t), "unknown skill must be rejected: " + r.t);
+const st2 = await readState();
+const uiTask = st2.tasks.find(x => x.title === "UI job")!;
+const loaded = await loadSkillsForTask(st2, uiTask);
+assert.ok(loaded[0]!.name === "ui-design" && /8px grid/.test(loaded[0]!.content), "task skill comes first");
+assert.ok(loaded.reduce((n, k) => n + k.content.length, 0) <= 12_000 + 100, "skill text must respect the prompt budget");
+assert.equal(Object.values(st2.skills).some(k => k.content !== undefined), false, "state must hold metadata only");
+// skills bound to an agent: a level's workers and the manager
+const { withState: ws, } = await import("../dist/store.js");
+const { loadSkillsForManager } = await import("../dist/skills.js");
+await saveSkill("smoke", { name: "lvl4-skill", content: "LEVEL4 RULE", description: "d", source: "t", global: false });
+await saveSkill("smoke", { name: "mgr-skill", content: "MANAGER RULE", description: "d", source: "t", global: false });
+await ws("smoke", undefined, s0 => { s0.skills["lvl4-skill"]!.levels = [4]; s0.skills["mgr-skill"]!.manager = true; });
+await saveSkill("smoke", { name: "lvl4-skill", content: "LEVEL4 RULE v2", description: "d", source: "t", global: false }); // re-saving must keep the targets
+const st3 = await readState();
+assert.deepEqual(st3.skills["lvl4-skill"]!.levels, [4], "re-saving a skill must keep its level targets");
+assert.equal(st3.skills["mgr-skill"]!.manager, true, "re-saving must keep the manager target");
+const l4 = await loadSkillsForTask(st3, { ...uiTask, skills: undefined }, 4);
+const l3 = await loadSkillsForTask(st3, { ...uiTask, skills: undefined }, 3);
+assert.ok(l4.some(k => k.name === "lvl4-skill" && /v2/.test(k.content)), "level 4 workers get the level-4 skill");
+assert.ok(!l3.some(k => k.name === "lvl4-skill"), "level 3 workers must not get the level-4 skill");
+assert.equal(l4[0]!.name, "lvl4-skill", "level skills come before global ones");
+const mg = await loadSkillsForManager(st3);
+assert.equal(mg[0]!.name, "mgr-skill", "manager skills come first");
+assert.ok(mg.reduce((n, k) => n + k.content.length, 0) <= 8_100, "manager skill text respects its budget");
+
+// teams: start order, bridge, many team skills as an index, task team via MCP
+const { startCycle, teamWaiting, peersOf, bridgeOwner, readBridge, appendChannel, channelSince } = await import("../dist/teams.js");
+const { workerPrompt } = await import("../dist/prompts.js");
+const designNames = Array.from({ length: 35 }, (_, i) => `team-design-${i}`);
+for (const n of designNames) await saveSkill("smoke", { name: n, content: `RULE ${n} ` + "y".repeat(3000), description: `design skill number ${n}`, source: "t", global: false });
+const now0 = new Date().toISOString();
+await ws("smoke", undefined, s0 => {
+  s0.teams["backend"] = { name: "backend", skills: [], startAfter: [], talksTo: ["frontend"], ownsApi: true, createdAt: now0 };
+  s0.teams["frontend"] = { name: "frontend", skills: designNames, startAfter: ["backend"], talksTo: [], instructions: "FRONTEND-STYLE", createdAt: now0 };
+});
+assert.ok(startCycle((await readState()).teams, "backend", ["frontend"]), "backend waiting for frontend would be a cycle");
+assert.ok(!startCycle((await readState()).teams, "reports", ["frontend"]), "a new team may wait for frontend");
+r = await call(cc, "collab_create_task", { title: "API job", team: "backend", level: 2 });
+assert.ok(!r.isError, "create with team: " + r.t);
+r = await call(cc, "collab_create_task", { title: "UI screens", team: "frontend", level: 2 });
+r = await call(cc, "collab_create_task", { title: "Ghost", team: "nope" });
+assert.ok(r.isError && /Unknown team/.test(r.t), "unknown team must be rejected");
+let st4 = await readState();
+const apiT = st4.tasks.find(x => x.title === "API job")!, uiT = st4.tasks.find(x => x.title === "UI screens")!;
+assert.equal(apiT.team, "backend");
+assert.deepEqual(teamWaiting(st4, apiT), [], "backend has nothing to wait for");
+assert.deepEqual(teamWaiting(st4, uiT), ["backend"], "frontend waits while backend has open tasks");
+await ws("smoke", undefined, s0 => { s0.tasks.find(x => x.id === apiT.id)!.status = "done"; });
+st4 = await readState();
+assert.deepEqual(teamWaiting(st4, uiT), [], "frontend may start once backend is done");
+assert.deepEqual(peersOf(st4, "frontend"), ["backend"], "talksTo works in both directions");
+assert.equal(bridgeOwner(st4, "frontend", "backend"), "backend");
+const ws2 = await loadWorkerSkills(st4, uiT, 2);
+assert.ok(ws2.inline.reduce((n, k) => n + k.content.length, 0) <= 12_100, "inline skills respect the budget");
+assert.equal(ws2.index.length, 35, "all 35 team skills reach the worker as an index: " + ws2.index.length);
+await appendChannel("backend", "frontend", "backend · task #1", "POST /login returns {token}");
+const bv = await readBridge("frontend", "backend");
+assert.match(bv.channel, /POST \/login/);
+assert.ok((await channelSince("frontend", "backend", 0)).includes("POST /login"));
+const prompt = workerPrompt("w", uiT, "C:\\work", ws2.inline, "", undefined, "en", false,
+  { team: st4.teams["frontend"]!, index: ws2.index, skillsDir: "C:\\skills", bridges: [{ peer: "backend", dir: bv.dir, owner: "backend", api: bv.api, channel: bv.channel }] });
+assert.match(prompt, /FRONTEND-STYLE/); assert.match(prompt, /team-design-0\.md/); assert.match(prompt, /Do NOT edit it/); assert.match(prompt, /POST \/login/);
+assert.ok(prompt.indexOf("UI screens") < prompt.indexOf("Do NOT edit it"), "the task comes before the bridge text");
+assert.ok(prompt.length < 28_100, "prompt stays under the command-line cap: " + prompt.length);
+
+
+// manager memory note (/compact): shown in every manager prompt; empty notes add nothing
+const { memoryBlock, chatPrompt: chatP, triagePrompt: triP, planPrompt: planP, reviewPrompt: revP } = await import("../dist/prompts.js");
+assert.match(memoryBlock("KEEP-THIS-DECISION"), /KEEP-THIS-DECISION/);
+assert.equal(memoryBlock("   "), "");
+const memSettings = (await readState()).settings;
+assert.match(chatP(["hi"], [], [], memSettings, {}, [], {}, "MEM-IN-CHAT"), /MEM-IN-CHAT/);
+assert.match(triP([], memSettings, {}, {}, "MEM-IN-TRIAGE"), /MEM-IN-TRIAGE/);
+assert.match(revP([], memSettings, {}, [], [], {}, "MEM-IN-REVIEW"), /MEM-IN-REVIEW/);
+assert.match(planP({ name: "p", path: "C:\\p", git: false }, [], memSettings, 0, [], [], {}, "MEM-IN-PLAN"), /MEM-IN-PLAN/);
+assert.ok(!/Your memory/.test(chatP(["hi"], [], [], memSettings, {}, [], {}, "")), "no memory section without a note");
+
+// /<skill-name> in the message box: the invoked skill text reaches the manager prompt (and only then)
+const { invokedSkillsBlock } = await import("../dist/prompts.js");
+assert.equal(invokedSkillsBlock([], "skills-dir"), "");
+const invBlock = invokedSkillsBlock([{ name: "my-skill", content: "RULE-FROM-SKILL" }], "skills-dir");
+assert.ok(invBlock.includes("### /my-skill") && invBlock.includes("RULE-FROM-SKILL") && invBlock.includes("attach the skill to the tasks"), "invoked block content");
+assert.ok(chatP(["/my-skill do it"], [], [], memSettings, {}, [], {}, "", invBlock).includes("RULE-FROM-SKILL"), "skill text reaches the chat prompt");
+assert.ok(!chatP(["plain"], [], [], memSettings, {}, [], {}, "", "").includes("RULE-FROM-SKILL"), "no skill text without an invocation");
+
+// sandbox rules for agy workers: package-manager hosts and folders open, a neutral cwd, rules written to a session-only settings file
+const { defaultSandboxRules, prepareAgySettings, neutralCwd, SANDBOX_HOSTS } = await import("../dist/sandbox.js");
+const sbxRules = defaultSandboxRules();
+assert.ok(sbxRules.includes("read_url(api.nuget.org)") && sbxRules.includes("read_url(registry.npmjs.org)"), "NuGet and npm hosts are open by default");
+assert.ok(sbxRules.some(x => x.startsWith("write_file(") && x.includes(".nuget")), ".nuget is writable");
+assert.ok(sbxRules.some(x => x.startsWith("write_file(") && x.includes(".templateengine")), "dotnet new templates folder is writable");
+assert.ok(sbxRules.some(x => x.startsWith("read_file(") && x.includes("NuGet")), "NuGet.Config is readable");
+assert.ok(SANDBOX_HOSTS.length >= 8);
+assert.equal(await prepareAgySettings({ sandbox: false, context7: false }), undefined, "no settings file when nothing needs granting");
+const sbxFile = await prepareAgySettings({ sandbox: true, context7: true, extra: ["write_file(X:/work)", "  ", "read_url(example.com)"] });
+const sbxJson = JSON.parse((await import("node:fs")).readFileSync(sbxFile!, "utf8")) as { permissions: { allow: string[] } };
+assert.ok(sbxJson.permissions.allow.includes("mcp(context7/*)") && sbxJson.permissions.allow.includes("write_file(X:/work)") && sbxJson.permissions.allow.includes("read_url(example.com)"), "extra and context7 rules are merged");
+assert.ok(!sbxJson.permissions.allow.includes(""), "blank extra rules are dropped");
+assert.ok((await import("node:fs")).existsSync(await neutralCwd()), "neutral cwd exists");
+const { workerPrompt: wp2 } = await import("../dist/prompts.js");
+const sbxTask = (await readState()).tasks[0]!;
+assert.ok(wp2("w", sbxTask, "C:/w", [], "", undefined, "en", false, undefined, true).includes("neutral read-only folder"), "sandbox workers are told to use absolute paths");
+assert.ok(!wp2("w", sbxTask, "C:/w", [], "", undefined, "en", false, undefined, false).includes("neutral read-only folder"), "other modes do not get the sandbox note");
+
+// Claude Code skill sync: discovery from ~/.claude/skills, installed plugins and desktop-synced plugins (against a fake home)
+const { discoverClaudeSkills } = await import("../dist/skillsync.js");
+const fsx = await import("node:fs");
+const fakeHome = path.join(dir, "fake-home");
+const put = (rel: string, text: string) => { const p = path.join(fakeHome, rel); fsx.mkdirSync(path.dirname(p), { recursive: true }); fsx.writeFileSync(p, text); };
+put(".claude/skills/my-skill/SKILL.md", "---\r\nname: my-skill\r\ndescription: Does a thing\r\n---\r\nSee [more](references/extra.md) and `references/extra.md`.\r\n");
+put(".claude/skills/my-skill/references/extra.md", "# Extra\nbody\n");
+put(".claude/skills/my-skill/scripts/run.mjs", "console.log('must not be copied')");
+put(".claude/plugins/cache/mk/cool/1.0.0/skills/use-cool/SKILL.md", "---\ndescription: >\n  Folded line one\n  and two\n---\nbody\n");
+put(".claude/plugins/cache/mk/cool/1.0.0/skills/cool-extra/SKILL.md", "---\ndescription: already prefixed\n---\nbody\n");
+put(".claude/plugins/installed_plugins.json", JSON.stringify({ plugins: { "cool@mk": [{ installPath: path.join(fakeHome, ".claude/plugins/cache/mk/cool/1.0.0") }] } }));
+put(".claude/plugins/synced/aaaa/figmaish/.claude-plugin/plugin.json", JSON.stringify({ name: "figmaish" }));
+put(".claude/plugins/synced/aaaa/figmaish/skills/figmaish-use/SKILL.md", "---\ndescription: synced plugin skill\n---\nbody\n");
+put(".claude/plugins/synced/aaaa/22bf1341-d051-4d92-9363-8d0dc8349035/skills/nameless/SKILL.md", "---\ndescription: unknown plugin\n---\nbody\n");
+const disc = await discoverClaudeSkills(fakeHome);
+const dn = disc.map(x => x.name).sort();
+assert.deepEqual(dn, ["cool-cool-extra".replace("cool-cool", "cool"), "cool-use-cool", "figmaish-use", "my-skill"].sort(), "discovered names: " + dn.join(","));
+const mine = disc.find(x => x.name === "my-skill")!;
+assert.equal(mine.description, "Does a thing", "CRLF frontmatter description");
+assert.deepEqual(mine.refs.map(r => r.name), ["my-skill-extra"], "references are imported, scripts are not");
+assert.ok(mine.content.includes("](my-skill-extra.md)") && mine.content.includes("`my-skill-extra.md`"), "reference links are rewritten to library names");
+assert.equal(disc.find(x => x.name === "cool-use-cool")!.description, "Folded line one and two", "folded description");
+assert.ok(!dn.some(n => n.includes("nameless")), "a plugin folder with an unknown (uuid) name is skipped");
+
+// manager Figma access: the prompt block names the tools and the skills to read first
+const { figmaBlock } = await import("../dist/prompts.js");
+const fb = figmaBlock("skills-dir");
+assert.ok(fb.includes("mcp__plugin_design_figma__") && fb.includes("skills-dir/figma-use.md") && fb.includes("figma-design-to-code.md"), "figma block content");
+assert.ok(chatP(["x"], [], [], memSettings, {}, [], {}, "", fb).includes("Figma tools are available"), "figma block reaches the chat prompt");
+
+// blocked-task triage: only the manager may rewrite a task or reopen it with retry; retry resets the attempt window; bad models are rejected
+const mgr = await connect("boss", "manager");
+r = await call(cc, "collab_update_task", { id: apiT.id, description: "sneaky" });
+assert.ok(r.isError && /Only the manager/.test(r.t), "a worker may not rewrite a task: " + r.t);
+r = await call(mgr, "collab_update_task", { id: uiT.id, retry: true, description: "rewritten by manager" });
+assert.ok(!r.isError, "manager retry: " + r.t);
+const stR = await readState();
+const reT = stR.tasks.find(x => x.id === uiT.id)!;
+assert.equal(reT.status, "todo"); assert.equal(reT.description, "rewritten by manager");
+assert.ok((reT.attemptsSince ?? 0) > 0, "retry starts a fresh attempt window");
+r = await call(mgr, "collab_update_task", { id: uiT.id, model: "agy:not-a-model" });
+assert.ok(r.isError, "unknown model must be rejected: " + r.t);
+// manager edits dependencies after the fact (collab_update_task dependsOn): replace, loops/self/unknown rejected, empty clears
+r = await call(cc, "collab_update_task", { id: uiT.id, dependsOn: [apiT.id] });
+assert.ok(r.isError && /Only the manager/.test(r.t), "a worker may not edit dependencies: " + r.t);
+r = await call(mgr, "collab_update_task", { id: uiT.id, dependsOn: [apiT.id] });
+assert.ok(!r.isError && /after: #/.test(r.t), "manager sets dependsOn: " + r.t);
+r = await call(mgr, "collab_update_task", { id: apiT.id, dependsOn: [uiT.id] });
+assert.ok(r.isError && /loop/.test(r.t), "a dependency loop must be rejected: " + r.t);
+r = await call(mgr, "collab_update_task", { id: uiT.id, dependsOn: [uiT.id] });
+assert.ok(r.isError && /itself/.test(r.t), "self-dependence must be rejected: " + r.t);
+r = await call(mgr, "collab_update_task", { id: uiT.id, dependsOn: [987654] });
+assert.ok(r.isError && /unknown task/.test(r.t), "unknown task id must be rejected: " + r.t);
+r = await call(mgr, "collab_update_task", { id: uiT.id, dependsOn: [] });
+assert.ok(!r.isError && !/after: #/.test(r.t), "an empty array clears dependencies: " + r.t);
+await mgr.close();
+
+// live changes: git change list + diff, and the static preview's path safety
+const { resolveSource, listChanges, fileDiff, staticFile } = await import("../dist/changes.js");
+const { execFileSync } = await import("node:child_process");
+const { mkdirSync, writeFileSync } = await import("node:fs");
+const repo = path.join(dir, "chg-repo");
+mkdirSync(repo, { recursive: true });
+const g = (...a: string[]) => execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd: repo, stdio: "pipe" });
+g("init", "-q", "."); writeFileSync(path.join(repo, "a.txt"), "one\n"); g("add", "-A"); g("commit", "-q", "-m", "init");
+await ws("smoke", undefined, s0 => { s0.projects["chg"] = { name: "chg", path: repo, git: true }; });
+writeFileSync(path.join(repo, "a.txt"), "one\nchanged\n"); writeFileSync(path.join(repo, "b.txt"), "new\n");
+const chSrc = await resolveSource(await readState(), "proj:chg");
+assert.ok(!("error" in chSrc), "source resolves: " + JSON.stringify(chSrc));
+const chList = await listChanges(chSrc as Exclude<typeof chSrc, { error: string }>);
+assert.deepEqual(chList.files.map(x => x.status + x.path), ["Ma.txt", "?b.txt"], "change list: " + JSON.stringify(chList.files));
+const chDiff = await fileDiff(chSrc as Exclude<typeof chSrc, { error: string }>, "a.txt");
+assert.ok("diff" in chDiff && chDiff.diff.includes("+changed"), "diff shows the added line");
+assert.ok("error" in (await fileDiff(chSrc as Exclude<typeof chSrc, { error: string }>, "../secret")), "a file outside the change list is refused");
+assert.equal((await staticFile(repo, "/a.txt")).status, 200);
+assert.equal((await staticFile(repo, "/.git/config")).status, 403, ".git is never served");
+assert.equal((await staticFile(repo, "/..%2f..%2fx")).status, 403, "encoded traversal is refused");
+assert.equal((await staticFile(repo, "/..%5c..%5cx")).status, 403, "encoded backslash traversal is refused");
+assert.equal((await staticFile(repo, "/missing.js")).status, 404, "a missing file with an extension is a 404");
+
+// a run working directly in the project folder only shows files touched after it started
+await ws("smoke", undefined, s0 => {
+  const base = { taskId: 0, agent: "x", model: "m", status: "running" as const, workdir: repo, output: "", kind: "worker" as const };
+  s0.runs.push({ ...base, id: 9001, startedAt: new Date(Date.now() + 5 * 60_000).toISOString() });  // "started" in the future: nothing is newer
+  s0.runs.push({ ...base, id: 9002, startedAt: new Date(Date.now() - 5 * 60_000).toISOString() });  // started before the edits
+});
+const stSince = await readState();
+const fut = await resolveSource(stSince, "run:9001"), past = await resolveSource(stSince, "run:9002");
+assert.ok(!("error" in fut) && !("error" in past), "run sources resolve");
+assert.equal((await listChanges(fut as Exclude<typeof fut, { error: string }>)).files.length, 0, "files older than the run start are hidden");
+assert.deepEqual((await listChanges(past as Exclude<typeof past, { error: string }>)).files.map(x => x.path), ["a.txt", "b.txt"], "files touched after the run start are shown");
+
+// preview root detection: wwwroot is found when the root has no index.html; launchSettings gives the app's address
+const { previewInfo } = await import("../dist/changes.js");
+const pv = path.join(dir, "pv-proj");
+mkdirSync(path.join(pv, "src", "Web", "wwwroot"), { recursive: true }); mkdirSync(path.join(pv, "src", "Web", "Properties"), { recursive: true });
+writeFileSync(path.join(pv, "src", "Web", "wwwroot", "index.html"), "<h1>x</h1>");
+writeFileSync(path.join(pv, "src", "Web", "Properties", "launchSettings.json"), JSON.stringify({ profiles: { http: { applicationUrl: "http://127.0.0.1:5999;https://127.0.0.1:5998" } } }));
+const pi = await previewInfo(pv);
+assert.ok(pi.root.endsWith(path.join("Web", "wwwroot")) && pi.hasIndex, "web root found: " + JSON.stringify(pi));
+assert.equal(pi.suggestedUrl, "http://127.0.0.1:5999", "first applicationUrl is suggested");
+writeFileSync(path.join(pv, "index.html"), "<h1>root</h1>");
+assert.equal((await previewInfo(pv)).root, pv, "a root index.html wins");
+
+// the dashboard page script must at least parse (template-literal escapes once broke it)
+const { PAGE } = await import("../dist/page.js");
+const a0 = PAGE.indexOf("<script>") + 8, b0 = PAGE.lastIndexOf("</script>");
+new Function(PAGE.slice(a0, b0));
+
+// concurrency: 20 parallel writes from two processes must all land
+const sends = await Promise.all(Array.from({ length: 10 }, (_, i) => [
+  call(cc, "collab_send_message", { text: `cc-${i}` }),
+  call(ag, "collab_send_message", { text: `ag-${i}` })
+]).flat());
+for (const x of sends) assert.ok(!x.isError, "a concurrent send failed: " + x.t);
+r = await call(cc, "collab_read_messages", { unread_only: false, limit: 100 });
+for (let i = 0; i < 10; i++) assert.ok(r.t.includes(`cc-${i}`) && r.t.includes(`ag-${i}`), `lost write ${i}`);
+
+r = await call(ag, "collab_status");
+assert.match(r.t, /claude-code: online/);
+
+await cc.close(); await ag.close();
+console.error("Smoke test passed");

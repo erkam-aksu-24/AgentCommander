@@ -1,0 +1,10 @@
+# Local Whisper for the dashboard microphone (see server.py).
+# Setup (from this folder):
+#   uv venv --python 3.12 .venv
+#   uv pip install --python .venv/Scripts/python.exe -r requirements.txt
+faster-whisper==1.2.1
+# faster-whisper 1.2.1 passes metadata_errors= to av.open(); PyAV 16+ removed it.
+av<16
+# CUDA runtime libraries for the GPU (cuBLAS + cuDNN 9); without them it runs on CPU.
+nvidia-cublas-cu12
+nvidia-cudnn-cu12==9.*

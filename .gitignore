@@ -1,0 +1,26 @@
+# Dependencies and build output (npm install / npm run build recreate them; the launcher builds when dist is missing)
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Local Whisper environment for the microphone (~2 GB; recreate with stt/requirements.txt)
+stt/.venv/
+__pycache__/
+*.pyc
+
+# Runtime files (the real state lives in ~/.collab-workspace, outside the repo)
+*.tmp
+*.log
+logs/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Editor / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
