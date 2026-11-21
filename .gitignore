@@ -21,6 +21,7 @@ logs/
 # Editor / OS
 .idea/
 .vscode/
+.serena/
 *.swp
 .DS_Store
 Thumbs.db
