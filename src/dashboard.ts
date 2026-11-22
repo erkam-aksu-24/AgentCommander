@@ -16,6 +16,7 @@ import { COLLAB_DIR, longPath, readState, withState, depsCreateCycle, TASK_STATU
 import { startDispatcher, stopRun, abandonTaskRuns, stopAll, isRunning, managerActive, startPlan, listRequirementFiles, inboxDir, activeRunCount, setHoldNewWork } from "./dispatcher.js";
 import { refreshModels, allQualified, parseQualified, validModel, CLAUDE_ALIASES } from "./models.js";
 import { PAGE } from "./page.js";
+import { resolveWebFile } from "./webstatic.js";
 import { sttStatus, sttStart, sttStop, transcribe } from "./stt.js";
 import { ensureAgyContext7 } from "./context7.js";
 import { syncClaudeSkills, autoSyncClaudeSkills } from "./skillsync.js";
@@ -36,6 +37,7 @@ const MAX_UPLOAD = 25 * 1024 * 1024;
 const DISPLAY_NAME = (process.env.DISPLAY_NAME ?? os.userInfo().username).trim() || HUMAN;
 const PRIORITIES = ["low", "medium", "high", "critical"] as const;
 const ASSET_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../public/assets");
+const WEB_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "web");
 const ASSET_TYPES: Record<string, string> = { ".svg": "image/svg+xml", ".png": "image/png" };
 const VERSION = (() => {
   try {
@@ -257,6 +259,15 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "GET") {
       if (url.pathname === "/") return send(res, 200, PAGE, "text/html; charset=utf-8");
+      if (url.pathname === "/yeni" || url.pathname.startsWith("/yeni/")) { // new React UI (dist/web)
+        const f = resolveWebFile(WEB_DIR, url.pathname.slice("/yeni/".length));
+        if (!f) return send(res, 404, "not found", "text/plain");
+        try {
+          const buf = await fs.readFile(f.file);
+          res.writeHead(200, { "Content-Type": f.type, "Cache-Control": f.cache, "X-Content-Type-Options": "nosniff" });
+          return void res.end(buf);
+        } catch { return send(res, 404, path.basename(f.file) === "index.html" ? "Yeni arayüz derlenmemiş: npm run build" : "not found", "text/plain"); }
+      }
       if (url.pathname === "/api/stt") { // microphone: is local Whisper available? (?warm=1 loads the model in the background)
         if (url.searchParams.get("warm") === "1") void sttStart();
         return json(res, 200, sttStatus());
