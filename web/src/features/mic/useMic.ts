@@ -35,6 +35,7 @@ export function useMic(opts: MicOptions) {
   optsRef.current = opts;
   const Rec = (window as MicWindow).SpeechRecognition ?? (window as MicWindow).webkitSpeechRecognition;
   const [whisper, setWhisperState] = useState(false);
+  const [shown, setShown] = useState(!!Rec); // once shown, the button stays shown (as in the old UI)
   const [listening, setListening] = useState(false);
   const [busy, setBusyState] = useState(false);
   const whisperRef = useRef(false);
@@ -46,7 +47,7 @@ export function useMic(opts: MicOptions) {
   const recRef = useRef<Recognition | null>(null);
   const wStop = useRef<(() => void) | null>(null);
 
-  const setWhisper = (v: boolean) => { whisperRef.current = v; setWhisperState(v); };
+  const setWhisper = (v: boolean) => { whisperRef.current = v; setWhisperState(v); if (v) setShown(true); };
   const setBusy = (v: boolean) => { busyRef.current = v; setBusyState(v); };
 
   const stop = useCallback(() => {
@@ -150,7 +151,7 @@ export function useMic(opts: MicOptions) {
         post(g, true).then(t => { if (!g.final && t) { g.text = t; render(); } }).catch(() => {}).then(() => { interimBusy = false; });
       }
     };
-    const timer = window.setInterval(tick, 100);
+    let timer: number | undefined;
     function end() {
       if (!live) return;
       live = false;
@@ -165,6 +166,7 @@ export function useMic(opts: MicOptions) {
     }
     wStop.current = end;
     cur = newSeg();
+    timer = window.setInterval(tick, 100);
     setListening(true);
   }
 
@@ -202,5 +204,5 @@ export function useMic(opts: MicOptions) {
     startBrowser();
   };
 
-  return { visible: !!Rec || whisper, listening, busy, whisper, toggle, stop };
+  return { visible: shown, listening, busy, whisper, toggle, stop };
 }
