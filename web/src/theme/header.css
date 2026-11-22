@@ -11,8 +11,7 @@
 .chip.g{background:rgba(16,185,129,.1);color:var(--grn)}.chip.s{background:rgba(14,165,233,.1);color:var(--sky)}
 .pill.warn .v{color:#fcd34d}.pill.rose{border-color:rgba(244,63,94,.3)}.pill.rose .v{color:var(--rose);font-weight:500}
 .msgtoggle{flex:none;position:relative}
-.pausebtn{flex:none;gap:6px;border-color:rgba(245,158,11,.45);color:#fcd34d;background:rgba(245,158,11,.08)}
-.pausebtn:hover{border-color:rgba(245,158,11,.8)}
+.pausebtn{flex:none;gap:6px}
 .pausebtn.on{border-color:rgba(16,185,129,.5);color:#6ee7b7;background:rgba(16,185,129,.1)}
 .pausebar{display:none;align-items:center;gap:12px;flex-wrap:wrap;padding:9px 20px;background:rgba(245,158,11,.1);border-bottom:1px solid rgba(245,158,11,.3);color:#fcd34d;font:600 12px/18px var(--sans)}
 .pausebar .hint{font:400 11px/16.5px var(--sans);color:var(--fg2)}

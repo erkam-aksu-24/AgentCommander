@@ -35,7 +35,7 @@ try {
   # 1) Build when dist is missing or older than the sources.
   $needsBuild = -not (Test-Path $dist)
   if (-not $needsBuild) {
-    $newest = Get-ChildItem (Join-Path $root 'src'),(Join-Path $root 'web') -Recurse -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $newest = Get-ChildItem (Join-Path $root 'src'),(Join-Path $root 'web') -Recurse -File | Where-Object { $_.FullName -notlike '*\node_modules\*' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($newest -and $newest.LastWriteTime -gt (Get-Item $dist).LastWriteTime) { $needsBuild = $true }
   }
   if ($needsBuild) {

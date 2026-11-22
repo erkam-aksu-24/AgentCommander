@@ -32,6 +32,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     const t0 = performance.now();
     try {
       const r = await fetch("/api/state?panel=1", { signal: AbortSignal.timeout(5000) });
+      if (!r.ok) throw new Error("HTTP " + r.status);
       const s = (await r.json()) as ApiState;
       setState(s);
       setLatencyMs(Math.round(performance.now() - t0));
