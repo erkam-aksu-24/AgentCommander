@@ -39,3 +39,7 @@ export const validProjectFilter = (s: ApiState, f: string): string => (f && Obje
 
 export const filteredTaskCount = (s: ApiState, f: string): number =>
   f ? s.tasks.filter(t => t.project === f).length : s.tasks.length;
+
+/** Second line of the pause bar; the "finishing" part is left out when nothing runs. */
+export const pauseHint = (todo: number, active: number): string =>
+  todo + " görev bekliyor" + (active ? " · " + active + " iş bitiyor, yenisi başlamaz" : "") + " · Devam edince kaldığı yerden sürer.";

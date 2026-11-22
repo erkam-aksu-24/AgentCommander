@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApiState, Project, Run, Task } from "../api/types";
-import { agentNames, filteredTaskCount, headerMetrics, isOnline, navCounts, runsActive, validProjectFilter } from "./derive";
+import { agentNames, filteredTaskCount, headerMetrics, isOnline, navCounts, pauseHint, runsActive, validProjectFilter } from "./derive";
 
 const NOW = Date.now();
 
@@ -71,5 +71,10 @@ describe("derive", () => {
     });
     expect(filteredTaskCount(s, "")).toBe(3);
     expect(filteredTaskCount(s, "p1")).toBe(1);
+  });
+
+  it("pauseHint omits the finishing part when nothing runs", () => {
+    expect(pauseHint(3, 0)).toBe("3 görev bekliyor · Devam edince kaldığı yerden sürer.");
+    expect(pauseHint(3, 2)).toBe("3 görev bekliyor · 2 iş bitiyor, yenisi başlamaz · Devam edince kaldığı yerden sürer.");
   });
 });

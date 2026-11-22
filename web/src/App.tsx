@@ -1,19 +1,47 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Header } from "./layout/Header";
+import { PauseBar } from "./layout/PauseBar";
 import { Sidebar } from "./layout/Sidebar";
-import type { ViewId } from "./lib/views";
+import { parseViewHash, type ViewId } from "./lib/views";
+import { Placeholder } from "./views/Placeholder";
+
+function initialRightOpen(): boolean {
+  try {
+    const v = localStorage.getItem("rightOpen");
+    if (v !== null) return v === "1";
+  } catch { /* storage unavailable: use the width default */ }
+  return window.innerWidth >= 1500;
+}
 
 export function App() {
-  const [view, setView] = useState<ViewId>("board");
+  const [view, setView] = useState<ViewId>(() => parseViewHash(location.hash) ?? "board");
   const [projFilter, setProjFilter] = useState("");
   const [stopped, setStopped] = useState(false);
+  const [rightOpen, setRightOpen] = useState(initialRightOpen);
+
+  useEffect(() => {
+    const onHash = () => { const v = parseViewHash(location.hash); if (v) setView(v); };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  const toggleRight = () => {
+    const next = !rightOpen;
+    setRightOpen(next);
+    try { localStorage.setItem("rightOpen", next ? "1" : "0"); } catch { /* ignore */ }
+  };
 
   if (stopped) return <div className="stopped">Sunucu durduruldu. Bu pencereyi kapatabilirsiniz.</div>;
   return (
     <>
-      <a className="skip" href="#main">Panoya geç</a>
-      <div className="app noright">
-        <Sidebar view={view} onView={setView} projFilter={projFilter} onProjFilter={setProjFilter} onStopped={() => setStopped(true)} />
-        <main className="center" id="main" tabIndex={-1}></main>
+      <a className="skip" href="#main" onClick={e => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Panoya geç</a>
+      <div className={"app" + (rightOpen ? "" : " noright")}>
+        <Sidebar view={view} onView={id => { location.hash = id; }} projFilter={projFilter} onProjFilter={setProjFilter} onStopped={() => setStopped(true)} />
+        <main className="center" id="main" tabIndex={-1}>
+          <Header view={view} projFilter={projFilter} rightOpen={rightOpen} onToggleRight={toggleRight} />
+          <PauseBar />
+          <Placeholder />
+        </main>
       </div>
     </>
   );
