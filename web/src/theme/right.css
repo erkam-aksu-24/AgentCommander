@@ -26,3 +26,8 @@
 .cmdhints{display:none}.cmdhints.show{display:block}.cmdhints{border:1px solid var(--line);background:var(--card2);border-radius:4px;margin:0 0 6px;max-height:260px;overflow:auto}.cmdhints .sk b{color:#a5b4fc}.cmdhints div{padding:4px 8px;font:400 11px/16px var(--mono);cursor:pointer;color:var(--mut);display:flex;gap:10px}.cmdhints div:hover{background:rgba(99,102,241,.16)}.cmdhints b{color:var(--fg);font-weight:500;min-width:170px;flex:none}
 .lrows{display:flex;flex-direction:column;gap:6px}
 .msg .who .dot{background:var(--pal-dot)}.msg:not(.me) .who b{color:var(--pal-tx)}
+.mic{flex:none;width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border-radius:4px;border:1px solid var(--line);background:var(--card2);color:var(--fg);cursor:pointer;transition:border-color .15s,background-color .15s}
+.mic[hidden]{display:none}.mic:hover{border-color:rgba(99,102,241,.6)}.mic:focus-visible{outline:2px solid #818cf8;outline-offset:2px}
+.mic[aria-pressed="true"]{background:#7f1d1d;border-color:#f87171;color:#fecaca;animation:micpulse 1.2s ease-in-out infinite}
+@keyframes micpulse{50%{box-shadow:0 0 0 4px rgba(248,113,113,.25)}}
+@media (prefers-reduced-motion:reduce){.mic[aria-pressed="true"]{animation:none}}

@@ -1,16 +1,24 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useApp } from "../api/AppState";
+import { useToast } from "../components/Toast";
 import { commandHints } from "../features/commands/commands";
+import { useMic } from "../features/mic/useMic";
 
 export function Composer() {
   const { state, act } = useApp();
   const [text, setText] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const hints = commandHints(text, state?.skills ?? {});
+  const toast = useToast();
+  const textRef = useRef(text);
+  textRef.current = text;
+  // Hints derive from `text`, so onChange only has to give the input focus back after a recording ends.
+  const mic = useMic({ getText: () => textRef.current, setText, onChange: () => inputRef.current?.focus(), toast });
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const t = text.trim();
+    mic.stop();
     if (!t) return;
     setText("");
     if (t.startsWith("/")) void act("/api/command", { text: t }, { quiet: true });
@@ -28,7 +36,14 @@ export function Composer() {
         ))}
       </div>
       <div className="row2">
-        <input ref={inputRef} className="inp" name="text" placeholder="Üst ajana yazın veya / ile komut verin..." required maxLength={8000} autoComplete="off" value={text} onChange={e => setText(e.target.value)} />
+        <input ref={inputRef} className="inp" name="text" placeholder={mic.busy ? "Çözümleniyor…" : "Üst ajana yazın veya / ile komut verin..."} required maxLength={8000} autoComplete="off" value={text} onChange={e => setText(e.target.value)} />
+        <button
+          className="mic" type="button" hidden={!mic.visible} disabled={mic.busy} onClick={mic.toggle}
+          aria-label={mic.listening ? "Dinlemeyi bitir" : "Sesle yaz"} aria-pressed={mic.listening}
+          title={mic.listening ? "Dinleniyor… bitirmek için tıklayın" : mic.whisper ? "Sesle yaz (Whisper)" : "Sesle yaz"}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4" /></svg>
+        </button>
         <button className="btn pri">Gönder<img src="/assets/send.svg" alt="" width={10.3} height={8.7} /></button>
       </div>
     </form>
