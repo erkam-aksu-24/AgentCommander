@@ -35,7 +35,7 @@ export function navCounts(s: ApiState): Partial<Record<ViewId, string>> {
   return out;
 }
 
-export const validProjectFilter = (s: ApiState, f: string): string => (f && f in s.projects ? f : "");
+export const validProjectFilter = (s: ApiState, f: string): string => (f && Object.hasOwn(s.projects, f) ? f : "");
 
 export const filteredTaskCount = (s: ApiState, f: string): number =>
   f ? s.tasks.filter(t => t.project === f).length : s.tasks.length;

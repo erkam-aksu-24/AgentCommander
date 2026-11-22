@@ -1,0 +1,2 @@
+.app{display:grid;grid-template-columns:240px minmax(0,1fr) 330px;height:100vh}
+.app.noright{grid-template-columns:240px minmax(0,1fr)}.app.noright .right{display:none}
