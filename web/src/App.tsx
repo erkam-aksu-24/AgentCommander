@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Header } from "./layout/Header";
 import { PauseBar } from "./layout/PauseBar";
+import { RightPanel } from "./layout/RightPanel";
 import { Sidebar } from "./layout/Sidebar";
 import { parseViewHash, type ViewId } from "./lib/views";
 import { Placeholder } from "./views/Placeholder";
@@ -42,6 +43,7 @@ export function App() {
           <PauseBar />
           <Placeholder />
         </main>
+        <RightPanel />
       </div>
     </>
   );
