@@ -23,5 +23,5 @@ export function resolveWebFile(root: string, rel: string): WebFile | null {
   const type = TYPES[ext];
   const file = path.resolve(root, decoded);
   if (!type || !file.startsWith(root + path.sep)) return null;
-  return { file, type, cache: /^assets[\\/]/.test(decoded) ? "public, max-age=31536000, immutable" : "no-store" };
+  return { file, type, cache: path.relative(root, file).startsWith("assets" + path.sep) ? "public, max-age=31536000, immutable" : "no-store" };
 }

@@ -328,8 +328,10 @@ assert.ok(idx && idx.file === path.join(webRoot, "index.html") && idx.cache === 
 assert.equal(resolveWebFile(webRoot, "board")!.file, path.join(webRoot, "index.html"), "extensionless route falls back to index.html");
 const js = resolveWebFile(webRoot, "assets/index-abc.js");
 assert.ok(js && /javascript/.test(js.type) && /immutable/.test(js.cache));
-for (const bad of ["../package.json", "..%2Fpackage.json", "assets/../../src/store.ts", "..\\package.json", "C:/Windows/win.ini", "%E0%A4%A"])
+for (const bad of ["../package.json", "..%2Fpackage.json", "assets/../../src/store.ts", "..\\package.json", "C:/Windows/win.ini", "%E0%A4%A",
+  "../x.js", "assets/../../x.css", "..\\x.js", "..%2Fx.js"])
   assert.equal(resolveWebFile(webRoot, bad), null, "must reject " + bad);
+assert.equal(resolveWebFile(webRoot, "assets/../sw.js")!.cache, "no-store", "dot-dot out of assets/ is not immutable");
 assert.equal(resolveWebFile(webRoot, "x.exe"), null, "unknown extension is rejected");
 assert.ok(existsSync(path.join(webRoot, "index.html")), "npm run build must produce dist/web/index.html");
 
