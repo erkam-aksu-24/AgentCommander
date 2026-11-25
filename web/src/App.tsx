@@ -6,6 +6,7 @@ import { Sidebar } from "./layout/Sidebar";
 import { parseViewHash, type ViewId } from "./lib/views";
 import { Placeholder } from "./views/Placeholder";
 import { BoardView } from "./views/board/BoardView";
+import { ProjectsView } from "./views/projects/ProjectsView";
 
 function initialRightOpen(): boolean {
   try {
@@ -42,7 +43,9 @@ export function App() {
         <main className="center" id="main" tabIndex={-1}>
           <Header view={view} projFilter={projFilter} rightOpen={rightOpen} onToggleRight={toggleRight} />
           <PauseBar />
-          {view === "board" ? <BoardView projFilter={projFilter} /> : <Placeholder />}
+          {view === "board" ? <BoardView projFilter={projFilter} />
+            : view === "projects" ? <ProjectsView onShowOnBoard={n => { setProjFilter(n); location.hash = "board"; }} />
+            : <Placeholder />}
         </main>
         <RightPanel />
       </div>
