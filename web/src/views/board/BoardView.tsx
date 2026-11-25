@@ -3,8 +3,10 @@ import { useApp } from "../../api/AppState";
 import { useToast } from "../../components/Toast";
 import type { TaskStatus } from "../../api/types";
 import { STATUSES, dropTarget, liveWorkerRun, tasksFor } from "../../lib/board";
+import { Dialog } from "../../components/Dialog";
 import { QuickTaskForm } from "./QuickTaskForm";
 import { TaskCard } from "./TaskCard";
+import { TaskDialog } from "./TaskDialog";
 
 export function BoardView({ projFilter }: { projFilter: string }) {
   const { state, act } = useApp();
@@ -13,10 +15,8 @@ export function BoardView({ projFilter }: { projFilter: string }) {
   const dragId = useRef<number | null>(null);
   const [dragging, setDragging] = useState<number | null>(null);
   const [overCol, setOverCol] = useState<TaskStatus | null>(null);
-  // Read by the task dialog added in a later task.
-  const [, setOpenTaskId] = useState<number | null>(null);
+  const [openTaskId, setOpenTaskId] = useState<number | null>(null);
   if (!state) return null;
-  // Also used by the task dialog added in a later task.
   const watchRun = (taskId: number): void => {
     const run = liveWorkerRun(state, taskId);
     if (!run) { toast("Bu görev şu an çalışmıyor"); return; }
@@ -67,6 +67,9 @@ export function BoardView({ projFilter }: { projFilter: string }) {
           })}
         </div>
       </section>
+      <Dialog open={openTaskId !== null} onClose={() => setOpenTaskId(null)}>
+        {openTaskId !== null && <TaskDialog taskId={openTaskId} onClose={() => setOpenTaskId(null)} onWatch={watchRun} />}
+      </Dialog>
     </div>
   );
 }
