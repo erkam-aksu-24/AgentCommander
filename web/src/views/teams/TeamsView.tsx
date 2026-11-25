@@ -20,7 +20,7 @@ export function TeamsView() {
   }, [state, editing, bridge]);
 
   if (!state) return null;
-  const teams = Object.values(state.teams).sort((x, y) => x.name.localeCompare(y.name));
+  const teams = Object.keys(state.teams).sort().map(n => state.teams[n]); // code-unit order, like the old UI
   return (
     <div className="scroll">
       <section className="view on">

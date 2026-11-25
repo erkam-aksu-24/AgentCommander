@@ -26,7 +26,7 @@ export function matchSkills(skills: Record<string, Skill>, query: string): Skill
       const hay = (k.name + " " + (k.description ?? "") + " " + (k.source ?? "")).toLowerCase();
       return words.every(w => hay.includes(w));
     })
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => (a.name < b.name ? -1 : 1)); // code-unit order, like the old UI
 }
 
 export const skillKb = (size: number | undefined): number => Math.max(1, Math.round((size ?? 0) / 1024));

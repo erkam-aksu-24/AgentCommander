@@ -52,6 +52,10 @@ describe("teams", () => {
     expect(matchSkills(k, "superpowers test").map(x => x.name)).toEqual(["tdd"]);
     expect(matchSkills(k, "nothing")).toEqual([]);
   });
+  it("matchSkills sorts by code unit like the old UI (uppercase first)", () => {
+    const k = { b: sk("b", "", ""), Z: sk("Z", "", ""), a: sk("a", "", "") };
+    expect(matchSkills(k, "").map(x => x.name)).toEqual(["Z", "a", "b"]);
+  });
   it("matchSkills ignores missing description and source", () => {
     const k = { bare: { name: "bare" } as unknown as Skill, full: sk("full", "Real text", "src") };
     expect(matchSkills(k, "undef")).toEqual([]);
