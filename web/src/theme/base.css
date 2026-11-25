@@ -45,6 +45,7 @@ dialog .acts{flex-wrap:wrap;margin-top:12px;align-items:center}dialog .acts .btn
 .btn.ok:hover{background:rgba(5,150,105,.3)}
 .btn.pri:hover{box-shadow:0 4px 14px rgba(99,102,241,.35)}
 .stopped{padding:48px;font:500 14px var(--sans);color:#e6edf3}
+.crash{padding:48px;display:flex;flex-direction:column;align-items:flex-start;gap:10px;font:500 14px var(--sans);color:#e6edf3}
 .box{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px}
 .box a{color:var(--ind2)}
 .box>h3,.boxh h3{margin:0;font:600 13px/19.5px var(--sans);color:var(--fg)}

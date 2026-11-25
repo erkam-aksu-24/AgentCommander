@@ -9,11 +9,14 @@ import "./theme/right.css";
 import { App } from "./App";
 import { AppStateProvider } from "./api/AppState";
 import { ToastProvider } from "./components/Toast";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 
 createRoot(document.getElementById("root")!).render(
-  <ToastProvider>
-    <AppStateProvider>
-      <App />
-    </AppStateProvider>
-  </ToastProvider>,
+  <ErrorBoundary>
+    <ToastProvider>
+      <AppStateProvider>
+        <App />
+      </AppStateProvider>
+    </ToastProvider>
+  </ErrorBoundary>,
 );

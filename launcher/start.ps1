@@ -42,7 +42,9 @@ try {
     Log 'building'
     $npm = Find-Exe 'npm.cmd' @("$env:ProgramFiles\nodejs\npm.cmd")
     if (-not $npm) { Show-Error 'npm bulunamadi; proje derlenemedi.'; exit 1 }
-    if (-not (Test-Path (Join-Path $root 'node_modules'))) {
+    $nmLock = Join-Path $root 'node_modules\.package-lock.json'
+    $lockNewer = (-not (Test-Path $nmLock)) -or ((Get-Item (Join-Path $root 'package-lock.json')).LastWriteTime -gt (Get-Item $nmLock).LastWriteTime)
+    if ((-not (Test-Path (Join-Path $root 'node_modules'))) -or $lockNewer) {
       Start-Process -FilePath $npm -ArgumentList 'install' -WorkingDirectory $root -WindowStyle Hidden -Wait -RedirectStandardOutput (Join-Path $logDir 'npm-install.log') -RedirectStandardError (Join-Path $logDir 'npm-install.err.log')
     }
     $p = Start-Process -FilePath $npm -ArgumentList 'run','build' -WorkingDirectory $root -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput (Join-Path $logDir 'build.log') -RedirectStandardError (Join-Path $logDir 'build.err.log')
