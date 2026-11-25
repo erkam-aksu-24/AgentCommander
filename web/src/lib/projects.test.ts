@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ApiState, Project, Run, Task } from "../api/types";
 import {
-  barHeight, isUploaded, latestPlanRun, levelCounts, planButton, planSaveBody, projectTasks, statusCounts, tooBig,
+  barHeight, isUploaded, latestPlanRun, levelCounts, planButton, planSaveBody, projectTasks, statusCounts, suggestProjectName, tooBig,
 } from "./projects";
 
 function stateWith(partial: Record<string, unknown>): ApiState {
@@ -66,3 +66,19 @@ describe("projects", () => {
     expect(planSaveBody("a", "", "k")).toEqual({ name: "a", brief: "", conventions: "k" });
   });
 });
+
+describe("suggestProjectName", () => {
+  it("uses the last folder name and keeps allowed characters", () => {
+    expect(suggestProjectName(String.raw`C:\Users\me\My App_v2.1`)).toBe("My App_v2.1");
+    expect(suggestProjectName("C:/work/api-server/")).toBe("api-server");
+  });
+  it("turns Turkish letters into ASCII and other characters into dashes", () => {
+    expect(suggestProjectName(String.raw`C:\Masaüstü\Şirket Çağrı İşleri`)).toBe("Sirket Cagri Isleri");
+    expect(suggestProjectName(String.raw`D:\x\a+b(c)`)).toBe("a-b-c");
+  });
+  it("is empty for a drive root and cut to 60 characters", () => {
+    expect(suggestProjectName("C:\\")).toBe("");
+    expect(suggestProjectName("C:/" + "a".repeat(80))).toBe("a".repeat(60));
+  });
+});
+

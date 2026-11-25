@@ -60,3 +60,14 @@ export function planSaveBody(name: string, brief: string | null, conventions: st
   if (conventions !== null) body.conventions = conventions;
   return body;
 }
+
+const TR_ASCII: Record<string, string> = { ç: "c", Ç: "C", ğ: "g", Ğ: "G", ı: "i", İ: "I", ö: "o", Ö: "O", ş: "s", Ş: "S", ü: "u", Ü: "U" };
+
+/** A project name from a folder path that fits the server's rule (ASCII letters, digits, space, . _ -; max 60). */
+export function suggestProjectName(folder: string): string {
+  const last = folder.split(/[\\/]/).filter(Boolean).pop() ?? "";
+  if (/^[A-Za-z]:$/.test(last)) return "";
+  const trim = (s: string) => s.replace(/^[-\s]+|[-\s]+$/g, "");
+  const ascii = last.replace(/[çÇğĞıİöÖşŞüÜ]/g, c => TR_ASCII[c]!).replace(/[^\w. -]+/g, "-");
+  return trim(trim(ascii).slice(0, 60));
+}

@@ -17,6 +17,7 @@ import { startDispatcher, stopRun, abandonTaskRuns, stopAll, isRunning, managerA
 import { refreshModels, allQualified, parseQualified, validModel, CLAUDE_ALIASES } from "./models.js";
 import { PAGE } from "./page.js";
 import { resolveWebFile } from "./webstatic.js";
+import { pickFolder } from "./folderpick.js";
 import { sttStatus, sttStart, sttStop, transcribe } from "./stt.js";
 import { ensureAgyContext7 } from "./context7.js";
 import { syncClaudeSkills, autoSyncClaudeSkills } from "./skillsync.js";
@@ -658,6 +659,12 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, { ok: true });
       }
 
+      if (url.pathname === "/api/pick-folder") {
+        let r: string | null | "busy";
+        try { r = await pickFolder(str(b.start, 500)); } catch (e) { return bad(res, (e as Error).message); }
+        if (r === "busy") return json(res, 409, { error: "Klasör seçici zaten açık." });
+        return json(res, 200, { path: r });
+      }
       if (url.pathname === "/api/project") {
         const name = str(b.name, 60), dir = str(b.path, 500);
         if (!PROJECT_RE.test(name)) return bad(res, "Proje adı: harf, rakam, boşluk, . _ -");

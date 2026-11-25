@@ -1,10 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { useApp } from "../../api/AppState";
+import { postJson } from "../../api/client";
+import { suggestProjectName } from "../../lib/projects";
 
 export function NewProjectForm() {
   const { act } = useApp();
   const [name, setName] = useState("");
   const [path, setPath] = useState("");
+  const [picking, setPicking] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -12,10 +15,23 @@ export function NewProjectForm() {
     if (r) { setName(""); setPath(""); }
   };
 
+  // The server opens the Windows folder dialog: a browser cannot return a folder's absolute path.
+  const pick = async () => {
+    setPicking(true);
+    const r = await postJson("/api/pick-folder", { start: path });
+    setPicking(false);
+    if (!r.ok) { alert(r.error); return; }
+    const chosen: string | null = r.data.path;
+    if (!chosen) return;
+    setPath(chosen);
+    if (!name.trim()) setName(suggestProjectName(chosen));
+  };
+
   return (
     <form className="projform" onSubmit={e => void submit(e)}>
       <input className="inp name" name="name" placeholder="proje adı" required maxLength={60} value={name} onChange={e => setName(e.target.value)} />
       <input className="inp grow" name="path" placeholder="C:/Users/siz/projem" required maxLength={500} value={path} onChange={e => setPath(e.target.value)} />
+      <button type="button" className="btn" disabled={picking} onClick={() => void pick()}>{picking ? "Seçiliyor…" : "Klasör seç…"}</button>
       <button className="btn pri">Projeyi ekle</button>
     </form>
   );
