@@ -1,14 +1,21 @@
-import type { KeyboardEvent } from "react";
+import type { DragEvent, KeyboardEvent, MouseEvent } from "react";
 import { useApp } from "../../api/AppState";
 import type { Task } from "../../api/types";
 import { LEVEL_NAMES, PRIORITY_LABELS, isTaskRunning, lastNote, priorityOf, taskCode, teamWaitFor, waitingDeps } from "../../lib/board";
 import { who } from "../../lib/derive";
 import { paletteIndex } from "../../lib/format";
 
-type Props = { task: Task; onOpen: (id: number) => void };
+type Props = {
+  task: Task;
+  dragging: boolean;
+  onOpen: (id: number) => void;
+  onWatch: (id: number) => void;
+  onDragStart: () => void;
+  onDragEnd: () => void;
+};
 
-export function TaskCard({ task: t, onOpen }: Props) {
-  const { state } = useApp();
+export function TaskCard({ task: t, dragging, onOpen, onWatch, onDragStart, onDragEnd }: Props) {
+  const { state, act } = useApp();
   if (!state) return null;
   const st = t.status;
   const done = st === "done";
@@ -32,8 +39,19 @@ export function TaskCard({ task: t, onOpen }: Props) {
     </div>
   );
 
-  const cls = "card" + (done ? " done" : "") + (st === "blocked" ? " blocked" : "");
-  const common = { className: cls, role: "button", tabIndex: 0, onClick: open, onKeyDown: onKey };
+  const onDrag = (e: DragEvent) => {
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", String(t.id));
+    onDragStart();
+  };
+  const cls = "card" + (done ? " done" : "") + (st === "blocked" ? " blocked" : "") + (dragging ? " dragging" : "");
+  const common = { className: cls, role: "button", tabIndex: 0, draggable: true, onClick: open, onKeyDown: onKey, onDragStart: onDrag, onDragEnd };
+  const approve = (e: MouseEvent) => { e.stopPropagation(); void act("/api/task/" + t.id, { status: "done", note: "Onaylandı" }, { quiet: true }); };
+  const sendBack = (e: MouseEvent) => {
+    e.stopPropagation();
+    const n = prompt("Düzeltme notu?");
+    if (n) void act("/api/task/" + t.id, { status: "todo", note: "Revize: " + n }, { quiet: true });
+  };
   if (done) {
     return (
       <div {...common}>
@@ -65,8 +83,15 @@ export function TaskCard({ task: t, onOpen }: Props) {
         </div>
       ) : null}
       {running ? <div className="prog"><b /></div> : null}
+      {running ? <button type="button" className="btn sm watch" onClick={e => { e.stopPropagation(); onWatch(t.id); }}>Canlı izle</button> : null}
       {note ? (st === "blocked" ? <div className="bnote">{"Son not: " + note.full}</div> : <div className="note" title={note.full}>{"Son not: " + note.line}</div>) : null}
       {foot}
+      {st === "review" ? (
+        <div className="acts">
+          <button type="button" className="btn ok" onClick={approve}><img src="/assets/check.svg" alt="" width="9.5" height="7" />Onayla</button>
+          <button type="button" className="btn" onClick={sendBack}><img src="/assets/undo.svg" alt="" width="9.3" height="8.75" />Geri gönder</button>
+        </div>
+      ) : null}
     </div>
   );
 }
