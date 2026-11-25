@@ -5,6 +5,7 @@ import { RightPanel } from "./layout/RightPanel";
 import { Sidebar } from "./layout/Sidebar";
 import { parseViewHash, type ViewId } from "./lib/views";
 import { Placeholder } from "./views/Placeholder";
+import { BoardView } from "./views/board/BoardView";
 
 function initialRightOpen(): boolean {
   try {
@@ -41,7 +42,7 @@ export function App() {
         <main className="center" id="main" tabIndex={-1}>
           <Header view={view} projFilter={projFilter} rightOpen={rightOpen} onToggleRight={toggleRight} />
           <PauseBar />
-          <Placeholder />
+          {view === "board" ? <BoardView projFilter={projFilter} /> : <Placeholder />}
         </main>
         <RightPanel />
       </div>
