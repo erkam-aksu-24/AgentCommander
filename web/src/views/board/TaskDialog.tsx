@@ -5,6 +5,8 @@ import { useToast } from "../../components/Toast";
 import { LEVEL_NAMES, PRIORITY_LABELS, STATUSES, applyDraftBody, isTaskRunning, priorityOf, taskCode, waitingDeps, type Priority, type TaskDraft } from "../../lib/board";
 import { who } from "../../lib/derive";
 import { hms, paletteIndex } from "../../lib/format";
+import { TaskDeps } from "./TaskDeps";
+import { TaskSkills } from "./TaskSkills";
 
 export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClose: () => void; onWatch: (taskId: number) => void }) {
   const { state: s, act } = useApp();
@@ -56,7 +58,8 @@ export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClo
         {t.dependsOn && t.dependsOn.length > 0 && <> · Bağımlı: <b>{"#" + t.dependsOn.join(", #")}</b>{waitingDeps(s, t).length ? " (bekliyor)" : " (hazır)"}</>}
       </div>
       {t.description && <pre>{t.description}</pre>}
-      {/* Task 6 inserts <TaskSkills task={t} /> and <TaskDeps task={t} /> here. */}
+      <TaskSkills task={t} />
+      <TaskDeps task={t} />
       {live && (
         <div className="meta tdlg-live">
           {dirty
