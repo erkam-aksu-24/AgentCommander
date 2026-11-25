@@ -1,0 +1,62 @@
+import type { ApiState, Project, Run, Task, TaskStatus } from "../api/types";
+import { STATUSES } from "./board";
+
+export const PLAN_BADGE: Record<"idle" | "planning" | "ready" | "error", { label: string; cls: "" | "warn" | "ok" | "bad" }> = {
+  idle: { label: "Planlanmadı", cls: "" },
+  planning: { label: "Planlanıyor…", cls: "warn" },
+  ready: { label: "Plan hazır", cls: "ok" },
+  error: { label: "Plan hatası", cls: "bad" },
+};
+
+export function projectTasks(s: ApiState, name: string): Task[] {
+  return s.tasks.filter(t => t.project === name);
+}
+
+export function statusCounts(tasks: Task[]): { id: TaskStatus; label: string; count: number; pct: number }[] {
+  return STATUSES
+    .map(st => {
+      const count = tasks.filter(t => t.status === st.id).length;
+      return { id: st.id, label: st.label, count, pct: tasks.length ? (100 * count) / tasks.length : 0 };
+    })
+    .filter(x => x.count > 0);
+}
+
+export function levelCounts(tasks: Task[]): number[] {
+  const out = [0, 0, 0, 0, 0, 0];
+  for (const t of tasks) out[(t.level || 3) - 1]++;
+  return out;
+}
+
+export function barHeight(count: number, max: number): number {
+  return Math.max(2, Math.round((40 * count) / (max || 1)));
+}
+
+export function latestPlanRun(s: ApiState, name: string): Run | undefined {
+  return s.runs.filter(r => r.kind === "plan" && r.project === name).at(-1);
+}
+
+export function isUploaded(f: { where: string }): boolean {
+  return f.where === "uploaded in the app";
+}
+
+export const MAX_UPLOAD = 25 * 1024 * 1024;
+export function tooBig(size: number): boolean {
+  return size > MAX_UPLOAD;
+}
+
+export function planButton(p: Project, managerBusy: boolean): { disabled: boolean; spinning: boolean; label: string } {
+  const planning = p.planStatus === "planning";
+  return {
+    disabled: planning || managerBusy,
+    spinning: planning,
+    label: planning ? "Planlanıyor…" : p.planStatus === "ready" ? "Yeniden planla" : "Planla",
+  };
+}
+
+export function planSaveBody(name: string, brief: string | null, conventions: string | null): Record<string, string> | null {
+  if (brief === null && conventions === null) return null;
+  const body: Record<string, string> = { name };
+  if (brief !== null) body.brief = brief;
+  if (conventions !== null) body.conventions = conventions;
+  return body;
+}
