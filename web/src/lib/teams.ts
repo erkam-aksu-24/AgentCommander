@@ -1,4 +1,5 @@
 import type { ApiState, Skill, Task, Team } from "../api/types";
+import { validProjectFilter } from "./derive";
 
 export const teamTasks = (s: ApiState, name: string): Task[] => s.tasks.filter(t => t.team === name);
 
@@ -36,3 +37,17 @@ export function selectedKb(skills: Record<string, Skill>, selected: Iterable<str
   for (const n of selected) bytes += skills[n]?.size ?? 0;
   return Math.round(bytes / 1024);
 }
+
+export type TeamForm = {
+  name: string; description: string; project: string; instructions: string;
+  skills: string[]; startAfter: string[]; talksTo: string[]; ownsApi: boolean;
+};
+
+/** POST /api/team body. Drops a project or startAfter team deleted since the editor opened;
+ *  talksTo keeps unknown names (the server allows them). */
+export const teamSaveBody = (s: ApiState, f: TeamForm): TeamForm => ({
+  ...f,
+  name: f.name.trim(),
+  project: validProjectFilter(s, f.project),
+  startAfter: f.startAfter.filter(n => Object.hasOwn(s.teams, n)),
+});

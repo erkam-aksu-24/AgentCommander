@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApiState, Skill, Task, Team } from "../api/types";
-import { matchSkills, selectedKb, skillKb, teamPeers, teamState, teamTasks, waitingOn } from "./teams";
+import { matchSkills, selectedKb, skillKb, teamPeers, teamSaveBody, teamState, teamTasks, waitingOn } from "./teams";
 
 function stateWith(partial: Record<string, unknown>): ApiState {
   return {
@@ -68,5 +68,15 @@ describe("teams", () => {
     expect(skillKb(undefined)).toBe(1);
     expect(skillKb(300)).toBe(1);
     expect(skillKb(5000)).toBe(5);
+  });
+  it("teamSaveBody drops a deleted project and deleted startAfter teams, keeps talksTo", () => {
+    const st = stateWith({ projects: { live: {} }, teams: { a: tm("a", []), b: tm("b", []) } });
+    const form = {
+      name: "  a ", description: "d", project: "gone", instructions: "i", skills: ["x"],
+      startAfter: ["b", "dead"], talksTo: ["b", "dead"], ownsApi: true,
+    };
+    expect(teamSaveBody(st, form)).toEqual({ ...form, name: "a", project: "", startAfter: ["b"] });
+    expect(teamSaveBody(st, { ...form, project: "live" }).project).toBe("live");
+    expect(teamSaveBody(st, { ...form, project: "" }).project).toBe("");
   });
 });

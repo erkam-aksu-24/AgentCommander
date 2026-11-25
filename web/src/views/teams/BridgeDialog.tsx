@@ -10,6 +10,7 @@ export function BridgeDialog({ a, b, onClose }: { a: string; b: string; onClose:
   const [res, setRes] = useState<Loaded | null>(null);
   const [text, setText] = useState("");
   const reqId = useRef(0);
+  const sending = useRef(false);
 
   // Later loads win: a slow earlier response must not overwrite a newer one.
   const load = useCallback(async () => {
@@ -32,9 +33,15 @@ export function BridgeDialog({ a, b, onClose }: { a: string; b: string; onClose:
 
   async function send() {
     const t = text.trim();
-    if (!t) return;
-    const r = await act("/api/bridge/say", { a, b, text: t }, { quiet: true });
-    if (r) { setText(""); load(); }
+    // A second Enter/click while one is pending would append the message to CHANNEL.md twice.
+    if (!t || sending.current) return;
+    sending.current = true;
+    try {
+      const r = await act("/api/bridge/say", { a, b, text: t }, { quiet: true });
+      if (r) { setText(""); load(); }
+    } finally {
+      sending.current = false;
+    }
   }
 
   return (

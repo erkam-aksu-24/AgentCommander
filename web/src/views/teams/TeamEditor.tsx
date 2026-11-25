@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useApp } from "../../api/AppState";
 import type { Team } from "../../api/types";
-import { matchSkills, selectedKb, skillKb } from "../../lib/teams";
+import { validProjectFilter } from "../../lib/derive";
+import { matchSkills, selectedKb, skillKb, teamSaveBody, type TeamForm } from "../../lib/teams";
 
 const EMPTY = { name: "", description: "", project: "", instructions: "", skills: [] as string[], startAfter: [] as string[], talksTo: [] as string[], ownsApi: false };
 
@@ -11,10 +12,11 @@ const toggle = (list: string[], n: string, on: boolean): string[] =>
 export function TeamEditor({ team, onDone }: { team: Team | null; onDone: () => void }) {
   const { state, act } = useApp();
   // Seeded once on open; polling never touches these.
-  const [form, setForm] = useState(() => {
+  const [form, setForm] = useState((): TeamForm => {
     const t = team ?? EMPTY;
     return {
-      name: t.name, description: t.description ?? "", project: t.project ?? "", instructions: t.instructions ?? "",
+      // A deleted project has no <option>; start from "" like the old UI.
+      name: t.name, description: t.description ?? "", project: state ? validProjectFilter(state, t.project ?? "") : "", instructions: t.instructions ?? "",
       skills: [...t.skills], startAfter: [...t.startAfter], talksTo: [...t.talksTo], ownsApi: !!t.ownsApi,
     };
   });
@@ -35,10 +37,8 @@ export function TeamEditor({ team, onDone }: { team: Team | null; onDone: () => 
   }
 
   async function save() {
-    const r = await act("/api/team", {
-      name: form.name.trim(), description: form.description, project: form.project, instructions: form.instructions,
-      skills: form.skills, startAfter: form.startAfter, talksTo: form.talksTo, ownsApi: form.ownsApi,
-    });
+    if (!state) return;
+    const r = await act("/api/team", teamSaveBody(state, form));
     if (r) onDone();
   }
 

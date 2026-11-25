@@ -10,6 +10,7 @@
 .teamed .info{margin:6px 0}
 .teamed .skills{max-height:34vh;overflow:auto;display:flex;flex-direction:column;gap:4px}
 .teamed .skill{padding:6px 8px;background:var(--card2);border:1px solid var(--line);border-radius:4px;align-items:flex-start}
+.teamed .skill>span{min-width:0}
 .teamed .skill b{color:var(--fg);font-weight:600}
 .teamed .skill .hint{font:400 11px/16px var(--sans);color:var(--mut)}
 .teamed .search{flex:1;min-width:200px}
