@@ -1,5 +1,6 @@
 import type { ApiState, Run, Task, TaskStatus } from "../api/types";
 import { validProjectFilter } from "./derive";
+import { waitingOn } from "./teams";
 
 export type Priority = NonNullable<Task["priority"]>;
 
@@ -33,8 +34,7 @@ export function waitingDeps(s: ApiState, t: Task): number[] {
 /** Teams this task's team must wait for (startAfter teams with unfinished tasks). */
 export function teamWaitFor(s: ApiState, t: Task): string[] {
   const tm = t.team ? s.teams[t.team] : undefined;
-  if (!tm) return [];
-  return tm.startAfter.filter(n => s.tasks.some(x => x.team === n && x.status !== "done"));
+  return tm ? waitingOn(s, tm) : [];
 }
 
 const liveRun = (s: ApiState, r: Run): boolean => r.status === "running" && s.running.includes(r.id);
