@@ -32,7 +32,7 @@ export function ProjectCard({ project, onShowOnBoard }: {
         <div className="sec">1 · Ne istiyorsunuz?</div>
         <textarea placeholder="Ne istediğinizi yazın: hedef, kullanıcılar, kısıtlar, teknoloji, teslim beklentisi…" value={brief ?? project.brief ?? ""} onChange={e => setBrief(e.target.value)} />
         <div className="row after">
-          <button className="btn sm" onClick={async () => { await act("/api/project/brief", { name: project.name, brief: brief ?? project.brief ?? "" }); setBrief(null); }}>Brief'i kaydet</button>
+          <button className="btn sm" onClick={async () => { const r = await act("/api/project/brief", { name: project.name, brief: brief ?? project.brief ?? "" }); if (r) setBrief(null); }}>Brief'i kaydet</button>
           <span className="hint">İsteğe bağlı; gereksinim dosyaları varsa onlar esastır.</span>
         </div>
       </div>
@@ -40,7 +40,7 @@ export function ProjectCard({ project, onShowOnBoard }: {
         <div className="sec">Kurallar ve standartlar (tüm ajanlara uygulanır)</div>
         <textarea className="conv" placeholder="Örn: Dosya, sınıf ve değişken adları İngilizce olsun (Reservation.Core gibi). Test çerçevesi xUnit. Kısa, anlaşılır commit mesajları." value={conventions ?? project.conventions ?? ""} onChange={e => setConventions(e.target.value)} />
         <div className="row after">
-          <button className="btn sm" onClick={async () => { await act("/api/project/brief", { name: project.name, conventions: conventions ?? project.conventions ?? "" }); setConventions(null); }}>Kuralları kaydet</button>
+          <button className="btn sm" onClick={async () => { const r = await act("/api/project/brief", { name: project.name, conventions: conventions ?? project.conventions ?? "" }); if (r) setConventions(null); }}>Kuralları kaydet</button>
           <span className="hint">Bağlayıcıdır: görev metniyle çelişirse kural geçer; üst ajan incelemede de buna bakar.</span>
         </div>
       </div>
