@@ -13,11 +13,11 @@ test("renders headings, lists, code and GFM tables", () => {
   expect(h).toContain("<table>");
   expect(h).toContain("<td>1</td>");
 });
-test("never renders raw HTML from agents", () => {
+test("shows raw HTML from agents as text, never as elements", () => {
   const h = html('<script>alert(1)</script>\n\n<img src=x onerror="alert(1)">');
   expect(h).not.toContain("<script");
   expect(h).not.toContain("<img");
-  expect(h).not.toContain("onerror=");
+  expect(h).toContain("&lt;script&gt;");
 });
 test("drops images but keeps their alt text", () => {
   const h = html("![logo](http://evil.example/t.png)");
