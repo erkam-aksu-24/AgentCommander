@@ -2,3 +2,16 @@
 .teamcard .meta.after{margin-top:6px}
 .teamcard .row.peers{margin-top:8px}
 .teamcard .acts{margin-top:10px}
+.teamed .inp,.teamed .sel{width:100%}
+.teamed .gap{height:6px}
+.teamed textarea{min-height:90px}
+.teamed .chk.opt{margin-right:14px}
+.teamed .chk.own{margin-top:8px}
+.teamed .info{margin:6px 0}
+.teamed .skills{max-height:34vh;overflow:auto;display:flex;flex-direction:column;gap:4px}
+.teamed .skill{padding:6px 8px;background:var(--card2);border:1px solid var(--line);border-radius:4px;align-items:flex-start}
+.teamed .skill b{color:var(--fg);font-weight:600}
+.teamed .skill .hint{font:400 11px/16px var(--sans);color:var(--mut)}
+.teamed .search{flex:1;min-width:200px}
+.teamed .row.top{margin-top:6px}
+.teamed .row.bottom{margin-bottom:6px}
