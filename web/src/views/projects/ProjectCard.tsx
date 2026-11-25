@@ -3,9 +3,10 @@ import { useApp } from "../../api/AppState";
 import type { Project } from "../../api/types";
 import { PLAN_BADGE, projectTasks } from "../../lib/projects";
 import { FilesSection } from "./FilesSection";
+import { PlanSection } from "./PlanSection";
 import { ProjectStats } from "./ProjectStats";
 
-export function ProjectCard({ project, onShowOnBoard }: {
+export function ProjectCard({ project, onShowOnBoard, onOpenDoc }: {
   project: Project;
   onShowOnBoard: (name: string) => void;
   onOpenDoc: (name: string, which: "roadmap" | "report") => void;
@@ -45,7 +46,7 @@ export function ProjectCard({ project, onShowOnBoard }: {
         </div>
       </div>
       <FilesSection name={project.name} />
-      {/* Task 5 slot: <PlanSection project={project} briefDraft={brief} conventionsDraft={conventions} onDraftsSaved={...} onOpenDoc={onOpenDoc} /> */}
+      <PlanSection project={project} briefDraft={brief} conventionsDraft={conventions} onDraftsSaved={() => { setBrief(null); setConventions(null); }} onOpenDoc={onOpenDoc} />
       {tasks.length ? <ProjectStats tasks={tasks} /> : null}
     </div>
   );
