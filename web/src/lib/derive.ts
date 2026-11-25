@@ -43,3 +43,6 @@ export const filteredTaskCount = (s: ApiState, f: string): number =>
 /** Second line of the pause bar; the "finishing" part is left out when nothing runs. */
 export const pauseHint = (todo: number, active: number): string =>
   todo + " görev bekliyor" + (active ? " · " + active + " iş bitiyor, yenisi başlamaz" : "") + " · Devam edince kaldığı yerden sürer.";
+
+/** Display name for an actor: the user's own name stands in for their internal id. */
+export const who = (s: ApiState, name: string): string => (name === s.me ? s.displayName : name);

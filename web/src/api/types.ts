@@ -1,6 +1,6 @@
 import type { State } from "../../../src/store";
 
-export type { Task, Message, Run, Settings, Project, Team, Skill, Note, FileLock, Profile } from "../../../src/store";
+export type { TaskStatus, Task, Message, Run, Settings, Project, Team, Skill, Note, FileLock, Profile } from "../../../src/store";
 
 /** The /api/state payload: the stored state plus values the server adds per request. */
 export type ApiState = State & {
