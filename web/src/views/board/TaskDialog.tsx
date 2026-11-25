@@ -16,6 +16,9 @@ export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClo
   const [note, setNote] = useState("");
   // A draft belongs to one task.
   useEffect(() => { setDraft(null); }, [taskId]);
+  // A draft only means something while the run lives; applying it later would re-run finished work.
+  const live = !!s && isTaskRunning(s, taskId);
+  useEffect(() => { if (!live) setDraft(null); }, [live]);
   if (!s) return null;
   const t = s.tasks.find(x => x.id === taskId);
   if (!t) {
@@ -26,9 +29,9 @@ export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClo
       </>
     );
   }
-  const dr = draft && draft.id === t.id ? draft : null;
+  const dr = live && draft && draft.id === t.id ? draft : null;
   const runs = s.runs.filter(r => r.taskId === t.id && r.kind !== "plan").reverse();
-  const live = isTaskRunning(s, t.id);
+  const curModel = dr?.model !== undefined ? dr.model : t.model || "";
   const dirty = !!dr && (dr.level !== undefined || dr.model !== undefined);
   const stName = STATUSES.find(x => x.id === t.status)?.label ?? t.status;
   const save = (body: Record<string, unknown>, quiet = true) => act("/api/task/" + t.id, body, { quiet });
@@ -94,15 +97,17 @@ export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClo
           <option value="">Seviye: otomatik (3)</option>
           {[1, 2, 3, 4, 5, 6].map(n => <option key={n} value={String(n)}>{"Seviye " + n + " · " + LEVEL_NAMES[n]}</option>)}
         </select>
-        <select className="sel tdlg-mdl" value={dr?.model !== undefined ? dr.model : t.model || ""} onChange={e => setField("model", e.target.value)}>
+        <select className="sel tdlg-mdl" value={curModel} onChange={e => setField("model", e.target.value)}>
           <option value="">Model: seviyeye göre</option>
           {models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+          {curModel && !models.some(m => m.id === curModel) && <option value={curModel}>{curModel}</option>}
         </select>
         {dirty && <button className="btn pri" onClick={() => void apply()}>Kaydet ve hemen uygula</button>}
         {dirty && <button className="btn" onClick={() => setDraft(null)}>Vazgeç</button>}
         <select className="sel tdlg-team" value={t.team || ""} onChange={e => void save({ team: e.target.value })}>
           <option value="">Takım: —</option>
           {Object.keys(s.teams).map(n => <option key={n} value={n}>{"Takım: " + n}</option>)}
+          {t.team && !Object.keys(s.teams).includes(t.team) && <option value={t.team}>{"Takım: " + t.team}</option>}
         </select>
         <button className="btn" onClick={() => void saveNote()}>Notu kaydet</button>
         <button className="btn ok" onClick={() => void save({ status: "done", note: "Onaylandı" })}>Onayla (bitti)</button>

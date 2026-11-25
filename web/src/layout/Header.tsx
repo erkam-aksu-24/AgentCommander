@@ -15,7 +15,6 @@ export function Header({ view, projFilter, rightOpen, onToggleRight }: Props) {
   const paused = !!s && s.settings.paused;
   const active = s ? runsActive(s).length : 0;
 
-  // Closing the dialog is idempotent: Dialog's onClose fires again after a programmatic close.
   const pause = async (mode: "finish" | "now", msg: string) => {
     setDlg(false);
     if (await act("/api/pause", { mode }, { quiet: true })) toast(msg);

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useApp } from "../../api/AppState";
 import { useToast } from "../../components/Toast";
 import type { TaskStatus } from "../../api/types";
@@ -16,6 +16,17 @@ export function BoardView({ projFilter }: { projFilter: string }) {
   const [dragging, setDragging] = useState<number | null>(null);
   const [overCol, setOverCol] = useState<TaskStatus | null>(null);
   const [openTaskId, setOpenTaskId] = useState<number | null>(null);
+  // A card that remounts mid-drag fires dragend on a detached node React never sees,
+  // so window listeners make sure the drag state is always cleared.
+  useEffect(() => {
+    const reset = () => { dragId.current = null; setDragging(null); setOverCol(null); };
+    window.addEventListener("dragend", reset);
+    window.addEventListener("drop", reset);
+    return () => {
+      window.removeEventListener("dragend", reset);
+      window.removeEventListener("drop", reset);
+    };
+  }, []);
   if (!state) return null;
   const watchRun = (taskId: number): void => {
     const run = liveWorkerRun(state, taskId);

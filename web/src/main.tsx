@@ -13,11 +13,16 @@ import { AppStateProvider } from "./api/AppState";
 import { ToastProvider } from "./components/Toast";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 
+// The inner boundary keeps AppStateProvider mounted on a render crash, so the
+// /api/state poll and pagehide beacon go on and the server still sees the panel.
+// The outer one is a last resort for crashes in the providers themselves.
 createRoot(document.getElementById("root")!).render(
   <ErrorBoundary>
     <ToastProvider>
       <AppStateProvider>
-        <App />
+        <ErrorBoundary>
+          <App />
+        </ErrorBoundary>
       </AppStateProvider>
     </ToastProvider>
   </ErrorBoundary>,
