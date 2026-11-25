@@ -22,21 +22,30 @@ export function PlanSection({ project, briefDraft, conventionsDraft, onDraftsSav
   const [open, setOpen] = useState(planning);
   useEffect(() => setOpen(planning), [planning]);
 
+  // Blocks double clicks until the save+plan requests finish (planStatus flips only on a later refresh).
+  const [busy, setBusy] = useState(false);
+
   async function plan() {
-    const body = planSaveBody(project.name, briefDraft, conventionsDraft);
-    if (body) {
-      await act("/api/project/brief", body, { quiet: true });
-      onDraftsSaved();
+    setBusy(true);
+    try {
+      const body = planSaveBody(project.name, briefDraft, conventionsDraft);
+      if (body) {
+        const saved = await act("/api/project/brief", body, { quiet: true });
+        if (!saved) return; // keep the user's drafts and do not start a run on a stale brief
+        onDraftsSaved();
+      }
+      const r = await act("/api/project/plan", { name: project.name }, { quiet: true });
+      if (r) toast("Üst ajan planlamaya başladı");
+    } finally {
+      setBusy(false);
     }
-    const r = await act("/api/project/plan", { name: project.name }, { quiet: true });
-    if (r) toast("Üst ajan planlamaya başladı");
   }
 
   return (
     <div>
       <div className="sec">3 · Plan</div>
       <div className="row">
-        <button className="btn pri" disabled={btn.disabled} onClick={() => void plan()}>
+        <button className="btn pri" disabled={btn.disabled || busy} onClick={() => void plan()}>
           {btn.spinning ? <span className="spin" /> : null}{btn.label}
         </button>
         <button className="btn" onClick={() => onOpenDoc(project.name, "roadmap")}>Yol haritasını aç</button>
