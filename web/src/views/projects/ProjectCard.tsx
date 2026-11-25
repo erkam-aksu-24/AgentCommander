@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useApp } from "../../api/AppState";
 import type { Project } from "../../api/types";
 import { PLAN_BADGE, projectTasks } from "../../lib/projects";
+import { FilesSection } from "./FilesSection";
 import { ProjectStats } from "./ProjectStats";
 
 export function ProjectCard({ project, onShowOnBoard }: {
@@ -43,7 +44,7 @@ export function ProjectCard({ project, onShowOnBoard }: {
           <span className="hint">Bağlayıcıdır: görev metniyle çelişirse kural geçer; üst ajan incelemede de buna bakar.</span>
         </div>
       </div>
-      {/* Task 4 slot: <FilesSection name={project.name} /> */}
+      <FilesSection name={project.name} />
       {/* Task 5 slot: <PlanSection project={project} briefDraft={brief} conventionsDraft={conventions} onDraftsSaved={...} onOpenDoc={onOpenDoc} /> */}
       {tasks.length ? <ProjectStats tasks={tasks} /> : null}
     </div>
