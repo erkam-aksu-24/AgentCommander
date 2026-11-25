@@ -3,18 +3,50 @@
 import { execFile } from "node:child_process";
 
 // Windows PowerShell (STA) + WinForms. The start folder comes in through an env var, never through the
-// command line, so a path cannot inject script. A hidden TopMost owner keeps the dialog above the app window.
-export const PICK_SCRIPT = [
-  "Add-Type -AssemblyName System.Windows.Forms",
-  "[Console]::OutputEncoding = [Text.Encoding]::UTF8",
-  "$d = New-Object System.Windows.Forms.FolderBrowserDialog",
-  "$d.Description = 'Proje klasörünü seçin'",
-  "$d.ShowNewFolderButton = $true",
-  "$s = $env:COLLAB_PICK_START",
-  "if ($s -and (Test-Path -LiteralPath $s -PathType Container)) { $d.SelectedPath = $s }",
-  "$o = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }",
-  "if ($d.ShowDialog($o) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.SelectedPath) }",
-].join("\n");
+// command line, so a path cannot inject script. The dialog is started by a background process (the
+// dashboard), so Windows opens it BEHIND the app window and gives it no taskbar button. A timer that
+// ticks inside the dialog's message loop finds the dialog on this thread and makes it topmost.
+export const PICK_SCRIPT = `
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -TypeDefinition @'
+using System; using System.Text; using System.Runtime.InteropServices;
+public static class CollabPick {
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumThreadWindows(uint tid, EnumProc f, IntPtr l);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint f);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  public static bool RaiseDialog() {
+    IntPtr found = IntPtr.Zero;
+    EnumThreadWindows(GetCurrentThreadId(), (h, l) => {
+      var c = new StringBuilder(64); GetClassName(h, c, 64);
+      if (c.ToString() == "#32770" && IsWindowVisible(h)) { found = h; return false; }
+      return true;
+    }, IntPtr.Zero);
+    if (found == IntPtr.Zero) return false;
+    SetWindowPos(found, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040); // HWND_TOPMOST, NOSIZE|NOMOVE|SHOWWINDOW
+    SetForegroundWindow(found);
+    return true;
+  }
+}
+'@
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$d = New-Object System.Windows.Forms.FolderBrowserDialog
+$d.Description = 'Proje klasörünü seçin'
+$d.ShowNewFolderButton = $true
+$s = $env:COLLAB_PICK_START
+if ($s -and (Test-Path -LiteralPath $s -PathType Container)) { $d.SelectedPath = $s }
+$t = New-Object System.Windows.Forms.Timer
+$t.Interval = 100
+$t.Add_Tick({ if ([CollabPick]::RaiseDialog()) { $t.Stop() } })
+$t.Start()
+if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.SelectedPath) }
+`;
+
+/** A dialog left open this long is closed, so a forgotten window cannot block the picker forever. */
+const PICK_TIMEOUT_MS = 10 * 60_000;
 
 let open = false;
 
@@ -25,12 +57,13 @@ export function pickFolder(start: string): Promise<string | null | "busy"> {
   open = true;
   return new Promise((resolve, reject) => {
     execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-Command", PICK_SCRIPT],
-      { env: { ...process.env, COLLAB_PICK_START: start }, encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 },
-      (err, stdout) => {
+      { env: { ...process.env, COLLAB_PICK_START: start }, encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024, timeout: PICK_TIMEOUT_MS },
+      (err, stdout, stderr) => {
         open = false;
-        if (err) return reject(new Error("Klasör seçici açılamadı: " + err.message));
-        const p = stdout.trim();
-        resolve(p || null);
+        // err.message repeats the whole command line (the script), so report only stderr's first line.
+        const why = stderr.trim().split(/\r?\n/)[0] ?? "";
+        if (err) return reject(new Error(err.killed ? "Klasör seçici zaman aşımına uğradı." : "Klasör seçici açılamadı." + (why ? " " + why : "")));
+        resolve(stdout.trim() || null);
       });
   });
 }
