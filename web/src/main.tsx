@@ -11,6 +11,7 @@ import "./theme/task-dialog.css";
 import "./theme/markdown.css";
 import "./theme/projects.css";
 import "./theme/statusbar.css";
+import "./theme/teams.css";
 import { App } from "./App";
 import { AppStateProvider } from "./api/AppState";
 import { ToastProvider } from "./components/Toast";

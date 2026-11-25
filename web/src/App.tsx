@@ -7,6 +7,7 @@ import { parseViewHash, type ViewId } from "./lib/views";
 import { Placeholder } from "./views/Placeholder";
 import { BoardView } from "./views/board/BoardView";
 import { ProjectsView } from "./views/projects/ProjectsView";
+import { TeamsView } from "./views/teams/TeamsView";
 
 function initialRightOpen(): boolean {
   try {
@@ -45,6 +46,7 @@ export function App() {
           <PauseBar />
           {view === "board" ? <BoardView projFilter={projFilter} />
             : view === "projects" ? <ProjectsView onShowOnBoard={n => { setProjFilter(n); location.hash = "board"; }} />
+            : view === "teams" ? <TeamsView />
             : <Placeholder />}
         </main>
         <RightPanel />

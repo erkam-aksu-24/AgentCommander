@@ -1,0 +1,4 @@
+.teamlist{display:flex;flex-direction:column;gap:14px}
+.teamcard .meta.after{margin-top:6px}
+.teamcard .row.peers{margin-top:8px}
+.teamcard .acts{margin-top:10px}

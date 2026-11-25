@@ -50,3 +50,4 @@ dialog .acts{flex-wrap:wrap;margin-top:12px;align-items:center}dialog .acts .btn
 .box a{color:var(--ind2)}
 .box>h3,.boxh h3{margin:0;font:600 13px/19.5px var(--sans);color:var(--fg)}
 .boxh{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}.boxh .sub{font:400 11px/16.5px var(--sans);color:var(--mut)}
+label.chk{display:flex;gap:6px;align-items:center;font:400 11px/16px var(--sans);color:var(--fg2)}label.chk input{accent-color:#4f46e5}
