@@ -17,5 +17,5 @@ export default defineConfig({
   plugins: [react()],
   build: { outDir: "../dist/web", emptyOutDir: true },
   server: { proxy: { "/api": proxy, "/assets": proxy } },
-  test: { include: ["src/**/*.test.ts"] },
+  test: { include: ["src/**/*.test.{ts,tsx}"] },
 });
