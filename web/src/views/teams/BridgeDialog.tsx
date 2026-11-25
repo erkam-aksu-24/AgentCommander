@@ -1,9 +1,70 @@
-// Placeholder: Task 5 fills in the API/channel body. Props are final.
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useApp } from "../../api/AppState";
+import { Markdown } from "../../components/Markdown";
+
+type Bridge = { dir: string; api: string; apiSize: number; channel: string; owner: string };
+type Loaded = { error: string } | { error?: undefined; data: Bridge };
+
 export function BridgeDialog({ a, b, onClose }: { a: string; b: string; onClose: () => void }) {
+  const { act } = useApp();
+  const [res, setRes] = useState<Loaded | null>(null);
+  const [text, setText] = useState("");
+  const reqId = useRef(0);
+
+  // Later loads win: a slow earlier response must not overwrite a newer one.
+  const load = useCallback(async () => {
+    const id = ++reqId.current;
+    let out: Loaded;
+    try {
+      const j = await (await fetch("/api/bridge?a=" + encodeURIComponent(a) + "&b=" + encodeURIComponent(b))).json();
+      out = j.error ? { error: String(j.error) } : { data: j as Bridge };
+    } catch {
+      out = { error: "okunamadı" };
+    }
+    if (id === reqId.current) setRes(out);
+  }, [a, b]);
+
+  useEffect(() => {
+    setRes(null);
+    load();
+    return () => { reqId.current++; };
+  }, [load]);
+
+  async function send() {
+    const t = text.trim();
+    if (!t) return;
+    const r = await act("/api/bridge/say", { a, b, text: t }, { quiet: true });
+    if (r) { setText(""); load(); }
+  }
+
   return (
-    <>
+    <div className="bridge">
       <h2>{a + " ↔ " + b}</h2>
+      {!res && <div className="empty">Yükleniyor…</div>}
+      {res && res.error !== undefined && <div className="empty">{res.error}</div>}
+      {res && res.error === undefined && (
+        <>
+          <div className="meta">API sözleşmesini yazan takım: <b>{res.data.owner}</b>{" · Klasör: " + res.data.dir}</div>
+          <h3>API.md</h3>
+          {res.data.apiSize > 0
+            ? <div className="bridge-api"><Markdown text={res.data.api} /></div>
+            : <div className="empty">Henüz yazılmadı.</div>}
+          <h3>CHANNEL.md (takımlar arası mesajlar)</h3>
+          <pre className="bridge-chan">{res.data.channel || "(mesaj yok)"}</pre>
+          <div className="row">
+            <input
+              className="inp say"
+              placeholder="Takımlara mesaj yazın (kanala eklenir)…"
+              value={text}
+              onChange={e => setText(e.target.value)}
+              onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); send(); } }}
+            />
+            <button className="btn sm" onClick={send}>Gönder</button>
+            <button className="btn sm" onClick={load}>Yenile</button>
+          </div>
+        </>
+      )}
       <div className="acts"><button className="btn" onClick={onClose}>Kapat</button></div>
-    </>
+    </div>
   );
 }

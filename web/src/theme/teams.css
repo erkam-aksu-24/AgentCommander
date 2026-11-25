@@ -15,3 +15,7 @@
 .teamed .search{flex:1;min-width:200px}
 .teamed .row.top{margin-top:6px}
 .teamed .row.bottom{margin-bottom:6px}
+
+.bridge-api{max-height:36vh;overflow:auto}
+pre.bridge-chan{max-height:30vh;overflow:auto}
+.bridge .say{flex:1;min-width:200px}
