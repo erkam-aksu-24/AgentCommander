@@ -52,6 +52,12 @@ export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClo
     if (!note.trim()) return;
     if (await save({ note }, false)) setNote("");
   };
+  // Close first so the dialog never flashes "Görev bulunamadı." after the refresh.
+  const remove = async () => {
+    if (!confirm(taskCode(t.id) + " silinsin mi? Bu geri alınamaz." + (live ? " Çalışan ajan durdurulur." : ""))) return;
+    onClose();
+    if (await act("/api/task/delete", { id: t.id }, { quiet: true })) toast("Görev silindi");
+  };
 
   return (
     <>
@@ -112,6 +118,7 @@ export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClo
         <button className="btn" onClick={() => void saveNote()}>Notu kaydet</button>
         <button className="btn ok" onClick={() => void save({ status: "done", note: "Onaylandı" })}>Onayla (bitti)</button>
         <button className="btn" onClick={() => void save({ status: "todo", note: "Yeniden açıldı" })}>Yeniden aç</button>
+        <button className="btn bad" onClick={() => void remove()}>Sil</button>
         <button className="btn" onClick={onClose}>Kapat</button>
       </div>
     </>

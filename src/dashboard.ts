@@ -12,7 +12,7 @@ import os from "node:os";
 import { promises as fs, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { COLLAB_DIR, longPath, readState, withState, depsCreateCycle, TASK_STATUSES, LEVELS, type Engine, type Profile, type TaskStatus } from "./store.js";
+import { COLLAB_DIR, longPath, readState, withState, depsCreateCycle, removeTask, TASK_STATUSES, LEVELS, type Engine, type Profile, type TaskStatus } from "./store.js";
 import { startDispatcher, stopRun, abandonTaskRuns, stopAll, isRunning, managerActive, startPlan, listRequirementFiles, inboxDir, activeRunCount, setHoldNewWork } from "./dispatcher.js";
 import { refreshModels, allQualified, parseQualified, validModel, CLAUDE_ALIASES } from "./models.js";
 import { PAGE } from "./page.js";
@@ -468,6 +468,12 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, { ok: true });
       }
 
+      if (url.pathname === "/api/task/delete") {
+        const id = Number(b.id);
+        abandonTaskRuns(id); // stop its worker first, so the run's end does not touch a task that is gone
+        const r = await act(s => removeTask(s, id));
+        return r ? json(res, 200, { ok: true }) : json(res, 404, { error: "task not found" });
+      }
       if (url.pathname === "/api/task") {
         const title = str(b.title, 200);
         if (!title) return bad(res, "title required");

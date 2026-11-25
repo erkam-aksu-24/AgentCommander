@@ -335,6 +335,13 @@ assert.equal(resolveWebFile(webRoot, "assets/../sw.js")!.cache, "no-store", "dot
 assert.equal(resolveWebFile(webRoot, "x.exe"), null, "unknown extension is rejected");
 assert.ok(existsSync(path.join(webRoot, "index.html")), "npm run build must produce dist/web/index.html");
 
+// deleting a task removes it and drops it from other tasks' dependencies (else saving their deps fails with "unknown task")
+const { removeTask } = await import("../dist/store.js");
+const rt = { tasks: [{ id: 1 }, { id: 2, dependsOn: [1] }, { id: 3, dependsOn: [1, 2] }] as { id: number; dependsOn?: number[] }[] };
+assert.equal(removeTask(rt, 1), true);
+assert.deepEqual(rt.tasks, [{ id: 2 }, { id: 3, dependsOn: [2] }], "task 1 removed and unlinked");
+assert.equal(removeTask(rt, 99), false, "unknown id is reported");
+
 // concurrency: 20 parallel writes from two processes must all land
 const sends = await Promise.all(Array.from({ length: 10 }, (_, i) => [
   call(cc, "collab_send_message", { text: `cc-${i}` }),

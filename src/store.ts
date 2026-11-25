@@ -162,7 +162,20 @@ export function depsCreateCycle(tasks: { id: number; dependsOn?: number[] }[], i
   return null;
 }
 
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+/** Deletes task `id` and removes it from other tasks' dependencies. Returns false if there is no such task. */
+export function removeTask(s: { tasks: { id: number; dependsOn?: number[] }[] }, id: number): boolean {
+  const i = s.tasks.findIndex(t => t.id === id);
+  if (i < 0) return false;
+  s.tasks.splice(i, 1);
+  for (const t of s.tasks) {
+    if (!t.dependsOn?.includes(id)) continue;
+    t.dependsOn = t.dependsOn.filter(d => d !== id);
+    if (!t.dependsOn.length) delete t.dependsOn;
+  }
+  return true;
+}
+
+const sleep =(ms: number) => new Promise(r => setTimeout(r, ms));
 const TRANSIENT = new Set(["EEXIST", "EPERM", "EACCES", "EBUSY"]);
 
 /** Retries a file operation that Windows rejects while another process (reader, antivirus, indexer) briefly holds the file. */
