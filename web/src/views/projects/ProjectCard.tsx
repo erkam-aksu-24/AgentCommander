@@ -6,15 +6,30 @@ import { FilesSection } from "./FilesSection";
 import { PlanSection } from "./PlanSection";
 import { ProjectStats } from "./ProjectStats";
 
+// Unsaved drafts per project name. They live outside the component because the projects view
+// unmounts on every view switch; the old UI kept them page-global the same way.
+const briefDrafts = new Map<string, string>();
+const conventionsDrafts = new Map<string, string>();
+
+// null = no edit yet: the textarea shows the server value. Setting null forgets the draft.
+function useDraft(store: Map<string, string>, name: string): [string | null, (v: string | null) => void] {
+  const [value, setValue] = useState<string | null>(() => store.get(name) ?? null);
+  const set = (v: string | null) => {
+    if (v === null) store.delete(name);
+    else store.set(name, v);
+    setValue(v);
+  };
+  return [value, set];
+}
+
 export function ProjectCard({ project, onShowOnBoard, onOpenDoc }: {
   project: Project;
   onShowOnBoard: (name: string) => void;
   onOpenDoc: (name: string, which: "roadmap" | "report") => void;
 }) {
   const { state, act } = useApp();
-  // null = no edit yet: the textarea shows the server value.
-  const [brief, setBrief] = useState<string | null>(null);
-  const [conventions, setConventions] = useState<string | null>(null);
+  const [brief, setBrief] = useDraft(briefDrafts, project.name);
+  const [conventions, setConventions] = useDraft(conventionsDrafts, project.name);
   const pb = PLAN_BADGE[project.planStatus || "idle"];
   const tasks = state ? projectTasks(state, project.name) : [];
   return (

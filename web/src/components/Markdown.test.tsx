@@ -33,3 +33,12 @@ test("links open outside the app window", () => {
   expect(h).toContain(">doc</a>");
   expect(html("[x](javascript:alert(1))")).not.toContain("javascript:");
 });
+test("only absolute links get target=_blank; hash links stay in the page", () => {
+  const abs = html("[site](http://example.com)");
+  expect(abs).toContain('target="_blank"');
+  expect(abs).toContain('rel="noopener noreferrer"');
+  const hash = html("[note](#user-content-fn-1)");
+  expect(hash).toContain('href="#user-content-fn-1"');
+  expect(hash).not.toContain("target=");
+  expect(hash).not.toContain("rel=");
+});

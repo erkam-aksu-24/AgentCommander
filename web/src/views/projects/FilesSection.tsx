@@ -51,7 +51,7 @@ export function FilesSection({ name }: { name: string }) {
           onChange={e => { upload(e.target.files); e.target.value = ""; }}
         />
       </div>
-      {files.map(f => {
+      {(files ?? []).map(f => {
         const up = isUploaded(f);
         return (
           <div className="frow" key={f.path}>
@@ -63,7 +63,7 @@ export function FilesSection({ name }: { name: string }) {
           </div>
         );
       })}
-      {!files.length ? <div className="hint after">Dosya yok. Proje klasörünüzdeki .md / .pdf dosyaları (kök, docs/) otomatik okunur; ayrıca buraya yükleyebilirsiniz.</div> : null}
+      {files && !files.length ? <div className="hint after">Dosya yok. Proje klasörünüzdeki .md / .pdf dosyaları (kök, docs/) otomatik okunur; ayrıca buraya yükleyebilirsiniz.</div> : null}
     </div>
   );
 }

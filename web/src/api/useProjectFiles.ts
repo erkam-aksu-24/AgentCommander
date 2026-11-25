@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 
 export type ProjectFile = { name: string; where: string; path: string };
 
-/** Requirement files of a project; refetched on mount and on reload(); empty on failure. */
-export function useProjectFiles(name: string): { files: ProjectFile[]; reload: () => void } {
-  const [files, setFiles] = useState<ProjectFile[]>([]);
+/** Requirement files of a project; null until the first answer, refetched on reload(); empty on failure. */
+export function useProjectFiles(name: string): { files: ProjectFile[] | null; reload: () => void } {
+  const [files, setFiles] = useState<ProjectFile[] | null>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let live = true;

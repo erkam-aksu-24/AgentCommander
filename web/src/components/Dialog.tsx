@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 
-// A late close event of an earlier dialog session must not close one that was reopened meanwhile (it is open again by then).
 // onClose fires only when the user closes the dialog (Esc, form method="dialog"), not when `open` goes false.
+// A late close event of an earlier dialog session must not close one that was reopened meanwhile (it is open again by then).
 export function Dialog({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const openRef = useRef(open);

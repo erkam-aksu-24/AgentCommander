@@ -9,7 +9,8 @@ export function DocDialog({ doc, onClose }: { doc: Doc | null; onClose: () => vo
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const name = doc?.name, which = doc?.which;
   useEffect(() => {
-    if (!name || !which) return;
+    // Closing forgets the result, so reopening the same document shows "Yükleniyor…" until the refetch lands.
+    if (!name || !which) { setLoaded(null); return; }
     // The abort flag keeps a slow answer for a previous document from overwriting the new one.
     let stale = false;
     (async () => {
