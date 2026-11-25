@@ -11,12 +11,14 @@ export function QuickTaskForm({ projFilter }: { projFilter: string }) {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    void act("/api/task", { title, description, level, project: project || projFilter }, { quiet: true });
+    void act("/api/task", { title, description, level, project: shownProject || projFilter }, { quiet: true });
     setTitle("");
     setDescription("");
   };
 
   const projects = state ? Object.keys(state.projects) : [];
+  // A deleted project leaves no matching option; the old UI read the select's value, which is "" then.
+  const shownProject = projects.includes(project) ? project : "";
   return (
     <div className="quick">
       <form onSubmit={submit}>
@@ -27,7 +29,7 @@ export function QuickTaskForm({ projFilter }: { projFilter: string }) {
           <option value="">Seviye: otomatik</option>
           {[1, 2, 3, 4, 5, 6].map(n => <option key={n} value={String(n)}>{"Seviye " + n + " · " + LEVEL_NAMES[n]}</option>)}
         </select>
-        <select className="sel" name="project" aria-label="Proje" value={project} onChange={e => setProject(e.target.value)}>
+        <select className="sel" name="project" aria-label="Proje" value={shownProject} onChange={e => setProject(e.target.value)}>
           <option value="">Proje: —</option>
           {projects.map(n => <option key={n} value={n}>{"Proje: " + n}</option>)}
         </select>

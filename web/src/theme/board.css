@@ -38,6 +38,7 @@
 .dchip{background:rgba(16,185,129,.1);border-radius:4px;padding:0 4px;font:400 10px/14.25px var(--mono);color:var(--grn)}
 .card.done .foot{padding-top:5.7px}.card.done .foot .a{font:400 10px/15px var(--mono);color:var(--mut)}.card.done .foot .o{font-size:10px}
 .drop{border:1px dashed var(--line3);border-radius:4px;padding:13px;display:flex;flex-direction:column;gap:4px;align-items:center;margin-top:4px;font:400 10px/15px var(--sans);color:var(--mut);text-align:center}
+.cards .drop{font-size:11px;line-height:16.5px}
 /* column heads: replace the old inline styles */
 .col.st-todo .colh{border-color:#262c36}.col.st-todo .colh .l i{background:#94a3b8}.col.st-todo .colh .c{background:#21262d;color:#8b949e}
 .col.st-in_progress .colh{border-color:#262c36}.col.st-in_progress .colh .l i{background:#38bdf8}.col.st-in_progress .colh .c{background:rgba(14,165,233,.1);color:#38bdf8}
