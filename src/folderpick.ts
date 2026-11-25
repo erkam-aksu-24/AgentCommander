@@ -18,16 +18,27 @@ public static class CollabPick {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint f);
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
   public static bool RaiseDialog() {
     IntPtr found = IntPtr.Zero;
-    EnumThreadWindows(GetCurrentThreadId(), (h, l) => {
+    uint me = GetCurrentThreadId();
+    EnumThreadWindows(me, (h, l) => {
       var c = new StringBuilder(64); GetClassName(h, c, 64);
       if (c.ToString() == "#32770" && IsWindowVisible(h)) { found = h; return false; }
       return true;
     }, IntPtr.Zero);
     if (found == IntPtr.Zero) return false;
+    // Windows only lets the foreground app hand over the foreground. The user just clicked in the browser,
+    // so share its input queue for a moment: then the dialog may come to the front and take focus.
+    uint fg = GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero);
+    bool attached = fg != 0 && fg != me && AttachThreadInput(me, fg, true);
     SetWindowPos(found, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040); // HWND_TOPMOST, NOSIZE|NOMOVE|SHOWWINDOW
+    BringWindowToTop(found);
     SetForegroundWindow(found);
+    if (attached) AttachThreadInput(me, fg, false);
     return true;
   }
 }
