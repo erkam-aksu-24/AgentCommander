@@ -7,10 +7,7 @@
 .drop2:hover,.drop2.over{border-color:rgba(99,102,241,.6);background:rgba(99,102,241,.06);color:var(--ind2)}
 .frow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 9px;background:var(--card2);border:1px solid var(--line);border-radius:4px;margin-top:6px;font:400 11px/16px var(--mono);color:var(--fg2)}
 .frow span.n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.stack{display:flex;height:8px;border-radius:99px;overflow:hidden;background:var(--bg);border:1px solid var(--line)}
-.stack i{display:block;height:100%}
 .hist{display:flex;gap:6px;align-items:flex-end;height:54px;max-width:420px}.hist div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;font:400 10px/12px var(--mono);color:var(--mut2)}.hist div i{display:block;width:100%;border-radius:3px 3px 0 0;min-height:2px}
-.legend{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px;font:400 10px/15px var(--mono);color:var(--mut2)}.legend span{display:inline-flex;gap:4px;align-items:center}.legend i{width:8px;height:8px;border-radius:99px;display:inline-block}
 .projform .name{width:200px}
 .proj .row.after{margin-top:6px}
 .proj .hint.after{margin-top:6px}
@@ -18,13 +15,7 @@
 .proj .sec.after{margin-top:12px}
 .proj textarea.conv{min-height:56px}
 .projlist{display:flex;flex-direction:column;gap:14px}
-.stack i{width:calc(var(--v) * 1%)}
 .hist i{height:calc(var(--v) * 1px)}
-.stack .s-todo,.legend .s-todo{background:#94a3b8}
-.stack .s-in_progress,.legend .s-in_progress{background:#38bdf8}
-.stack .s-review,.legend .s-review{background:#fbbf24}
-.stack .s-blocked,.legend .s-blocked{background:#fb7185}
-.stack .s-done,.legend .s-done{background:#34d399}
 .hist .h-1 i{background:#34d399}.hist .h-1.zero i{background:#34d39944}
 .hist .h-2 i{background:#38bdf8}.hist .h-2.zero i{background:#38bdf844}
 .hist .h-3 i{background:#818cf8}.hist .h-3.zero i{background:#818cf844}
