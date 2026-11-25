@@ -52,6 +52,11 @@ describe("teams", () => {
     expect(matchSkills(k, "superpowers test").map(x => x.name)).toEqual(["tdd"]);
     expect(matchSkills(k, "nothing")).toEqual([]);
   });
+  it("matchSkills ignores missing description and source", () => {
+    const k = { bare: { name: "bare" } as unknown as Skill, full: sk("full", "Real text", "src") };
+    expect(matchSkills(k, "undef")).toEqual([]);
+    expect(matchSkills(k, "bare").map(x => x.name)).toEqual(["bare"]);
+  });
   it("selectedKb and skillKb", () => {
     const k = { a: sk("a", "", "", 2048), b: sk("b", "", "", 1536) };
     expect(selectedKb(k, ["a", "b", "gone"])).toBe(4); // (2048+1536)/1024 = 3.5 -> 4

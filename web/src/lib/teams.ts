@@ -23,7 +23,7 @@ export function matchSkills(skills: Record<string, Skill>, query: string): Skill
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   return Object.values(skills)
     .filter(k => {
-      const hay = (k.name + " " + k.description + " " + k.source).toLowerCase();
+      const hay = (k.name + " " + (k.description ?? "") + " " + (k.source ?? "")).toLowerCase();
       return words.every(w => hay.includes(w));
     })
     .sort((a, b) => a.name.localeCompare(b.name));
