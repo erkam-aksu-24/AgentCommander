@@ -1,0 +1,5 @@
+.skills-bar{justify-content:space-between}
+.skills-search{width:min(420px,100%)}
+.skills-more{justify-content:center}
+.gcard .s.clamp3{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.row.targets{align-items:center;gap:4px}

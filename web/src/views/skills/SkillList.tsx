@@ -1,6 +1,126 @@
+import { useState } from "react";
+import { useApp } from "../../api/AppState";
 import type { Skill } from "../../api/types";
+import { useToast } from "../../components/Toast";
+import { LEVEL_NAMES } from "../../lib/board";
+import {
+  SKILL_PAGE, countText, filterSkills, moreText, needsSizeConfirm, sizeConfirmText,
+  skillKbOf, targetBody, toggleLevel, type TargetPatch,
+} from "../../lib/skills";
 
-// Placeholder: search, filters, cards and paging are built in Task 3.
-export function SkillList(_props: { onEdit: (k: Skill) => void }) {
-  return <div className="grid" />;
+const LEVELS = [1, 2, 3, 4, 5, 6];
+
+function SkillCard({ k, onEdit }: { k: Skill; onEdit: (k: Skill) => void }) {
+  const { act } = useApp();
+  const [shown, setShown] = useState(false);
+  // undefined = not loaded yet; the text is fetched once, on first open.
+  const [text, setText] = useState<string | undefined>(undefined);
+  const [requested, setRequested] = useState(false);
+  const lv = k.levels ?? [];
+
+  async function toggle() {
+    const open = !shown;
+    setShown(open);
+    if (!open || requested) return;
+    setRequested(true);
+    try {
+      const j = await (await fetch("/api/skill?name=" + encodeURIComponent(k.name))).json();
+      setText(j.content || "(boş)");
+    } catch {
+      setText("(boş)");
+    }
+  }
+
+  function setTarget(patch: TargetPatch) {
+    if (needsSizeConfirm(k, patch) && !confirm(sizeConfirmText(k))) return;
+    void act("/api/skill/targets", targetBody(k, patch), { quiet: true });
+  }
+
+  function chip(label: string, on: boolean, patch: TargetPatch, title: string) {
+    return (
+      <button key={label} type="button" className={"tgt" + (on ? " on" : "")} title={title} onClick={() => setTarget(patch)}>{label}</button>
+    );
+  }
+
+  return (
+    <div className="gcard">
+      <h3>
+        {k.name}
+        {k.global && <span className="bd ok">tüm ajanlar</span>}
+        {k.manager && <span className="bd ok">üst ajan</span>}
+        {lv.length > 0 && <span className="bd ok">{"Sv " + lv.join(",")}</span>}
+        {k.source && <span className="bd">{k.source}</span>}
+      </h3>
+      {k.description && <div className="s clamp3">{k.description}</div>}
+      <div className="s">{skillKbOf(k) + " KB"}</div>
+      <div className="row targets">
+        <span className="hint">Kime:</span>
+        {chip("Tümü", !!k.global, { global: !k.global }, "Tüm işçiler ve üst ajan")}
+        {chip("Üst ajan", !!k.manager, { manager: !k.manager }, "Planlama ve incelemede üst ajan")}
+        {LEVELS.map(n => chip(String(n), lv.includes(n), { levels: toggleLevel(k.levels, n) }, "Seviye " + n + " işçileri (" + LEVEL_NAMES[n] + ")"))}
+      </div>
+      {shown && <pre>{text ?? "Yükleniyor…"}</pre>}
+      <div className="row">
+        <button className="btn sm" onClick={toggle}>{shown ? "Gizle" : "Göster"}</button>
+        <button className="btn sm" onClick={() => onEdit(k)}>Düzenle</button>
+        <button
+          className="btn sm bad"
+          onClick={() => { if (confirm(k.name + " silinsin mi?")) void act("/api/skill/delete", { name: k.name }, { quiet: true }); }}
+        >Sil</button>
+      </div>
+    </div>
+  );
+}
+
+export function SkillList({ onEdit }: { onEdit: (k: Skill) => void }) {
+  const { state, act } = useApp();
+  const toast = useToast();
+  const [query, setQuery] = useState("");
+  const [appliedOnly, setAppliedOnly] = useState(false);
+  const [limit, setLimit] = useState(SKILL_PAGE);
+  const [syncing, setSyncing] = useState(false);
+
+  const skills = state?.skills ?? {};
+  const total = Object.keys(skills).length;
+  const matched = filterSkills(skills, query, appliedOnly);
+  const remaining = matched.length - limit;
+
+  async function sync() {
+    setSyncing(true);
+    try {
+      const r = await act("/api/skills/sync", {}, { quiet: true });
+      if (r) toast(r.added.length ? r.added.length + " beceri eklendi" : "Yeni beceri yok");
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  return (
+    <>
+      <div className="row skills-bar">
+        <input
+          className="inp skills-search"
+          placeholder="Becerilerde ara: ad, açıklama, kaynak…"
+          value={query}
+          onChange={e => { setQuery(e.target.value); setLimit(SKILL_PAGE); }}
+        />
+        <button className="btn sm" disabled={syncing} onClick={sync} title="Claude Code'daki becerileri (Figma gibi eklentiler dahil) kütüphaneye ekler">Claude Code becerilerini eşitle</button>
+        <label className="chk">
+          <input type="checkbox" checked={appliedOnly} onChange={e => { setAppliedOnly(e.target.checked); setLimit(SKILL_PAGE); }} />
+          yalnızca uygulananlar
+        </label>
+        <span className="empty">{countText(matched.length, total)}</span>
+      </div>
+      <div className="grid">
+        {matched.length
+          ? matched.slice(0, limit).map(k => <SkillCard key={k.name} k={k} onEdit={onEdit} />)
+          : <div className="empty">{total ? "Eşleşen beceri yok." : "Henüz beceri yok. Bir SKILL.md / .md dosyası yükleyin."}</div>}
+      </div>
+      {remaining > 0 && (
+        <div className="row skills-more">
+          <button className="btn" onClick={() => setLimit(limit + SKILL_PAGE)}>{moreText(remaining)}</button>
+        </div>
+      )}
+    </>
+  );
 }
