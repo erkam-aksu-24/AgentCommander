@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useApp } from "../../api/AppState";
 import { EMPTY_SKILL_FORM, nameFromFile } from "../../lib/skills";
 import type { SkillFormValue } from "../../lib/skills";
@@ -11,6 +11,9 @@ export function SkillForm({ value, onChange, formRef }: {
   const { act } = useApp();
   // Bumping the key remounts the file input, which clears its selection.
   const [fileKey, setFileKey] = useState(0);
+  // The file read finishes later; use the latest value so edits made meanwhile are kept.
+  const latest = useRef(value);
+  latest.current = value;
 
   function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -18,7 +21,8 @@ export function SkillForm({ value, onChange, formRef }: {
     const rd = new FileReader();
     rd.onload = () => {
       const content = String(rd.result).slice(0, 120000);
-      onChange({ ...value, content, name: value.name || nameFromFile(file.name) });
+      const cur = latest.current;
+      onChange({ ...cur, content, name: cur.name || nameFromFile(file.name) });
     };
     rd.readAsText(file);
   }
