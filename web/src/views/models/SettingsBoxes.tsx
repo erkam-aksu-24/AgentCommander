@@ -14,9 +14,9 @@ function useSave() {
   };
 }
 
-function Toggle({ label, hint, checked, onChange, danger }: { label: string; hint?: string; checked: boolean; onChange(v: boolean): void; danger?: boolean }) {
+function Toggle({ label, hint, checked, onChange }: { label: string; hint?: string; checked: boolean; onChange(v: boolean): void }) {
   return (
-    <div className={"set-toggle" + (danger ? " warnbox" : "")}>
+    <div className="set-toggle">
       <label className="chk">
         <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} />{label}
       </label>
@@ -73,12 +73,17 @@ export function WorkBox() {
     if (id === "full" && !confirm("Dikkat: tam izinde işçi ajanlar bilgisayarınızda istedikleri komutu çalıştırabilir. Yalnızca güvendiğiniz, git worktree kullanan projelerde açın. Devam edilsin mi?")) return;
     void save({ permission: id });
   };
+  // A draft is cleared after a save only if it was not edited while the save was in flight.
   const saveRules = async () => {
-    if (await save({ sandboxAllow: splitList(rules ?? (st.sandboxAllow ?? []).join("\n"), "lines") })) setRules(null);
+    const sent = rules;
+    if (await save({ sandboxAllow: splitList(sent ?? (st.sandboxAllow ?? []).join("\n"), "lines") })) setRules(r => (r === sent ? null : r));
   };
   const saveCmds = async () => {
-    if (cmds === null) return;
-    if (await save({ managerCommands: splitList(cmds, "commas") })) setCmds(null);
+    const sent = cmds;
+    if (sent === null) return;
+    const list = splitList(sent, "commas");
+    if (JSON.stringify(list) === JSON.stringify(st.managerCommands)) { setCmds(null); return; }
+    if (await save({ managerCommands: list })) setCmds(c => (c === sent ? null : c));
   };
 
   return (
@@ -130,7 +135,7 @@ export function WorkBox() {
 
       <Field title="Üst ajanın çalıştırabileceği komutlar">
         <div className="set-below6">
-          <input className="inp set-full" value={cmds ?? st.managerCommands.join(", ")} onChange={e => setCmds(e.target.value)} onBlur={() => void saveCmds()} />
+          <input className="inp set-full" value={cmds ?? st.managerCommands.join(", ")} onChange={e => setCmds(e.target.value)} onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }} onBlur={() => void saveCmds()} />
         </div>
         <div className="hint set-hint-top6">İnceleme sırasında derleme/test çalıştırmak için (virgülle ayırın). Bu programlar projenizin kodunu çalıştırabilir; yalnızca güvendiklerinizi bırakın.</div>
       </Field>

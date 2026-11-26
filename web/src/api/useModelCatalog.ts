@@ -26,7 +26,7 @@ function load(): Promise<ModelCatalog> {
 export function useModelCatalog(): ModelCatalog {
   const [cat, setCat] = useState<ModelCatalog>(cache ?? NOT_LOADED);
   useEffect(() => {
-    if (cache) return;
+    if (cache) { setCat(cache); return; }
     let live = true;
     void load().then(c => { if (live) setCat(c); });
     return () => { live = false; };

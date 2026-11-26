@@ -32,9 +32,12 @@ export function defaultModel(engine: "agy" | "claude", level: number, agy: { id:
   return agy.some(m => m.id === want) || !agy.length ? want : agy[0].id;
 }
 
-/** Choices for a level's model select; an agy model no longer in the list stays selectable. */
+/** Choices for a level's model select; a current model missing from the list stays selectable. */
 export function levelModelOptions(engine: "agy" | "claude", current: string, agy: ModelOption[], claude: string[]): ModelOption[] {
-  if (engine === "claude") return claude.map(id => ({ id, name: claudeLabel(id) }));
+  if (engine === "claude") {
+    const ids = !current || claude.includes(current) ? claude : [...claude, current];
+    return ids.map(id => ({ id, name: claudeLabel(id) }));
+  }
   return agy.some(m => m.id === current) ? agy : [...agy, { id: current, name: current }];
 }
 

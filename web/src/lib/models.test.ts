@@ -45,6 +45,13 @@ describe("models helpers", () => {
     expect(levelModelOptions("agy", "a", [{ id: "a", name: "A" }], [])).toEqual([{ id: "a", name: "A" }]);
     expect(levelModelOptions("claude", "opus", [], ["opus", "opus-high"])).toEqual([{ id: "opus", name: "Claude Opus" }, { id: "opus-high", name: "Claude Opus (High)" }]);
   });
+  it("levelModelOptions keeps a current claude alias missing from the list", () => {
+    const opts = levelModelOptions("claude", "sonnet-high", [], ["haiku", "sonnet", "opus"]);
+    expect(opts).toHaveLength(4);
+    expect(opts[opts.length - 1]).toEqual({ id: "sonnet-high", name: "Claude Sonnet (High)" });
+    expect(levelModelOptions("claude", "sonnet", [], ["haiku", "sonnet", "opus"])).toHaveLength(3);
+    expect(levelModelOptions("claude", "", [], ["haiku", "sonnet", "opus"])).toHaveLength(3);
+  });
   it("levelUsage and levelSkillInfo", () => {
     expect(levelUsage(s, 2)).toEqual({ open: 1, total: 2, skills: 2 });
     expect(levelUsage(s, 3)).toEqual({ open: 1, total: 1, skills: 1 });
