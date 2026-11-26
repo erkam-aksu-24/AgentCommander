@@ -7,6 +7,7 @@ import { parseViewHash, type ViewId } from "./lib/views";
 import { Placeholder } from "./views/Placeholder";
 import { BoardView } from "./views/board/BoardView";
 import { ProjectsView } from "./views/projects/ProjectsView";
+import { ModelsView } from "./views/models/ModelsView";
 import { TeamsView } from "./views/teams/TeamsView";
 
 function initialRightOpen(): boolean {
@@ -47,6 +48,7 @@ export function App() {
           {view === "board" ? <BoardView projFilter={projFilter} />
             : view === "projects" ? <ProjectsView onShowOnBoard={n => { setProjFilter(n); location.hash = "board"; }} />
             : view === "teams" ? <TeamsView />
+            : view === "team" ? <ModelsView />
             : <Placeholder />}
         </main>
         <RightPanel />
