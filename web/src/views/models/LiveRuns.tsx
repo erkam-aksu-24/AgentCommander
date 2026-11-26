@@ -1,4 +1,36 @@
-// Placeholder: the levels task (Task 3) fills this in.
+import { useEffect, useState } from "react";
+import { useApp } from "../../api/AppState";
+import { runsActive } from "../../lib/derive";
+import { fmtDur } from "../../lib/format";
+import { runKindTag, runLabel } from "../../lib/models";
+
 export function LiveRuns() {
-  return <div className="box"><div className="boxh"><h3>Canlı çalışmalar</h3></div></div>;
+  const { state, act } = useApp();
+  const [, setTick] = useState(0);
+  // Elapsed times tick locally every second; no request is made.
+  useEffect(() => {
+    const id = setInterval(() => setTick(n => n + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+  if (!state) return null;
+  const live = runsActive(state);
+  return (
+    <div className="box">
+      <div className="boxh">
+        <h3>Canlı çalışmalar</h3>
+        <span className="sub">{live.length ? live.length + " çalışma sürüyor" : "Şu an çalışan yok"}</span>
+      </div>
+      <div>
+        {live.length === 0 && <div className="empty">Görev gelince dağıtıcı otomatik başlatır; burada canlı görünür.</div>}
+        {live.map(r => (
+          <div key={r.id} className="runrow">
+            <span className={"kind " + (r.kind || "worker")}>{runKindTag(r.kind)}</span>
+            <div className="tx"><b>{r.model}</b>{" · " + runLabel(state, r)}</div>
+            <span className="el">{fmtDur(Date.now() - Date.parse(r.startedAt))}</span>
+            <button className="btn sm bad" onClick={() => act("/api/run/stop", { id: r.id }, { quiet: true })}>Durdur</button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
