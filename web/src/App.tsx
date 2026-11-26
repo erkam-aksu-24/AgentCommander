@@ -9,6 +9,7 @@ import { BoardView } from "./views/board/BoardView";
 import { ProjectsView } from "./views/projects/ProjectsView";
 import { ModelsView } from "./views/models/ModelsView";
 import { TeamsView } from "./views/teams/TeamsView";
+import { SkillsView } from "./views/skills/SkillsView";
 
 function initialRightOpen(): boolean {
   try {
@@ -49,6 +50,7 @@ export function App() {
             : view === "projects" ? <ProjectsView onShowOnBoard={n => { setProjFilter(n); location.hash = "board"; }} />
             : view === "teams" ? <TeamsView />
             : view === "team" ? <ModelsView />
+            : view === "skills" ? <SkillsView />
             : <Placeholder />}
         </main>
         <RightPanel />
