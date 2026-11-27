@@ -15,7 +15,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { COLLAB_DIR, readState, withState, type Permission, type Project, type Run, type State, type Task } from "./store.js";
 import { agyPath, claudePath, refreshModels, resolveRoute, splitClaude, type Route } from "./models.js";
-import { planPrompt, reviewPrompt, workerPrompt, chatPrompt, triagePrompt, invokedSkillsBlock, figmaBlock, type BridgeCtx, type WorkerTeamCtx } from "./prompts.js";
+import { planPrompt, reviewPrompt, workerPrompt, chatPrompt, triagePrompt, interviewPrompt, invokedSkillsBlock, figmaBlock, type BridgeCtx, type WorkerTeamCtx } from "./prompts.js";
+import { INTERVIEW_SCHEMA, MAX_TURNS, readManagerJson, validateTurn } from "./interview.js";
 import { loadWorkerSkills, loadSkillsForManager, migrateLegacySkills, skillDir, readSkillContent } from "./skills.js";
 import { peersOf, bridgeOwner, readBridge, channelSince, teamWaiting } from "./teams.js";
 import { prepareContext7Files, context7Server, type Ctx7Files } from "./context7.js";
@@ -80,24 +81,30 @@ const workerLabel = (r: Route) => (r.engine === "claude" ? `claude-${r.model}` :
 
 // ------------------------------------------------------------------ process plumbing ----
 
-interface Spawned { child: ChildProcess; read: () => string }
+const INTERVIEW_OUT_CAP = 300_000;
+interface Spawned { child: ChildProcess; read: () => string; readStdout?: () => string }
 
 function spawnEngine(
   r: { engine: "agy" | "claude"; model: string }, prompt: string, cwd: string, permission: Permission,
-  manager?: { mcpConfig: string; addDirs: string[]; commands: string[]; context7?: boolean; figma?: boolean }, addDirs: string[] = [], ctx7?: Ctx7Files, agySettings?: string
+  manager?: { mcpConfig: string; addDirs: string[]; commands: string[]; context7?: boolean; figma?: boolean }, addDirs: string[] = [], ctx7?: Ctx7Files, agySettings?: string,
+  interview?: { schema: string }
 ): Spawned {
   let cmd: string, args: string[];
   if (r.engine === "claude") {
     cmd = claudePath();
     const { model, effort } = splitClaude(r.model);
-    args = ["-p", prompt, "--model", model, ...(effort ? ["--effort", effort] : []), "--no-session-persistence", "--output-format", "text"];
-    if (manager) {
-      args.push("--permission-mode", "acceptEdits", "--mcp-config", manager.mcpConfig, "--strict-mcp-config",
-        "--allowedTools", "mcp__collab", ...(manager.context7 ? ["mcp__context7"] : []), ...(manager.figma ? [FIGMA_TOOLS] : []), ...manager.commands.map(c => `Bash(${c}:*)`), "--disallowedTools", "PowerShell", ...(manager.addDirs.length ? ["--add-dir", ...manager.addDirs] : []));
+    if (interview) {
+      args = ["-p", prompt, "--model", model, ...(effort ? ["--effort", effort] : []), "--no-session-persistence", "--output-format", "json", "--json-schema", interview.schema, "--tools", "", "--setting-sources", "", "--disable-slash-commands", "--strict-mcp-config"];
     } else {
-      args.push(...(permission === "full" ? ["--dangerously-skip-permissions"] : ["--permission-mode", "acceptEdits"]));
-      if (ctx7) args.push("--mcp-config", ctx7.claudeConfig, "--strict-mcp-config", "--allowedTools", "mcp__context7");
-      if (addDirs.length) args.push("--add-dir", ...addDirs);
+      args = ["-p", prompt, "--model", model, ...(effort ? ["--effort", effort] : []), "--no-session-persistence", "--output-format", "text"];
+      if (manager) {
+        args.push("--permission-mode", "acceptEdits", "--mcp-config", manager.mcpConfig, "--strict-mcp-config",
+          "--allowedTools", "mcp__collab", ...(manager.context7 ? ["mcp__context7"] : []), ...(manager.figma ? [FIGMA_TOOLS] : []), ...manager.commands.map(c => `Bash(${c}:*)`), "--disallowedTools", "PowerShell", ...(manager.addDirs.length ? ["--add-dir", ...manager.addDirs] : []));
+      } else {
+        args.push(...(permission === "full" ? ["--dangerously-skip-permissions"] : ["--permission-mode", "acceptEdits"]));
+        if (ctx7) args.push("--mcp-config", ctx7.claudeConfig, "--strict-mcp-config", "--allowedTools", "mcp__context7");
+        if (addDirs.length) args.push("--add-dir", ...addDirs);
+      }
     }
   } else {
     cmd = agyPath();
@@ -106,10 +113,19 @@ function spawnEngine(
   }
   const child = spawn(cmd, args, { cwd, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   let tail = "";
+  const outChunks: Buffer[] = [];
+  let outBytes = 0;
   const onData = (b: Buffer) => { tail = (tail + b.toString("utf8")).slice(-OUTPUT_CAP); };
-  child.stdout!.on("data", onData);
+  child.stdout!.on("data", (b: Buffer) => {
+    onData(b);
+    if (interview && outBytes < INTERVIEW_OUT_CAP) {
+      const slice = outBytes + b.length <= INTERVIEW_OUT_CAP ? b : b.subarray(0, INTERVIEW_OUT_CAP - outBytes);
+      outChunks.push(slice);
+      outBytes += slice.length;
+    }
+  });
   child.stderr!.on("data", onData);
-  return { child, read: () => tail };
+  return { child, read: () => tail, ...(interview ? { readStdout: () => Buffer.concat(outChunks).toString("utf8") } : {}) };
 }
 
 /** Periodically copies the process output into the run record so the dashboard can show it live. */
@@ -294,28 +310,34 @@ export async function listRequirementFiles(project: Project, inbox: string): Pro
 
 export const inboxDir = (project: string) => path.join(COLLAB_DIR, "projects", project.replace(/[^\w.-]/g, "_"), "inbox");
 
-async function executeManager(kind: "plan" | "review" | "chat" | "triage", prompt: string, runId: number, cwd: string, addDirs: string[], model: string, commands: string[], onDone: (ok: boolean, out: string) => Promise<void>) {
+async function runManager(
+  kind: Exclude<NonNullable<Run["kind"]>, "worker">,
+  runId: number,
+  spawnFn: () => Promise<Spawned> | Spawned,
+  onDone: (ok: boolean, out: string, stopped: boolean) => Promise<void>,
+  backoff = true
+) {
   let finished = false;
   let sp: Spawned | undefined;
   let flush: NodeJS.Timeout | undefined;
-  const finish = async (ok: boolean, note: string) => {
+  const finish = async (ok: boolean, note: string, stopped = false) => {
     if (finished) return;
     finished = true;
     if (flush) clearInterval(flush);
-    handles.delete(runId);
     const out = sp?.read() ?? "";
+    const textOut = out.trim() ? out : note;
+    const parsedOut = ok && sp?.readStdout ? sp.readStdout() || out : textOut;
     await withState("manager", "manager", s => {
       const r = s.runs.find(x => x.id === runId);
-      if (r) { r.status = ok ? "ok" : "error"; r.endedAt = new Date().toISOString(); r.output = out || note; delete r.pid; }
+      if (r) { r.status = ok ? "ok" : "error"; r.endedAt = new Date().toISOString(); r.output = textOut; delete r.pid; if (stopped) r.stopped = true; }
     });
-    if (!ok) managerBackoffUntil = Date.now() + 3 * 60_000;
-    await onDone(ok, out || note).catch(() => undefined);
+    if (!ok && backoff) managerBackoffUntil = Date.now() + 3 * 60_000;
+    try { await onDone(ok, parsedOut, stopped).catch(() => undefined); }
+    finally { handles.delete(runId); }
   };
   try {
-    const cfg = (await readState()).settings;
-    const useCtx7 = cfg.context7, useFigma = cfg.managerFigma === true;
-    const mcp = await writeManagerMcpConfig(useCtx7, useFigma);
-    sp = spawnEngine({ engine: "claude", model }, prompt, cwd, "edits", { mcpConfig: mcp, addDirs, commands, context7: useCtx7, figma: useFigma });
+    const res = spawnFn();
+    sp = res instanceof Promise ? await res : res;
     const handle: Handle = { child: sp.child, kind, taskId: 0, stopped: false };
     handles.set(runId, handle);
     flush = liveFlush("manager", runId, sp);
@@ -323,12 +345,93 @@ async function executeManager(kind: "plan" | "review" | "chat" | "triage", promp
     sp.child.on("error", e => { clearTimeout(timer); void finish(false, `claude başlatılamadı: ${e.message}`); });
     sp.child.on("close", code => {
       clearTimeout(timer);
-      if (handle.stopped) return void finish(false, "Durduruldu (kullanıcı).");
+      if (handle.stopped) return void finish(false, "Durduruldu (kullanıcı).", true);
       void finish(code === 0, code === 0 ? "" : `Çıkış kodu ${code}.\n${sp!.read().slice(-800)}`);
     });
   } catch (e) {
     await finish(false, `Hazırlık hatası: ${(e as Error).message}`);
   }
+}
+
+async function executeManager(kind: "plan" | "review" | "chat" | "triage", prompt: string, runId: number, cwd: string, addDirs: string[], model: string, commands: string[], onDone: (ok: boolean, out: string) => Promise<void>) {
+  await runManager(kind, runId, async () => {
+    const cfg = (await readState()).settings;
+    const useCtx7 = cfg.context7, useFigma = cfg.managerFigma === true;
+    const mcp = await writeManagerMcpConfig(useCtx7, useFigma);
+    return spawnEngine({ engine: "claude", model }, prompt, cwd, "edits", { mcpConfig: mcp, addDirs, commands, context7: useCtx7, figma: useFigma });
+  }, (ok, out) => onDone(ok, out));
+}
+
+function runInterview(projectName: string, runId: number, model: string, prompt: string, cwd: string, mustDraft: boolean, isRetry: boolean) {
+  const schema = JSON.stringify(INTERVIEW_SCHEMA);
+  void runManager("interview", runId, () => spawnEngine({ engine: "claude", model }, prompt, cwd, "edits", undefined, [], undefined, undefined, { schema }), async (ok, out, stopped) => {
+    const retry = await withState("manager", "manager", (s): { runId: number; model: string; prompt: string } | null => {
+      const p = s.projects[projectName];
+      const iv = p?.interview;
+      if (!p || !iv || iv.runId !== runId) return null; // cancelled, retried or restarted while running
+      const now = new Date().toISOString();
+      if (stopped) {
+        iv.status = "error"; iv.error = "Durduruldu."; delete iv.runId; iv.updatedAt = now;
+        return null;
+      }
+      if (!ok) {
+        iv.status = "error"; iv.error = "Çalıştırma başarısız: " + out.trim().slice(-300); delete iv.runId; iv.updatedAt = now;
+        return null;
+      }
+      const checked = validateTurn(readManagerJson(out), mustDraft);
+      if (checked.ok) {
+        if (checked.value.kind === "questions") {
+          iv.turns.push({ questions: checked.value.questions });
+          iv.status = "asking";
+        } else {
+          iv.draft = checked.value.draft;
+          iv.status = "draft";
+        }
+        delete iv.runId; delete iv.error; iv.updatedAt = now;
+        return null;
+      }
+      if (!isRetry) {
+        const r: Run = { id: s.nextRunId++, taskId: 0, agent: "manager", model: `claude:${s.settings.manager.model}`, engine: "claude", kind: "interview", project: projectName, startedAt: now, status: "running", workdir: p.path, output: "" };
+        s.runs.push(r);
+        iv.status = "thinking"; iv.runId = r.id; delete iv.error; iv.updatedAt = now;
+        return { runId: r.id, model: s.settings.manager.model, prompt: interviewPrompt(p, iv, s.settings, mustDraft, checked.reason) };
+      }
+      iv.status = "error"; iv.error = "Yapay zekanın cevabı anlaşılamadı: " + checked.reason; delete iv.runId; iv.updatedAt = now;
+      return null;
+    });
+    if (retry) runInterview(projectName, retry.runId, retry.model, retry.prompt, cwd, mustDraft, true);
+  }, false);
+}
+
+/** Runs one discovery-interview turn with the manager model (JSON schema, no tools). Caller updates `interview` first. */
+export async function startInterviewTurn(projectName: string): Promise<{ ok: boolean; error?: string }> {
+  if (managerActive()) return { ok: false, error: "Üst ajan şu an başka bir işte; biraz sonra tekrar deneyin." };
+  const s0 = await readState();
+  const proj = s0.projects[projectName];
+  if (!proj) return { ok: false, error: "Proje bulunamadı." };
+  if (!proj.interview) return { ok: false, error: "Aktif bir konuşma yok." };
+  let cwd = COLLAB_DIR;
+  try { if ((await fs.stat(proj.path)).isDirectory()) cwd = proj.path; } catch { /* missing */ }
+  const started = await withState("manager", "manager", s => {
+    if (managerActive()) return "busy" as const;
+    const p = s.projects[projectName];
+    const iv = p?.interview;
+    if (!p || !iv) return null;
+    const now = new Date().toISOString();
+    const r: Run = {
+      id: s.nextRunId++, taskId: 0, agent: "manager",
+      model: `claude:${s.settings.manager.model}`, engine: "claude", kind: "interview",
+      project: projectName, startedAt: now, status: "running", workdir: p.path, output: ""
+    };
+    s.runs.push(r);
+    iv.status = "thinking"; iv.runId = r.id; delete iv.error; iv.updatedAt = now;
+    const mustDraft = iv.finishRequested === true || iv.turns.length >= MAX_TURNS;
+    return { runId: r.id, model: s.settings.manager.model, mustDraft, prompt: interviewPrompt(p, iv, s.settings, mustDraft) };
+  });
+  if (started === "busy") return { ok: false, error: "Üst ajan şu an başka bir işte; biraz sonra tekrar deneyin." };
+  if (!started) return { ok: false, error: "Proje bulunamadı." };
+  runInterview(projectName, started.runId, started.model, started.prompt, cwd, started.mustDraft, false);
+  return { ok: true };
 }
 
 /** Manager plans a project: reads requirements, writes .collab/ROADMAP.md, creates leveled tasks. */
@@ -502,6 +605,10 @@ export function startDispatcher(log: (m: string) => void) {
       const t = s.tasks.find(x => x.id === r.taskId);
       if (r.kind === "worker" && t && t.status === "in_progress") { t.status = "todo"; t.assignee = null; t.log.push({ by: "dispatcher", at: new Date().toISOString(), note: "Panel yeniden başlatıldığı için görev geri alındı." }); }
       if (r.kind === "plan" && r.project && s.projects[r.project]?.planStatus === "planning") { s.projects[r.project]!.planStatus = "error"; s.projects[r.project]!.planNote = "Panel yeniden başlatıldı; planı tekrar başlatın."; }
+      if (r.kind === "interview" && r.project) {
+        const iv = s.projects[r.project]?.interview;
+        if (iv && iv.runId === r.id) { iv.status = "error"; iv.error = "Panel yeniden başlatıldı; Tekrar dene."; delete iv.runId; iv.updatedAt = new Date().toISOString(); }
+      }
     }
   }).catch(() => undefined);
   setInterval(() => void tick(), 3000).unref();

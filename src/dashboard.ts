@@ -12,8 +12,9 @@ import os from "node:os";
 import { promises as fs, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { COLLAB_DIR, longPath, readState, withState, depsCreateCycle, removeTask, TASK_STATUSES, LEVELS, type Engine, type Profile, type TaskStatus } from "./store.js";
-import { startDispatcher, stopRun, abandonTaskRuns, stopAll, isRunning, managerActive, startPlan, listRequirementFiles, inboxDir, activeRunCount, setHoldNewWork } from "./dispatcher.js";
+import { COLLAB_DIR, longPath, readState, withState, depsCreateCycle, removeTask, TASK_STATUSES, LEVELS, type Engine, type InterviewDraft, type Profile, type TaskStatus } from "./store.js";
+import { startDispatcher, stopRun, abandonTaskRuns, stopAll, isRunning, managerActive, startPlan, startInterviewTurn, listRequirementFiles, inboxDir, activeRunCount, setHoldNewWork } from "./dispatcher.js";
+import { INTERVIEW_FILES, validateAnswers, writeInterviewFiles } from "./interview.js";
 import { refreshModels, allQualified, parseQualified, validModel, CLAUDE_ALIASES } from "./models.js";
 import { resolveWebFile } from "./webstatic.js";
 import { pickFolder } from "./folderpick.js";
@@ -689,6 +690,120 @@ const server = http.createServer(async (req, res) => {
           return true;
         });
         return ok ? json(res, 200, { ok: true }) : json(res, 404, { error: "project not found" });
+      }
+      if (url.pathname === "/api/project/interview/start") {
+        const name = str(b.name, 60);
+        const now = new Date().toISOString();
+        const prep = await act(s => {
+          const p = s.projects[name];
+          if (!p) return { ok: false as const, err: 404 as const, msg: "project not found" };
+          if (p.interview?.status === "thinking" || p.interview?.status === "asking") return { ok: false as const, err: 400 as const, msg: "Konuşma zaten sürüyor." };
+          const prev = p.interview;
+          p.interview = { status: "thinking", turns: [], startedAt: now, updatedAt: now };
+          return { ok: true as const, prev };
+        });
+        if (!prep.ok) return json(res, prep.err, { error: prep.msg });
+        const r = await startInterviewTurn(name);
+        if (!r.ok) {
+          await act(s => {
+            const p = s.projects[name];
+            if (!p || p.interview?.startedAt !== now || p.interview.runId !== undefined) return;
+            if (prep.prev) p.interview = prep.prev; else delete p.interview;
+          });
+          return bad(res, r.error ?? "Konuşma başlatılamadı.");
+        }
+        return json(res, 200, { ok: true });
+      }
+      if (url.pathname === "/api/project/interview/answer") {
+        const name = str(b.name, 60);
+        const finish = b.finish === true;
+        const prep = await act(s => {
+          const p = s.projects[name];
+          if (!p) return { ok: false as const, err: 404 as const, msg: "project not found" };
+          const iv = p.interview;
+          if (!iv || iv.status !== "asking" || !iv.turns.length) return { ok: false as const, err: 400 as const, msg: "Şu an cevap beklenmiyor." };
+          const idx = iv.turns.length - 1;
+          const last = iv.turns[idx]!;
+          const checked = validateAnswers(last.questions, b.answers, finish);
+          if (!checked.ok) return { ok: false as const, err: 400 as const, msg: checked.error };
+          const prevAnswers = last.answers;
+          const prevFinish = iv.finishRequested;
+          const prevUpdatedAt = iv.updatedAt;
+          last.answers = checked.value;
+          if (finish) iv.finishRequested = true;
+          iv.status = "thinking";
+          iv.updatedAt = new Date().toISOString();
+          return { ok: true as const, idx, prevAnswers, prevFinish, prevUpdatedAt };
+        });
+        if (!prep.ok) return json(res, prep.err, { error: prep.msg });
+        const r = await startInterviewTurn(name);
+        if (!r.ok) {
+          await act(s => {
+            const iv = s.projects[name]?.interview;
+            if (!iv || iv.turns.length - 1 !== prep.idx || iv.runId !== undefined) return;
+            const last = iv.turns[prep.idx]!;
+            if (prep.prevAnswers === undefined) delete last.answers; else last.answers = prep.prevAnswers;
+            if (prep.prevFinish === undefined) delete iv.finishRequested; else iv.finishRequested = prep.prevFinish;
+            iv.status = "asking";
+            iv.updatedAt = prep.prevUpdatedAt;
+          });
+          return bad(res, r.error ?? "Konuşma turu başlatılamadı.");
+        }
+        return json(res, 200, { ok: true });
+      }
+      if (url.pathname === "/api/project/interview/retry") {
+        const name = str(b.name, 60);
+        const s = await readState();
+        const p = s.projects[name];
+        if (!p) return json(res, 404, { error: "project not found" });
+        if (p.interview?.status !== "error") return bad(res, "Tekrar denenecek bir hata yok.");
+        const r = await startInterviewTurn(name);
+        return r.ok ? json(res, 200, { ok: true }) : bad(res, r.error ?? "Tekrar deneme başlatılamadı.");
+      }
+      if (url.pathname === "/api/project/interview/apply") {
+        const name = str(b.name, 60);
+        const s0 = await readState();
+        const proj = s0.projects[name];
+        if (!proj) return json(res, 404, { error: "project not found" });
+        if (proj.interview?.status !== "draft") return bad(res, "Uygulanacak bir taslak yok.");
+        if (typeof b.draft !== "object" || b.draft === null || Array.isArray(b.draft)) return bad(res, "Taslak eksik.");
+        const d = b.draft as Record<string, unknown>;
+        const draft: InterviewDraft = {
+          brief: str(d.brief, 8000),
+          conventions: str(d.conventions, 4000),
+          requirements: str(d.requirements, 60_000),
+          agents: str(d.agents, 60_000)
+        };
+        const allowed: readonly string[] = INTERVIEW_FILES;
+        const overwrite = Array.isArray(b.overwrite)
+          ? [...new Set((b.overwrite as unknown[]).filter((x): x is string => typeof x === "string" && allowed.includes(x)))]
+          : [];
+        const wr = await writeInterviewFiles(proj.path, draft, overwrite);
+        if (!wr.ok) {
+          if ("missing" in wr) return bad(res, `Proje klasörü bulunamadı: ${proj.path}`);
+          return json(res, 409, { error: `Şu dosyalar zaten var: ${wr.exists.join(", ")}`, exists: wr.exists });
+        }
+        await act(s => {
+          const p = s.projects[name];
+          if (!p) return;
+          if (draft.brief) p.brief = draft.brief; else delete p.brief;
+          if (draft.conventions) p.conventions = draft.conventions; else delete p.conventions;
+          delete p.interview;
+        });
+        return json(res, 200, { ok: true });
+      }
+      if (url.pathname === "/api/project/interview/cancel") {
+        const name = str(b.name, 60);
+        const canceled = await act(s => {
+          const p = s.projects[name];
+          if (!p) return null;
+          const runId = p.interview?.runId;
+          delete p.interview;
+          return { runId };
+        });
+        if (!canceled) return json(res, 404, { error: "project not found" });
+        if (canceled.runId !== undefined) stopRun(canceled.runId);
+        return json(res, 200, { ok: true });
       }
       if (url.pathname === "/api/project/delete") {
         const name = str(b.name, 60);
