@@ -1,0 +1,31 @@
+/* Project interview dialog: question blocks, badges, options, history, and draft editor. */
+.iv-hist{margin:8px 0 12px;padding:8px 10px;background:var(--card);border:1px solid var(--line);border-radius:6px}
+.iv-hturn{margin-top:8px;padding-top:8px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+.iv-hitem{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline;font:400 11px/16px var(--sans)}
+.iv-hq{color:var(--fg2)}
+.iv-ha{color:var(--mut2)}
+.ivh{display:inline-flex;align-items:center;padding:1px 7px;border-radius:99px;border:1px solid var(--line3);background:var(--card2);color:var(--ind2);font:500 10px/15px var(--mono);white-space:nowrap;flex:none}
+.iv-think{display:flex;align-items:center;gap:8px;padding:16px 4px;color:var(--fg2);font:500 12px/18px var(--sans)}
+.iv-err{padding:10px 12px;margin:10px 0;border-radius:6px;border:1px solid var(--rose);background:var(--card);color:var(--rose);font:400 12px/18px var(--sans);white-space:pre-wrap;overflow-wrap:anywhere}
+.iv-qs{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.iv-q{display:flex;flex-direction:column;gap:8px}
+.iv-qh{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap}
+.iv-qt{font:500 12px/18px var(--sans);color:var(--fg);flex:1;min-width:180px}
+.iv-opts{display:flex;flex-direction:column;gap:6px}
+.iv-opt{display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border-radius:6px;border:1px solid var(--line2);background:var(--bg);cursor:pointer;transition:border-color .15s,background-color .15s}
+.iv-opt:hover{border-color:var(--ind)}
+.iv-opt.rec{border-left:2px solid var(--ind)}
+.iv-opt.sel-on{border-color:var(--ind2);background:var(--card2)}
+.iv-opt input{margin-top:2px;flex:none;accent-color:var(--btn)}
+.iv-opt-body{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.iv-opt-lbl{font:500 12px/17px var(--sans);color:var(--fg)}
+.iv-rec{color:var(--ind2);font:500 11px/16px var(--sans)}
+.iv-opt-desc{color:var(--mut);font:400 11px/15px var(--sans)}
+.iv-other{display:flex;align-items:center;gap:8px;margin-top:2px;font:400 11px/16px var(--sans);color:var(--mut2)}
+.iv-other .inp{flex:1;min-width:0}
+.iv-draft{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.iv-field{display:flex;flex-direction:column;gap:4px}
+.iv-fh{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.iv-fh label{font:600 11px/16px var(--sans);color:var(--fg)}
+.iv-cnt{font:400 10px/15px var(--mono);color:var(--mut)}
+.iv-big{min-height:150px;font:400 11px/16px var(--mono)}

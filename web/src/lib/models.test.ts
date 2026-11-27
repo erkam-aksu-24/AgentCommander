@@ -71,6 +71,7 @@ describe("models helpers", () => {
     expect(runLabel(s, run({ kind: "worker", taskId: 7 }))).toBe("#7 Login");
     expect(runLabel(s, run({ kind: "worker", taskId: 99 }))).toBe("Görev");
     expect(runKindTag("triage")).toBe("TRİYAJ");
+    expect(runKindTag("interview")).toBe("TANIMLAMA");
     expect(runKindTag(undefined)).toBe("İŞÇİ");
   });
   it("splitList", () => {

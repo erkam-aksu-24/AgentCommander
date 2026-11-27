@@ -70,7 +70,7 @@ export function Sidebar({ view, onView, projFilter, onProjFilter, onStopped }: P
               <div className="agrow">
                 <div className="nm"><span className={"dot " + (mgr ? "a" : "g")}></span><span>Üst ajan</span></div>
                 <div className="md" title={"Claude " + s.settings.manager.model}>
-                  {mgr ? (mgr.kind === "plan" ? "planlıyor" : "inceliyor") : "claude-" + s.settings.manager.model}
+                  {mgr ? (mgr.kind === "plan" ? "planlıyor" : mgr.kind === "interview" ? "soru hazırlıyor" : "inceliyor") : "claude-" + s.settings.manager.model}
                 </div>
               </div>
               {workers.map(r => (

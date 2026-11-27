@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { useApp } from "../../api/AppState";
 import type { Project } from "../../api/types";
+import { interviewStatusText } from "../../lib/interview";
 import { PLAN_BADGE, projectTasks } from "../../lib/projects";
 import { FilesSection } from "./FilesSection";
+import { InterviewDialog } from "./InterviewDialog";
 import { PlanSection } from "./PlanSection";
 import { ProjectStats } from "./ProjectStats";
 
@@ -30,8 +32,22 @@ export function ProjectCard({ project, onShowOnBoard, onOpenDoc }: {
   const { state, act } = useApp();
   const [brief, setBrief] = useDraft(briefDrafts, project.name);
   const [conventions, setConventions] = useDraft(conventionsDrafts, project.name);
+  const [interviewOpen, setInterviewOpen] = useState(false);
+  const [starting, setStarting] = useState(false);
   const pb = PLAN_BADGE[project.planStatus || "idle"];
   const tasks = state ? projectTasks(state, project.name) : [];
+
+  const openInterview = async () => {
+    if (project.interview) { setInterviewOpen(true); return; }
+    setStarting(true);
+    try {
+      const r = await act("/api/project/interview/start", { name: project.name }, { quiet: true });
+      if (r) setInterviewOpen(true);
+    } finally {
+      setStarting(false);
+    }
+  };
+
   return (
     <div className="proj">
       <div className="ph">
@@ -43,6 +59,12 @@ export function ProjectCard({ project, onShowOnBoard, onOpenDoc }: {
           <button className="btn sm" onClick={() => onShowOnBoard(project.name)}>Panoda göster</button>
           <button className="btn sm bad" onClick={() => { if (confirm(project.name + " listeden kaldırılsın mı? (klasör silinmez)")) void act("/api/project/delete", { name: project.name }, { quiet: true }); }}>Kaldır</button>
         </div>
+      </div>
+      <div className="row">
+        <button type="button" className="btn sm" disabled={starting} onClick={() => void openInterview()}>
+          {project.interview ? "Konuşmaya dön" : "Konuşarak tanımla"}
+        </button>
+        {project.interview && <span className="empty">{interviewStatusText(project.interview)}</span>}
       </div>
       <div>
         <div className="sec">1 · Ne istiyorsunuz?</div>
@@ -63,6 +85,7 @@ export function ProjectCard({ project, onShowOnBoard, onOpenDoc }: {
       <FilesSection name={project.name} />
       <PlanSection project={project} briefDraft={brief} conventionsDraft={conventions} onDraftsSaved={() => { setBrief(null); setConventions(null); }} onOpenDoc={onOpenDoc} />
       {tasks.length ? <ProjectStats tasks={tasks} /> : null}
+      <InterviewDialog project={project} open={interviewOpen} onClose={() => setInterviewOpen(false)} onApplied={() => { setBrief(null); setConventions(null); }} />
     </div>
   );
 }

@@ -10,6 +10,7 @@ import "./theme/board.css";
 import "./theme/task-dialog.css";
 import "./theme/markdown.css";
 import "./theme/projects.css";
+import "./theme/interview.css";
 import "./theme/statusbar.css";
 import "./theme/teams.css";
 import "./theme/models.css";

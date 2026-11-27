@@ -73,7 +73,7 @@ export function runLabel(s: ApiState, run: Run): string {
 }
 
 export function runKindTag(kind: Run["kind"]): string {
-  return kind === "plan" ? "PLAN" : kind === "review" ? "İNCELEME" : kind === "chat" ? "SOHBET" : kind === "triage" ? "TRİYAJ" : "İŞÇİ";
+  return kind === "plan" ? "PLAN" : kind === "review" ? "İNCELEME" : kind === "chat" ? "SOHBET" : kind === "triage" ? "TRİYAJ" : kind === "interview" ? "TANIMLAMA" : "İŞÇİ";
 }
 
 export function splitList(text: string, by: "lines" | "commas"): string[] {
