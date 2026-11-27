@@ -436,4 +436,67 @@ assert.match(bigPr, /produce the draft/);
 assert.match(bigPr, /previous reply was invalid: bad/);
 assert.match(bigPr, /Reply only with the JSON object/);
 
+// interview teams: ready turn, team normalisation, strict apply checks, skill catalog, prompt cap & stdin args, shared checkTeam
+const lib = new Set(["tdd", "ui-kit", "api-sec"]);
+const tm = (name: string, extra: object = {}) => ({ name, description: "d", instructions: "i", startAfter: [], talksTo: [], ownsApi: false, skills: [], ...extra });
+const base = { brief: "b", conventions: "c", requirements: "r", agents: "g" };
+// ready
+assert.deepEqual(iv.validateTurn({ kind: "ready" }, false), { ok: true, value: { kind: "ready" } });
+assert.deepEqual(iv.validateTurn({ kind: "ready" }, true), { ok: false, reason: "taslak bekleniyordu" });
+// teams normalisation
+const t1 = iv.validateTurn({ kind: "draft", draft: { ...base, teams: [
+  tm("sunucu", { ownsApi: true, skills: [{ name: "api-sec", why: "x".repeat(300) }, { name: "nope", why: "y" }, { name: "api-sec", why: "z" }] }),
+  tm("arayuz", { startAfter: ["sunucu", "ghost", "arayuz"], talksTo: ["sunucu", "sunucu"] }) ] } }, true, lib);
+assert.ok(t1.ok && t1.value.kind === "draft");
+const T = t1.value.draft.teams!;
+assert.deepEqual(T[0].skills, [{ name: "api-sec", why: "x".repeat(200) }]);
+assert.deepEqual(T[1].startAfter, ["sunucu"]); assert.deepEqual(T[1].talksTo, ["sunucu"]);
+const many = Array.from({ length: 15 }, (_, i) => ({ name: "s" + i, why: "w" }));
+const lib15 = new Set(many.map(m => m.name));
+const t2 = iv.validateTurn({ kind: "draft", draft: { ...base, teams: [tm("a", { skills: many })] } }, true, lib15);
+assert.ok(t2.ok && t2.value.kind === "draft" && t2.value.draft.teams![0].skills.length === 12);
+assert.equal(iv.validateTurn({ kind: "draft", draft: { ...base, teams: [tm("a/b")] } }, true, lib).ok, false, "bad name");
+assert.equal(iv.validateTurn({ kind: "draft", draft: { ...base, teams: [tm("a"), tm("a")] } }, true, lib).ok, false, "duplicate");
+assert.equal(iv.validateTurn({ kind: "draft", draft: { ...base, teams: [tm("a", { startAfter: ["b"] }), tm("b", { startAfter: ["a"] })] } }, true, lib).ok, false, "cycle");
+assert.equal(iv.validateTurn({ kind: "draft", draft: { ...base, teams: Array.from({ length: 7 }, (_, i) => tm("t" + i)) } }, true, lib).ok, false, "> 6");
+assert.ok(iv.validateTurn({ kind: "draft", draft: base }, true, lib).ok, "no teams is fine");
+// strict check for apply
+assert.deepEqual(iv.checkDraftTeams([tm("a", { skills: [{ name: "nope", why: "" }] })], { tdd: {} }), { ok: false, error: "Bilinmeyen beceri: nope" });
+assert.deepEqual(iv.checkDraftTeams([tm("a", { startAfter: ["b"] }), tm("b", { startAfter: ["a"] })], {}), { ok: false, error: "Başlama sırası döngü oluşturuyor." });
+assert.deepEqual(iv.checkDraftTeams([tm("a/b")], {}), { ok: false, error: "Takım adı geçersiz: a/b" });
+assert.deepEqual(iv.checkDraftTeams([tm("a"), tm("a")], {}), { ok: false, error: "Aynı adda iki takım: a" });
+assert.deepEqual(iv.checkDraftTeams(Array.from({ length: 7 }, (_, i) => tm("t" + i)), {}), { ok: false, error: "En çok 6 takım." });
+assert.deepEqual(iv.checkDraftTeams([tm("a", { skills: many.slice(0, 13) })], Object.fromEntries(many.map(m => [m.name, {}]))), { ok: false, error: "Bir takımda en çok 12 beceri." });
+assert.equal(iv.checkDraftTeams([tm("a")], {}).ok, true);
+assert.equal(iv.checkDraftTeams([], {}).ok, true);
+assert.deepEqual(iv.conflictingTeams({ a: {}, x: {} }, [tm("a"), tm("b")], []), ["a"]);
+assert.deepEqual(iv.conflictingTeams({ a: {} }, [tm("a")], ["a"]), []);
+// catalog
+assert.equal(iv.skillCatalog({ b: { name: "b", description: "x".repeat(150) }, a: { name: "a" } }), "a\nb — " + "x".repeat(100));
+// prompt: ready wording in question turns, catalog only in draft turns, larger cap
+const pq = interviewPrompt({ name: "p", path: fdir, git: false }, ivState, { language: "tr" } as never, false, undefined, "CATALOG-LINE");
+assert.match(pq, /"kind":"ready"/); assert.doesNotMatch(pq, /CATALOG-LINE/);
+const pd = interviewPrompt({ name: "p", path: fdir, git: false }, ivState, { language: "tr" } as never, true, undefined, "CATALOG-LINE\n" + "z".repeat(40000));
+assert.match(pd, /CATALOG-LINE/); assert.ok(pd.length > 40000, "interview prompts are not cut at 28k");
+const pdEmpty = interviewPrompt({ name: "p", path: fdir, git: false }, ivState, { language: "tr" } as never, true, undefined, "");
+assert.match(pdEmpty, /No skills are installed; leave skills empty/);
+// spawn args: interview prompt goes over stdin, never in argv; other modes keep -p <prompt>
+const { engineArgs } = await import("../dist/dispatcher.js");
+const hugePrompt = "INTERVIEW-PROMPT-BODY-" + "z".repeat(40_000);
+const ivSpawn = engineArgs({ engine: "claude", model: "sonnet-high" }, hugePrompt, "edits", undefined, [], undefined, undefined, { schema: "{}" });
+assert.equal(ivSpawn.args[0], "-p");
+assert.equal(ivSpawn.args[1], "--model");
+assert.ok(!ivSpawn.args.some(a => a.includes("INTERVIEW-PROMPT-BODY-")), "interview prompt must not appear in spawn argv");
+assert.equal(ivSpawn.stdin, hugePrompt, "interview prompt is delivered via stdin");
+const workerSpawn = engineArgs({ engine: "claude", model: "sonnet" }, "WORKER-PROMPT", "edits");
+assert.equal(workerSpawn.args[0], "-p");
+assert.equal(workerSpawn.args[1], "WORKER-PROMPT");
+assert.equal(workerSpawn.stdin, undefined);
+// team check shared with /api/team
+const { checkTeam } = await import("../dist/teams.js");
+assert.equal(checkTeam({}, { tdd: {} }, { name: "a", startAfter: [], skills: ["tdd"] }), null);
+assert.match(String(checkTeam({}, {}, { name: "a", startAfter: ["ghost"], skills: [] })), /Bilinmeyen takım/);
+assert.match(String(checkTeam({}, {}, { name: "a/b", startAfter: [], skills: [] })), /Takım adı/);
+assert.match(String(checkTeam({}, {}, { name: "a", startAfter: [], skills: ["nope"] })), /Bilinmeyen beceri/);
+
 console.error("Smoke test passed");

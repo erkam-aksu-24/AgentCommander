@@ -1,7 +1,8 @@
-/** Pure interview logic: schema, manager JSON parsing, turn/answer validation, transcript formatting, and file output. */
+/** Pure interview logic: schema, manager JSON parsing, turn/answer/team validation, catalog, transcript, and file output. */
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import type { Interview, InterviewAnswer, InterviewDraft, InterviewOption, InterviewQuestion } from "./store.js";
+import type { DraftTeam, Interview, InterviewAnswer, InterviewDraft, InterviewOption, InterviewQuestion } from "./store.js";
+import { TEAM_NAME_RE } from "./teams.js";
 
 export const MAX_TURNS = 8;
 export const CLAUDE_MD = "@AGENTS.md\n";
@@ -15,13 +16,18 @@ const MAX_OTHER = 500;
 const MAX_BRIEF = 8000;
 const MAX_CONVENTIONS = 4000;
 const MAX_DOC = 60_000;
+const MAX_TEAMS = 6;
+const MAX_TEAM_SKILLS = 12;
+const MAX_TEAM_INSTRUCTIONS = 4000;
+const MAX_SKILL_WHY = 200;
+const MAX_CATALOG_DESC = 100;
 const ERR_INCOMPLETE = "Bütün soruları cevaplayın.";
 const ERR_INVALID = "Geçersiz cevap.";
 
 export const INTERVIEW_SCHEMA: object = {
   type: "object",
   properties: {
-    kind: { type: "string", enum: ["questions", "draft"] },
+    kind: { type: "string", enum: ["questions", "draft", "ready"] },
     questions: {
       type: "array",
       items: {
@@ -53,7 +59,33 @@ export const INTERVIEW_SCHEMA: object = {
         brief: { type: "string" },
         conventions: { type: "string" },
         requirements: { type: "string" },
-        agents: { type: "string" }
+        agents: { type: "string" },
+        teams: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              name: { type: "string" },
+              description: { type: "string" },
+              instructions: { type: "string" },
+              startAfter: { type: "array", items: { type: "string" } },
+              talksTo: { type: "array", items: { type: "string" } },
+              ownsApi: { type: "boolean" },
+              skills: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    name: { type: "string" },
+                    why: { type: "string" }
+                  },
+                  required: ["name", "why"]
+                }
+              }
+            },
+            required: ["name", "description", "instructions", "startAfter", "talksTo", "ownsApi", "skills"]
+          }
+        }
       },
       required: ["brief", "conventions", "requirements", "agents"]
     }
@@ -63,10 +95,133 @@ export const INTERVIEW_SCHEMA: object = {
 
 export type TurnResult =
   | { kind: "questions"; questions: InterviewQuestion[] }
-  | { kind: "draft"; draft: InterviewDraft };
+  | { kind: "draft"; draft: InterviewDraft }
+  | { kind: "ready" };
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
+
+const stringList = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").map(x => x.trim()).filter(Boolean) : [];
+
+/** True when the draft teams' startAfter graph contains a cycle. */
+export function draftCycle(teams: DraftTeam[]): boolean {
+  const byName = new Map(teams.map(t => [t.name, t.startAfter]));
+  const state = new Map<string, 1 | 2>();
+  const visit = (name: string): boolean => {
+    const st = state.get(name);
+    if (st === 1) return true;
+    if (st === 2) return false;
+    state.set(name, 1);
+    for (const dep of byName.get(name) ?? []) {
+      if (byName.has(dep) && visit(dep)) return true;
+    }
+    state.set(name, 2);
+    return false;
+  };
+  for (const t of teams) if (visit(t.name)) return true;
+  return false;
+}
+
+function parseDraftTeams(
+  raw: unknown, skillNames: ReadonlySet<string>, strict: boolean
+): { ok: true; teams: DraftTeam[] } | { ok: false; msg: string } {
+  if (!Array.isArray(raw)) return { ok: false, msg: strict ? "Geçersiz takım listesi." : "teams must be an array" };
+  if (strict ? raw.length > MAX_TEAMS : raw.length < 1 || raw.length > MAX_TEAMS) {
+    return { ok: false, msg: strict ? `En çok ${MAX_TEAMS} takım.` : `teams must contain 1 to ${MAX_TEAMS} items` };
+  }
+  const seenNames = new Set<string>();
+  const teams: DraftTeam[] = [];
+  for (const rawT of raw) {
+    if (!isRecord(rawT)) return { ok: false, msg: strict ? "Geçersiz takım." : "each team must be an object" };
+    const name = typeof rawT.name === "string" ? rawT.name.trim() : "";
+    if (!TEAM_NAME_RE.test(name)) {
+      return { ok: false, msg: strict ? `Takım adı geçersiz: ${name}` : `invalid team name: ${name}` };
+    }
+    if (seenNames.has(name)) {
+      return { ok: false, msg: strict ? `Aynı adda iki takım: ${name}` : `duplicate team name: ${name}` };
+    }
+    seenNames.add(name);
+    const description = typeof rawT.description === "string" ? rawT.description.trim().slice(0, MAX_DESC) : "";
+    const instructions = typeof rawT.instructions === "string" ? rawT.instructions.trim().slice(0, MAX_TEAM_INSTRUCTIONS) : "";
+    const ownsApi = rawT.ownsApi === true;
+    const seenSkills = new Set<string>();
+    const skills: { name: string; why: string }[] = [];
+    if (Array.isArray(rawT.skills)) {
+      for (const rawS of rawT.skills) {
+        if (!isRecord(rawS) || typeof rawS.name !== "string") {
+          if (strict) return { ok: false, msg: "Bilinmeyen beceri: " };
+          continue;
+        }
+        const sName = rawS.name.trim();
+        if (!sName || !skillNames.has(sName)) {
+          if (strict) return { ok: false, msg: `Bilinmeyen beceri: ${sName}` };
+          continue;
+        }
+        if (seenSkills.has(sName)) continue;
+        seenSkills.add(sName);
+        if (skills.length >= MAX_TEAM_SKILLS) {
+          if (strict) return { ok: false, msg: `Bir takımda en çok ${MAX_TEAM_SKILLS} beceri.` };
+          break;
+        }
+        const why = typeof rawS.why === "string" ? rawS.why.trim().slice(0, MAX_SKILL_WHY) : "";
+        skills.push({ name: sName, why });
+      }
+    }
+    teams.push({
+      name,
+      description,
+      instructions,
+      startAfter: stringList(rawT.startAfter),
+      talksTo: stringList(rawT.talksTo),
+      ownsApi,
+      skills
+    });
+  }
+  const allNames = new Set(teams.map(t => t.name));
+  for (const t of teams) {
+    t.startAfter = [...new Set(t.startAfter.filter(n => n !== t.name && allNames.has(n)))];
+    t.talksTo = [...new Set(t.talksTo.filter(n => n !== t.name && allNames.has(n)))];
+  }
+  if (draftCycle(teams)) {
+    return { ok: false, msg: strict ? "Başlama sırası döngü oluşturuyor." : "startAfter cycle" };
+  }
+  return { ok: true, teams };
+}
+
+/** Normalizes and validates model-proposed draft teams (unknown/duplicate skills dropped, capped at 12). */
+export function normalizeDraftTeams(
+  raw: unknown, skillNames: ReadonlySet<string>
+): { ok: true; teams: DraftTeam[] } | { ok: false; reason: string } {
+  const r = parseDraftTeams(raw, skillNames, false);
+  return r.ok ? r : { ok: false, reason: r.msg };
+}
+
+/** Strictly validates user-edited draft teams before apply (unknown skills or >12 skills return Turkish errors). */
+export function checkDraftTeams(
+  teams: unknown, skills: Record<string, unknown>
+): { ok: true; teams: DraftTeam[] } | { ok: false; error: string } {
+  const names = new Set(Object.entries(skills).filter(([, v]) => v !== undefined).map(([k]) => k));
+  const r = parseDraftTeams(teams, names, true);
+  return r.ok ? r : { ok: false, error: r.msg };
+}
+
+/** Draft team names that already exist in state and are not listed in `overwrite`. */
+export function conflictingTeams(existing: Record<string, unknown>, teams: DraftTeam[], overwrite: string[]): string[] {
+  const allow = new Set(overwrite);
+  return teams.map(t => t.name).filter(n => Object.hasOwn(existing, n) && existing[n] !== undefined && !allow.has(n));
+}
+
+/** Formats library skills as sorted catalog lines ("name — first 100 chars of description", or bare name). */
+export function skillCatalog(skills: Record<string, { name: string; description?: string }>): string {
+  return Object.values(skills)
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    .map(k => {
+      const desc = (k.description ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_CATALOG_DESC);
+      return desc ? `${k.name} — ${desc}` : k.name;
+    })
+    .join("\n");
+}
 
 function extractObjectAt(text: string, start: number): { end: number; value: unknown } | null {
   let depth = 0;
@@ -134,9 +289,15 @@ export function readManagerJson(stdout: string): unknown {
   return isRecord(found) ? unwrapEnvelope(found) : found;
 }
 
-/** Validates and normalizes one manager turn response (either 2–4 questions or the 4-field draft). */
-export function validateTurn(v: unknown, mustDraft: boolean): { ok: true; value: TurnResult } | { ok: false; reason: string } {
+/** Validates and normalizes one manager turn response (questions, ready, or the draft with optional teams). */
+export function validateTurn(
+  v: unknown, mustDraft: boolean, skillNames: ReadonlySet<string> = new Set()
+): { ok: true; value: TurnResult } | { ok: false; reason: string } {
   if (!isRecord(v)) return { ok: false, reason: "reply must be a JSON object" };
+  if (v.kind === "ready") {
+    if (mustDraft) return { ok: false, reason: "taslak bekleniyordu" };
+    return { ok: true, value: { kind: "ready" } };
+  }
   if (v.kind === "questions") {
     if (mustDraft) return { ok: false, reason: "taslak bekleniyordu" };
     if (!Array.isArray(v.questions) || v.questions.length < 2 || v.questions.length > 4) {
@@ -198,9 +359,14 @@ export function validateTurn(v: unknown, mustDraft: boolean): { ok: true; value:
       requirements: (d.requirements as string).trim().slice(0, MAX_DOC),
       agents: (d.agents as string).trim().slice(0, MAX_DOC)
     };
+    if (d.teams !== undefined) {
+      const teams = normalizeDraftTeams(d.teams, skillNames);
+      if (!teams.ok) return { ok: false, reason: teams.reason };
+      draft.teams = teams.teams;
+    }
     return { ok: true, value: { kind: "draft", draft } };
   }
-  return { ok: false, reason: "kind must be 'questions' or 'draft'" };
+  return { ok: false, reason: "kind must be 'questions', 'draft' or 'ready'" };
 }
 
 /** Validates user answers for the current turn; partial answers are allowed only when `finish` is true. */
@@ -268,9 +434,9 @@ export function transcript(iv: Interview): string {
   }).join("\n\n");
 }
 
-/** Checks target folder and existing files before writing GEREKSINIMLER.md, AGENTS.md and CLAUDE.md. */
-export async function writeInterviewFiles(
-  dir: string, d: InterviewDraft, overwrite: string[]
+/** Checks target folder existence and returns interview files that already exist and are not in `overwrite`. */
+export async function checkInterviewFiles(
+  dir: string, overwrite: string[]
 ): Promise<{ ok: true } | { ok: false; missing: true } | { ok: false; exists: string[] }> {
   try {
     const st = await fs.stat(dir);
@@ -288,6 +454,16 @@ export async function writeInterviewFiles(
     } catch { /* file does not exist */ }
   }
   if (exists.length) return { ok: false, exists };
+  return { ok: true };
+}
+
+/** Checks target folder and existing files before writing GEREKSINIMLER.md, AGENTS.md and CLAUDE.md. */
+export async function writeInterviewFiles(
+  dir: string, d: InterviewDraft, overwrite: string[]
+): Promise<{ ok: true } | { ok: false; missing: true } | { ok: false; exists: string[] }> {
+  const check = await checkInterviewFiles(dir, overwrite);
+  if (!check.ok) return check;
+  const allow = new Set(overwrite);
   const contents: Record<(typeof INTERVIEW_FILES)[number], string> = {
     "GEREKSINIMLER.md": d.requirements,
     "AGENTS.md": d.agents,

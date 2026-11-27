@@ -62,6 +62,8 @@ function skillIndexBlock(tc: WorkerTeamCtx): string {
 
 const PROMPT_CAP = 28_000; // Windows command lines max out near 32K characters
 const cap = (s: string) => (s.length > PROMPT_CAP ? s.slice(0, PROMPT_CAP) + "\n…[prompt truncated at the command-line limit]" : s);
+const INTERVIEW_PROMPT_CAP = 120_000; // interview runs send the prompt via stdin, bypassing the command-line limit
+const capInterview = (s: string) => (s.length > INTERVIEW_PROMPT_CAP ? s.slice(0, INTERVIEW_PROMPT_CAP) + "\n…[prompt truncated at the interview limit]" : s);
 
 export function teamTable(s: Settings): string {
   return LEVELS.map(l => {
@@ -282,16 +284,32 @@ export function triagePrompt(items: { task: Task; lastOut: string }[], s: Settin
   ].join("\n"));
 }
 
-/** Discovery interview with the user for a new project: produces either the next batch of questions or the final draft. */
-export function interviewPrompt(p: Project, iv: Interview, s: Settings, mustDraft: boolean, retryNote?: string): string {
+/** Discovery interview with the user for a new project: produces questions, a ready signal, or the final draft with teams. */
+export function interviewPrompt(p: Project, iv: Interview, s: Settings, mustDraft: boolean, retryNote?: string, catalog = ""): string {
   const lang = langName(s);
   const brief = p.brief?.trim() ? p.brief.trim().slice(0, 8000) : "";
   const tx = transcript(iv);
-  // Instructions come before brief and transcript: cap() trims the END of the prompt, so long transcripts never drop the schema rules, next step or retry note.
-  return cap([
+  const trimmedCatalog = catalog.trim();
+  const teamRules = mustDraft
+    ? [
+      `- teams (1 to 6 teams): split the project into 1–6 teams, each owning one responsibility area (e.g. backend/sunucu, frontend/arayuz, data, test/security). A single team is enough for a small project.`,
+      `  - name: short, lowercase, may be in ${lang} (e.g. sunucu, arayuz); max 40 characters, only letters, digits, spaces, _ . -; unique within the draft.`,
+      `  - description (max 300 characters): short summary of what the team owns, in ${lang}.`,
+      `  - instructions (max 4000 characters): binding rules for this team's agents (tech stack, folders, tests, quality) without repeating the project-wide conventions, in ${lang}.`,
+      `  - startAfter: names of other draft teams that must finish before this team starts (no cycles). talksTo: draft teams sharing an API or data contract; set ownsApi: true only on the team that owns the shared API.`,
+      `  - skills: at most 12 entries from the skill library below, each { name, why } with a one-sentence why in ${lang} (max 200 characters). Choose only exact names from the catalog; do not add anything you are unsure about.`
+    ]
+    : [];
+  const catalogSection = mustDraft
+    ? (trimmedCatalog
+      ? `\n## Skill library (choose only from these names)\n${trimmedCatalog}`
+      : `\n## Skill library\nNo skills are installed; leave skills empty.`)
+    : "";
+  // Instructions come before brief, transcript and catalog: capInterview() trims the END of the prompt, so long transcripts never drop the schema rules, next step or retry note.
+  return capInterview([
     `You are the MANAGER (top agent) interviewing the user to clarify a new project before planning begins.`,
     `Project "${p.name}" (${p.path}) is starting from an empty folder with no existing codebase. Do not run tools or inspect files; rely only on the brief and answers below.`,
-    `Write all user-facing content (question headers, question text, option labels and descriptions, and all four draft fields) in ${lang}. Keep JSON property names and "kind" values in English.`,
+    `Write all user-facing content (question headers, question text, option labels and descriptions, draft fields, and team descriptions/instructions/skill reasons) in ${lang}. Keep JSON property names and "kind" values in English.`,
     `\n## Areas to cover`,
     `- Purpose, problem being solved and target users`,
     `- First-version (MVP) scope and what is explicitly out of scope`,
@@ -306,21 +324,27 @@ export function interviewPrompt(p: Project, iv: Interview, s: Settings, mustDraf
     `- Set multi: true only when multiple options can apply together; otherwise multi: false.`,
     `- Keep each header short (at most 12 characters) and each question id unique within the turn.`,
     `- Never re-ask something already answered in the brief or earlier turns; build on prior answers and skip irrelevant areas.`,
-    `\n## Draft format (when kind is "draft")`,
-    `All four fields must be non-empty strings written in ${lang}:`,
-    `- brief (max 8000 characters): written from the user's perspective, clearly summarizing what they want, who uses it, core workflows and scope.`,
-    `- conventions (max 4000 characters): short, binding bullet points for every agent (naming, language, architecture/style, testing and verification rules).`,
-    `- requirements (saved as GEREKSINIMLER.md): structured Markdown with sections for purpose, target users, first-version scope, out of scope, numbered functional requirements, non-functional requirements, acceptance criteria, and open questions & assumptions.`,
-    `- agents (saved as AGENTS.md): structured Markdown guide with project summary, tech stack, proposed folder structure, setup/run/test commands, code conventions, and working style.`,
-    `Do not mention CLAUDE.md; it is written for you.`,
+    ...(mustDraft
+      ? [
+        `\n## Draft format (when kind is "draft")`,
+        `All four text fields must be non-empty strings written in ${lang}:`,
+        `- brief (max 8000 characters): written from the user's perspective, clearly summarizing what they want, who uses it, core workflows and scope.`,
+        `- conventions (max 4000 characters): short, binding bullet points for every agent (naming, language, architecture/style, testing and verification rules).`,
+        `- requirements (saved as GEREKSINIMLER.md): structured Markdown with sections for purpose, target users, first-version scope, out of scope, numbered functional requirements, non-functional requirements, acceptance criteria, and open questions & assumptions.`,
+        `- agents (saved as AGENTS.md): structured Markdown guide with project summary, tech stack, proposed folder structure, setup/run/test commands, code conventions, and working style.`,
+        ...teamRules,
+        `Do not mention CLAUDE.md; it is written for you.`
+      ]
+      : []),
     `\n## Next step`,
     mustDraft
       ? `Now produce the draft (kind: draft). Make reasonable assumptions for any remaining minor details and record them under open questions & assumptions.`
-      : `Ask the next questions, or produce the draft if you know enough.`,
+      : `Ask the next questions, or reply {"kind":"ready"} when you know enough to write the full draft. Do not write the draft in this turn.`,
     retryNote ? `\nYour previous reply was invalid: ${retryNote}. Follow the schema exactly.` : "",
     `\nReply only with the JSON object.`,
     brief || tx ? `\n## Context (brief and interview so far)` : "",
     brief ? `\n### What the user wrote so far\n${brief}` : "",
-    tx ? `\n### Interview transcript\n${tx}` : ""
+    tx ? `\n### Interview transcript\n${tx}` : "",
+    catalogSection
   ].filter(Boolean).join("\n"));
 }

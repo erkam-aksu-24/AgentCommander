@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { COLLAB_DIR, readState, withState, type Permission, type Project, type Run, type State, type Task } from "./store.js";
 import { agyPath, claudePath, refreshModels, resolveRoute, splitClaude, type Route } from "./models.js";
 import { planPrompt, reviewPrompt, workerPrompt, chatPrompt, triagePrompt, interviewPrompt, invokedSkillsBlock, figmaBlock, type BridgeCtx, type WorkerTeamCtx } from "./prompts.js";
-import { INTERVIEW_SCHEMA, MAX_TURNS, readManagerJson, validateTurn } from "./interview.js";
+import { INTERVIEW_SCHEMA, MAX_TURNS, readManagerJson, skillCatalog, validateTurn } from "./interview.js";
 import { loadWorkerSkills, loadSkillsForManager, migrateLegacySkills, skillDir, readSkillContent } from "./skills.js";
 import { peersOf, bridgeOwner, readBridge, channelSince, teamWaiting } from "./teams.js";
 import { prepareContext7Files, context7Server, type Ctx7Files } from "./context7.js";
@@ -85,34 +85,47 @@ const workerLabel = (r: Route) => (r.engine === "claude" ? `claude-${r.model}` :
 const INTERVIEW_OUT_CAP = 300_000;
 interface Spawned { child: ChildProcess; read: () => string; readStdout?: () => string }
 
+/** Builds CLI arguments (and stdin payload for interview runs) without spawning a process. */
+export function engineArgs(
+  r: { engine: "agy" | "claude"; model: string }, prompt: string, permission: Permission,
+  manager?: { mcpConfig: string; addDirs: string[]; commands: string[]; context7?: boolean; figma?: boolean }, addDirs: string[] = [], ctx7?: Ctx7Files, agySettings?: string,
+  interview?: { schema: string }
+): { args: string[]; stdin?: string } {
+  if (r.engine === "claude") {
+    const { model, effort } = splitClaude(r.model);
+    if (interview) {
+      return {
+        args: ["-p", "--model", model, ...(effort ? ["--effort", effort] : []), "--no-session-persistence", "--output-format", "json", "--json-schema", interview.schema, "--tools", "", "--setting-sources", "", "--disable-slash-commands", "--strict-mcp-config"],
+        stdin: prompt
+      };
+    }
+    const args = ["-p", prompt, "--model", model, ...(effort ? ["--effort", effort] : []), "--no-session-persistence", "--output-format", "text"];
+    if (manager) {
+      args.push("--permission-mode", "acceptEdits", "--mcp-config", manager.mcpConfig, "--strict-mcp-config",
+        "--allowedTools", "mcp__collab", ...(manager.context7 ? ["mcp__context7"] : []), ...(manager.figma ? [FIGMA_TOOLS] : []), ...manager.commands.map(c => `Bash(${c}:*)`), "--disallowedTools", "PowerShell", ...(manager.addDirs.length ? ["--add-dir", ...manager.addDirs] : []));
+    } else {
+      args.push(...(permission === "full" ? ["--dangerously-skip-permissions"] : ["--permission-mode", "acceptEdits"]));
+      if (ctx7) args.push("--mcp-config", ctx7.claudeConfig, "--strict-mcp-config", "--allowedTools", "mcp__context7");
+      if (addDirs.length) args.push("--add-dir", ...addDirs);
+    }
+    return { args };
+  }
+  const perm = permission === "full" ? ["--dangerously-skip-permissions"] : permission === "sandbox" ? ["--sandbox"] : ["--mode", "accept-edits"];
+  return { args: ["--model", r.model, ...perm, "--print-timeout", `${RUN_TIMEOUT_S}s`, ...addDirs.flatMap(d => ["--add-dir", d]), ...(agySettings ? ["--settings", agySettings] : []), "-p", prompt] };
+}
+
 function spawnEngine(
   r: { engine: "agy" | "claude"; model: string }, prompt: string, cwd: string, permission: Permission,
   manager?: { mcpConfig: string; addDirs: string[]; commands: string[]; context7?: boolean; figma?: boolean }, addDirs: string[] = [], ctx7?: Ctx7Files, agySettings?: string,
   interview?: { schema: string }
 ): Spawned {
-  let cmd: string, args: string[];
-  if (r.engine === "claude") {
-    cmd = claudePath();
-    const { model, effort } = splitClaude(r.model);
-    if (interview) {
-      args = ["-p", prompt, "--model", model, ...(effort ? ["--effort", effort] : []), "--no-session-persistence", "--output-format", "json", "--json-schema", interview.schema, "--tools", "", "--setting-sources", "", "--disable-slash-commands", "--strict-mcp-config"];
-    } else {
-      args = ["-p", prompt, "--model", model, ...(effort ? ["--effort", effort] : []), "--no-session-persistence", "--output-format", "text"];
-      if (manager) {
-        args.push("--permission-mode", "acceptEdits", "--mcp-config", manager.mcpConfig, "--strict-mcp-config",
-          "--allowedTools", "mcp__collab", ...(manager.context7 ? ["mcp__context7"] : []), ...(manager.figma ? [FIGMA_TOOLS] : []), ...manager.commands.map(c => `Bash(${c}:*)`), "--disallowedTools", "PowerShell", ...(manager.addDirs.length ? ["--add-dir", ...manager.addDirs] : []));
-      } else {
-        args.push(...(permission === "full" ? ["--dangerously-skip-permissions"] : ["--permission-mode", "acceptEdits"]));
-        if (ctx7) args.push("--mcp-config", ctx7.claudeConfig, "--strict-mcp-config", "--allowedTools", "mcp__context7");
-        if (addDirs.length) args.push("--add-dir", ...addDirs);
-      }
-    }
-  } else {
-    cmd = agyPath();
-    const perm = permission === "full" ? ["--dangerously-skip-permissions"] : permission === "sandbox" ? ["--sandbox"] : ["--mode", "accept-edits"];
-    args = ["--model", r.model, ...perm, "--print-timeout", `${RUN_TIMEOUT_S}s`, ...addDirs.flatMap(d => ["--add-dir", d]), ...(agySettings ? ["--settings", agySettings] : []), "-p", prompt];
+  const cmd = r.engine === "claude" ? claudePath() : agyPath();
+  const { args, stdin } = engineArgs(r, prompt, permission, manager, addDirs, ctx7, agySettings, interview);
+  const child = spawn(cmd, args, { cwd, shell: false, windowsHide: true, stdio: [stdin !== undefined ? "pipe" : "ignore", "pipe", "pipe"] });
+  if (stdin !== undefined) {
+    child.stdin!.on("error", () => undefined);
+    child.stdin!.end(stdin, "utf8");
   }
-  const child = spawn(cmd, args, { cwd, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   let tail = "";
   const outChunks: Buffer[] = [];
   let outBytes = 0;
@@ -370,7 +383,8 @@ async function executeManager(kind: "plan" | "review" | "chat" | "triage", promp
 function runInterview(projectName: string, runId: number, model: string, prompt: string, cwd: string, mustDraft: boolean, isRetry: boolean) {
   const schema = JSON.stringify(INTERVIEW_SCHEMA);
   void runManager("interview", runId, () => spawnEngine({ engine: "claude", model }, prompt, cwd, "edits", undefined, [], undefined, undefined, { schema }), async (ok, out, stopped) => {
-    const retry = await withState("manager", "manager", (s): { runId: number; model: string; prompt: string } | null => {
+    type NextTurn = { runId: number; model: string; prompt: string; mustDraft: boolean; isRetry: boolean };
+    const next = await withState("manager", "manager", (s): NextTurn | null => {
       const p = s.projects[projectName];
       const iv = p?.interview;
       if (!p || !iv || iv.runId !== runId) return null; // cancelled, retried or restarted while running
@@ -383,8 +397,15 @@ function runInterview(projectName: string, runId: number, model: string, prompt:
         iv.status = "error"; iv.error = "Çalıştırma başarısız: " + out.trim().slice(-300); delete iv.runId; iv.updatedAt = now;
         return null;
       }
-      const checked = validateTurn(readManagerJson(out), mustDraft);
+      const checked = validateTurn(readManagerJson(out), mustDraft, new Set(Object.keys(s.skills)));
       if (checked.ok) {
+        if (checked.value.kind === "ready") {
+          iv.finishRequested = true;
+          const r: Run = { id: s.nextRunId++, taskId: 0, agent: "manager", model: `claude:${s.settings.manager.model}`, engine: "claude", kind: "interview", project: projectName, startedAt: now, status: "running", workdir: p.path, output: "" };
+          s.runs.push(r);
+          iv.status = "thinking"; iv.runId = r.id; delete iv.error; iv.updatedAt = now;
+          return { runId: r.id, model: s.settings.manager.model, prompt: interviewPrompt(p, iv, s.settings, true, undefined, skillCatalog(s.skills)), mustDraft: true, isRetry: false };
+        }
         if (checked.value.kind === "questions") {
           iv.turns.push({ questions: checked.value.questions });
           iv.status = "asking";
@@ -399,12 +420,12 @@ function runInterview(projectName: string, runId: number, model: string, prompt:
         const r: Run = { id: s.nextRunId++, taskId: 0, agent: "manager", model: `claude:${s.settings.manager.model}`, engine: "claude", kind: "interview", project: projectName, startedAt: now, status: "running", workdir: p.path, output: "" };
         s.runs.push(r);
         iv.status = "thinking"; iv.runId = r.id; delete iv.error; iv.updatedAt = now;
-        return { runId: r.id, model: s.settings.manager.model, prompt: interviewPrompt(p, iv, s.settings, mustDraft, checked.reason) };
+        return { runId: r.id, model: s.settings.manager.model, prompt: interviewPrompt(p, iv, s.settings, mustDraft, checked.reason, mustDraft ? skillCatalog(s.skills) : ""), mustDraft, isRetry: true };
       }
       iv.status = "error"; iv.error = "Yapay zekanın cevabı anlaşılamadı: " + checked.reason; delete iv.runId; iv.updatedAt = now;
       return null;
     });
-    if (retry) runInterview(projectName, retry.runId, retry.model, retry.prompt, cwd, mustDraft, true);
+    if (next) runInterview(projectName, next.runId, next.model, next.prompt, cwd, next.mustDraft, next.isRetry);
   }, false, INTERVIEW_TIMEOUT_S);
 }
 
@@ -431,7 +452,8 @@ export async function startInterviewTurn(projectName: string): Promise<{ ok: boo
     s.runs.push(r);
     iv.status = "thinking"; iv.runId = r.id; delete iv.error; iv.updatedAt = now;
     const mustDraft = iv.finishRequested === true || iv.turns.length >= MAX_TURNS;
-    return { runId: r.id, model: s.settings.manager.model, mustDraft, prompt: interviewPrompt(p, iv, s.settings, mustDraft) };
+    const catalog = mustDraft ? skillCatalog(s.skills) : "";
+    return { runId: r.id, model: s.settings.manager.model, mustDraft, prompt: interviewPrompt(p, iv, s.settings, mustDraft, undefined, catalog) };
   });
   if (started === "busy") return { ok: false, error: "Üst ajan şu an başka bir işte; biraz sonra tekrar deneyin." };
   if (!started) return { ok: false, error: "Proje bulunamadı." };

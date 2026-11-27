@@ -12,9 +12,9 @@ import os from "node:os";
 import { promises as fs, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { COLLAB_DIR, longPath, readState, withState, depsCreateCycle, removeTask, TASK_STATUSES, LEVELS, type Engine, type InterviewDraft, type Profile, type TaskStatus } from "./store.js";
+import { COLLAB_DIR, longPath, readState, withState, depsCreateCycle, removeTask, TASK_STATUSES, LEVELS, type DraftTeam, type Engine, type InterviewDraft, type Profile, type TaskStatus } from "./store.js";
 import { startDispatcher, stopRun, abandonTaskRuns, stopAll, isRunning, managerActive, startPlan, startInterviewTurn, listRequirementFiles, inboxDir, activeRunCount, setHoldNewWork } from "./dispatcher.js";
-import { INTERVIEW_FILES, validateAnswers, writeInterviewFiles } from "./interview.js";
+import { INTERVIEW_FILES, checkDraftTeams, checkInterviewFiles, conflictingTeams, validateAnswers, writeInterviewFiles } from "./interview.js";
 import { refreshModels, allQualified, parseQualified, validModel, CLAUDE_ALIASES } from "./models.js";
 import { resolveWebFile } from "./webstatic.js";
 import { pickFolder } from "./folderpick.js";
@@ -22,7 +22,7 @@ import { sttStatus, sttStart, sttStop, transcribe } from "./stt.js";
 import { ensureAgyContext7 } from "./context7.js";
 import { syncClaudeSkills, autoSyncClaudeSkills } from "./skillsync.js";
 import { resolveSource, listChanges, fileDiff, staticFile, previewInfo } from "./changes.js";
-import { TEAM_NAME_RE, startCycle, readBridge, appendChannel, ensureBridge, peersOf, bridgeOwner } from "./teams.js";
+import { checkTeam, readBridge, appendChannel, ensureBridge, peersOf, bridgeOwner } from "./teams.js";
 import { saveSkill, deleteSkill, readSkillContent, SKILL_NAME_RE, MAX_SKILLS_PER_TASK } from "./skills.js";
 
 const PORT = Number(process.env.PORT ?? 4777);
@@ -436,15 +436,11 @@ const server = http.createServer(async (req, res) => {
 
       if (url.pathname === "/api/team") {
         const name = str(b.name, 40);
-        if (!TEAM_NAME_RE.test(name)) return bad(res, "Takım adı: en fazla 40 karakter (harf, rakam, boşluk, . _ -).");
         const s0 = await readState();
         const list = (v: unknown) => [...new Set((Array.isArray(v) ? v : []).filter((x): x is string => typeof x === "string").map(x => x.trim()).filter(Boolean))];
         const skills = list(b.skills), startAfter = list(b.startAfter).filter(n => n !== name), talksTo = list(b.talksTo).filter(n => n !== name);
-        const unknownSkill = skills.filter(n => !s0.skills[n]);
-        if (unknownSkill.length) return bad(res, "Bilinmeyen beceri: " + unknownSkill.slice(0, 5).join(", "));
-        const unknownTeam = startAfter.filter(n => !s0.teams[n]); // talksTo may name a team that is created next (links are mutual)
-        if (unknownTeam.length) return bad(res, "Bilinmeyen takım: " + unknownTeam.join(", "));
-        if (startCycle(s0.teams, name, startAfter)) return bad(res, "Başlama sırası döngü oluşturuyor (A, B'yi; B de A'yı bekliyor).");
+        const err = checkTeam(s0.teams, s0.skills, { name, startAfter, skills });
+        if (err) return bad(res, err);
         const project = str(b.project, 60);
         if (project && !s0.projects[project]) return bad(res, "Bilinmeyen proje: " + project);
         await act(s => {
@@ -776,22 +772,63 @@ const server = http.createServer(async (req, res) => {
           requirements: str(d.requirements, 60_000),
           agents: str(d.agents, 60_000)
         };
+        const rawTeams = b.teams !== undefined ? b.teams : d.teams;
+        let teams: DraftTeam[] = [];
+        if (rawTeams !== undefined) {
+          const checked = checkDraftTeams(rawTeams, s0.skills);
+          if (!checked.ok) return bad(res, checked.error);
+          teams = checked.teams;
+        }
         const allowed: readonly string[] = INTERVIEW_FILES;
         const overwrite = Array.isArray(b.overwrite)
           ? [...new Set((b.overwrite as unknown[]).filter((x): x is string => typeof x === "string" && allowed.includes(x)))]
           : [];
+        const overwriteTeams = Array.isArray(b.overwriteTeams)
+          ? [...new Set((b.overwriteTeams as unknown[]).filter((x): x is string => typeof x === "string").map(x => x.trim()).filter(Boolean))]
+          : [];
+        const fc = await checkInterviewFiles(proj.path, overwrite);
+        if (!fc.ok && "missing" in fc) return bad(res, `Proje klasörü bulunamadı: ${proj.path}`);
+        const exists = !fc.ok ? fc.exists : [];
+        const existsTeams = conflictingTeams(s0.teams, teams, overwriteTeams);
+        if (exists.length || existsTeams.length) {
+          return json(res, 409, { error: `Şu dosyalar/takımlar zaten var: ${[...exists, ...existsTeams].join(", ")}`, exists, existsTeams });
+        }
         const wr = await writeInterviewFiles(proj.path, draft, overwrite);
         if (!wr.ok) {
           if ("missing" in wr) return bad(res, `Proje klasörü bulunamadı: ${proj.path}`);
-          return json(res, 409, { error: `Şu dosyalar zaten var: ${wr.exists.join(", ")}`, exists: wr.exists });
+          return json(res, 409, { error: `Şu dosyalar/takımlar zaten var: ${wr.exists.join(", ")}`, exists: wr.exists, existsTeams: [] });
         }
         await act(s => {
           const p = s.projects[name];
           if (!p) return;
           if (draft.brief) p.brief = draft.brief; else delete p.brief;
           if (draft.conventions) p.conventions = draft.conventions; else delete p.conventions;
+          const now = new Date().toISOString();
+          for (const t of teams) {
+            const prev = s.teams[t.name];
+            s.teams[t.name] = {
+              name: t.name,
+              ...(t.description ? { description: t.description } : {}),
+              ...(t.instructions ? { instructions: t.instructions } : {}),
+              project: name,
+              skills: t.skills.map(k => k.name),
+              startAfter: t.startAfter,
+              talksTo: t.talksTo,
+              ...(t.ownsApi ? { ownsApi: true } : {}),
+              createdAt: prev?.createdAt ?? now
+            };
+          }
           delete p.interview;
         });
+        const bridged = new Set<string>();
+        for (const t of teams) {
+          for (const peer of t.talksTo) {
+            const key = [t.name, peer].sort().join("\0");
+            if (bridged.has(key)) continue;
+            bridged.add(key);
+            await ensureBridge(t.name, peer);
+          }
+        }
         return json(res, 200, { ok: true });
       }
       if (url.pathname === "/api/project/interview/cancel") {

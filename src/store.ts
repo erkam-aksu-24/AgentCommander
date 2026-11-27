@@ -108,7 +108,8 @@ export interface Team {
 export interface InterviewOption { label: string; description?: string; recommended?: boolean }
 export interface InterviewQuestion { id: string; header: string; text: string; multi: boolean; options: InterviewOption[] }
 export interface InterviewAnswer { questionId: string; selected: string[]; other?: string }
-export interface InterviewDraft { brief: string; conventions: string; requirements: string; agents: string }
+export interface DraftTeam { name: string; description: string; instructions: string; startAfter: string[]; talksTo: string[]; ownsApi: boolean; skills: { name: string; why: string }[] }
+export interface InterviewDraft { brief: string; conventions: string; requirements: string; agents: string; teams?: DraftTeam[] }
 export interface Interview {
   status: "thinking" | "asking" | "draft" | "error";
   turns: { questions: InterviewQuestion[]; answers?: InterviewAnswer[] }[];
