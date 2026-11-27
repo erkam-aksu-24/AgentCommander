@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Header } from "./layout/Header";
 import { PauseBar } from "./layout/PauseBar";
 import { RightPanel } from "./layout/RightPanel";
@@ -37,6 +37,16 @@ export function App() {
     try { localStorage.setItem("rightOpen", next ? "1" : "0"); } catch { /* ignore */ }
   };
 
+  // Record<ViewId, ...>: adding a ViewId without a screen fails the build.
+  const screens: Record<ViewId, ReactNode> = {
+    board: <BoardView projFilter={projFilter} />,
+    projects: <ProjectsView onShowOnBoard={n => { setProjFilter(n); location.hash = "board"; }} />,
+    teams: <TeamsView />,
+    team: <ModelsView />,
+    skills: <SkillsView />,
+    live: <LiveView />,
+  };
+
   if (stopped) return <div className="stopped">Sunucu durduruldu. Bu pencereyi kapatabilirsiniz.</div>;
   return (
     <>
@@ -46,12 +56,7 @@ export function App() {
         <main className="center" id="main" tabIndex={-1}>
           <Header view={view} projFilter={projFilter} rightOpen={rightOpen} onToggleRight={toggleRight} />
           <PauseBar />
-          {view === "board" ? <BoardView projFilter={projFilter} />
-            : view === "projects" ? <ProjectsView onShowOnBoard={n => { setProjFilter(n); location.hash = "board"; }} />
-            : view === "teams" ? <TeamsView />
-            : view === "team" ? <ModelsView />
-            : view === "skills" ? <SkillsView />
-            : <LiveView />}
+          {screens[view]}
         </main>
         <RightPanel />
       </div>

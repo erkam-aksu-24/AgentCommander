@@ -321,6 +321,8 @@ const webRoot = path.resolve("dist/web");
 const idx = resolveWebFile(webRoot, "");
 assert.ok(idx && idx.file === path.join(webRoot, "index.html") && idx.cache === "no-store" && /text\/html/.test(idx.type));
 const js = resolveWebFile(webRoot, "app/index-abc.js");
+assert.equal(resolveWebFile(webRoot, "app/x"), null, "no SPA fallback below /");
+assert.equal(resolveWebFile(webRoot, "app/"), null, "directory path is not the app shell");
 assert.ok(js && /javascript/.test(js.type) && /immutable/.test(js.cache));
 assert.equal(resolveWebFile(webRoot, "assets/x.js")!.cache, "no-store", "only app/ is immutable");
 for (const bad of ["../package.json", "..%2Fpackage.json", "app/../../src/store.ts", "..\\package.json", "C:/Windows/win.ini", "%E0%A4%A",

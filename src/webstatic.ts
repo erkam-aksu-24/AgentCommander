@@ -13,13 +13,14 @@ const TYPES: Record<string, string> = {
   ".map": "application/json",
 };
 
-/** `rel` is the raw URL path below /. Returns null for anything outside `root` or of an unknown type. */
+/** `rel` is the raw URL path below /. "" is index.html. Returns null for anything outside `root` or of an unknown type. */
 export function resolveWebFile(root: string, rel: string): WebFile | null {
   let decoded: string;
   try { decoded = decodeURIComponent(rel); } catch { return null; }
   const ext = path.extname(decoded).toLowerCase();
-  // SPA routes (no extension) get the app shell; a missing file with an extension stays a 404.
-  if (!ext) return { file: path.join(root, "index.html"), type: TYPES[".html"], cache: "no-store" };
+  // Only the root ("") gets the app shell; screens are chosen by #fragment, so any other extensionless path is a 404.
+  if (!decoded) return { file: path.join(root, "index.html"), type: TYPES[".html"], cache: "no-store" };
+  if (!ext) return null;
   const type = TYPES[ext];
   const file = path.resolve(root, decoded);
   if (!type || !file.startsWith(root + path.sep)) return null;
