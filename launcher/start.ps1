@@ -33,16 +33,18 @@ try {
   if (-not $node) { Show-Error 'Node.js bulunamadi. https://nodejs.org adresinden kurun, sonra tekrar acin.'; exit 1 }
 
   # 1) Build when dist is missing or older than the sources.
-  $needsBuild = -not (Test-Path $dist)
+  $needsBuild = -not (Test-Path $dist) -or -not (Test-Path (Join-Path $root 'dist\web\index.html'))
   if (-not $needsBuild) {
-    $newest = Get-ChildItem (Join-Path $root 'src') -Recurse -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $newest = Get-ChildItem (Join-Path $root 'src'),(Join-Path $root 'web') -Recurse -File | Where-Object { $_.FullName -notlike '*\node_modules\*' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($newest -and $newest.LastWriteTime -gt (Get-Item $dist).LastWriteTime) { $needsBuild = $true }
   }
   if ($needsBuild) {
     Log 'building'
     $npm = Find-Exe 'npm.cmd' @("$env:ProgramFiles\nodejs\npm.cmd")
     if (-not $npm) { Show-Error 'npm bulunamadi; proje derlenemedi.'; exit 1 }
-    if (-not (Test-Path (Join-Path $root 'node_modules'))) {
+    $nmLock = Join-Path $root 'node_modules\.package-lock.json'
+    $lockNewer = (-not (Test-Path $nmLock)) -or ((Get-Item (Join-Path $root 'package-lock.json')).LastWriteTime -gt (Get-Item $nmLock).LastWriteTime)
+    if ((-not (Test-Path (Join-Path $root 'node_modules'))) -or $lockNewer) {
       Start-Process -FilePath $npm -ArgumentList 'install' -WorkingDirectory $root -WindowStyle Hidden -Wait -RedirectStandardOutput (Join-Path $logDir 'npm-install.log') -RedirectStandardError (Join-Path $logDir 'npm-install.err.log')
     }
     $p = Start-Process -FilePath $npm -ArgumentList 'run','build' -WorkingDirectory $root -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput (Join-Path $logDir 'build.log') -RedirectStandardError (Join-Path $logDir 'build.err.log')

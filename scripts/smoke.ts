@@ -3,7 +3,7 @@
  * and verifies they really share state. Run: npm run build && npm run smoke
  */
 import { strict as assert } from "node:assert";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/client";
@@ -315,10 +315,31 @@ assert.equal(pi.suggestedUrl, "http://127.0.0.1:5999", "first applicationUrl is 
 writeFileSync(path.join(pv, "index.html"), "<h1>root</h1>");
 assert.equal((await previewInfo(pv)).root, pv, "a root index.html wins");
 
-// the dashboard page script must at least parse (template-literal escapes once broke it)
-const { PAGE } = await import("../dist/page.js");
-const a0 = PAGE.indexOf("<script>") + 8, b0 = PAGE.lastIndexOf("</script>");
-new Function(PAGE.slice(a0, b0));
+// the new React UI (dist/web) is served at / through a traversal-safe resolver
+const { resolveWebFile } = await import("../dist/webstatic.js");
+const webRoot = path.resolve("dist/web");
+const idx = resolveWebFile(webRoot, "");
+assert.ok(idx && idx.file === path.join(webRoot, "index.html") && idx.cache === "no-store" && /text\/html/.test(idx.type));
+const js = resolveWebFile(webRoot, "app/index-abc.js");
+assert.equal(resolveWebFile(webRoot, "app/x"), null, "no SPA fallback below /");
+assert.equal(resolveWebFile(webRoot, "app/"), null, "directory path is not the app shell");
+assert.ok(js && /javascript/.test(js.type) && /immutable/.test(js.cache));
+assert.equal(resolveWebFile(webRoot, "assets/x.js")!.cache, "no-store", "only app/ is immutable");
+for (const bad of ["../package.json", "..%2Fpackage.json", "app/../../src/store.ts", "..\\package.json", "C:/Windows/win.ini", "%E0%A4%A",
+  "../x.js", "app/../../x.css", "..\\x.js", "..%2Fx.js"])
+  assert.equal(resolveWebFile(webRoot, bad), null, "must reject " + bad);
+assert.equal(resolveWebFile(webRoot, "app/../sw.js")!.cache, "no-store", "dot-dot out of app/ is not immutable");
+assert.equal(resolveWebFile(webRoot, "x.exe"), null, "unknown extension is rejected");
+assert.ok(existsSync(path.join(webRoot, "index.html")), "npm run build must produce dist/web/index.html");
+assert.ok(readdirSync(path.join(webRoot, "app")).some(f => f.endsWith(".js")), "vite must emit hashed files under dist/web/app");
+assert.ok(!/from\s*["']\.\/page\.js["']/.test(readFileSync("dist/dashboard.js", "utf8")),"dashboard must not import the old page");
+
+// deleting a task removes it and drops it from other tasks' dependencies (else saving their deps fails with "unknown task")
+const { removeTask } = await import("../dist/store.js");
+const rt = { tasks: [{ id: 1 }, { id: 2, dependsOn: [1] }, { id: 3, dependsOn: [1, 2] }] as { id: number; dependsOn?: number[] }[] };
+assert.equal(removeTask(rt, 1), true);
+assert.deepEqual(rt.tasks, [{ id: 2 }, { id: 3, dependsOn: [2] }], "task 1 removed and unlinked");
+assert.equal(removeTask(rt, 99), false, "unknown id is reported");
 
 // concurrency: 20 parallel writes from two processes must all land
 const sends = await Promise.all(Array.from({ length: 10 }, (_, i) => [

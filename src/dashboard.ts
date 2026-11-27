@@ -12,10 +12,11 @@ import os from "node:os";
 import { promises as fs, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { COLLAB_DIR, longPath, readState, withState, depsCreateCycle, TASK_STATUSES, LEVELS, type Engine, type Profile, type TaskStatus } from "./store.js";
+import { COLLAB_DIR, longPath, readState, withState, depsCreateCycle, removeTask, TASK_STATUSES, LEVELS, type Engine, type Profile, type TaskStatus } from "./store.js";
 import { startDispatcher, stopRun, abandonTaskRuns, stopAll, isRunning, managerActive, startPlan, listRequirementFiles, inboxDir, activeRunCount, setHoldNewWork } from "./dispatcher.js";
 import { refreshModels, allQualified, parseQualified, validModel, CLAUDE_ALIASES } from "./models.js";
-import { PAGE } from "./page.js";
+import { resolveWebFile } from "./webstatic.js";
+import { pickFolder } from "./folderpick.js";
 import { sttStatus, sttStart, sttStop, transcribe } from "./stt.js";
 import { ensureAgyContext7 } from "./context7.js";
 import { syncClaudeSkills, autoSyncClaudeSkills } from "./skillsync.js";
@@ -36,6 +37,7 @@ const MAX_UPLOAD = 25 * 1024 * 1024;
 const DISPLAY_NAME = (process.env.DISPLAY_NAME ?? os.userInfo().username).trim() || HUMAN;
 const PRIORITIES = ["low", "medium", "high", "critical"] as const;
 const ASSET_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../public/assets");
+const WEB_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "web");
 const ASSET_TYPES: Record<string, string> = { ".svg": "image/svg+xml", ".png": "image/png" };
 const VERSION = (() => {
   try {
@@ -256,7 +258,20 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
 
     if (req.method === "GET") {
-      if (url.pathname === "/") return send(res, 200, PAGE, "text/html; charset=utf-8");
+      if (url.pathname === "/yeni" || url.pathname.startsWith("/yeni/")) { // old preview address: keep bookmarks working (the #fragment survives the redirect)
+        res.writeHead(302, { Location: "/", "Cache-Control": "no-store" });
+        return void res.end();
+      }
+      const rel = url.pathname === "/" ? "" : url.pathname.startsWith("/app/") ? url.pathname.slice(1) : null; // React UI (dist/web)
+      if (rel !== null) {
+        const f = resolveWebFile(WEB_DIR, rel);
+        if (!f) return send(res, 404, "not found", "text/plain");
+        try {
+          const buf = await fs.readFile(f.file);
+          res.writeHead(200, { "Content-Type": f.type, "Cache-Control": f.cache, "X-Content-Type-Options": "nosniff" });
+          return void res.end(buf);
+        } catch { return send(res, 404, path.basename(f.file) === "index.html" ? "Arayüz derlenmemiş: npm run build" : "not found", "text/plain"); }
+      }
       if (url.pathname === "/api/stt") { // microphone: is local Whisper available? (?warm=1 loads the model in the background)
         if (url.searchParams.get("warm") === "1") void sttStart();
         return json(res, 200, sttStatus());
@@ -457,6 +472,12 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, { ok: true });
       }
 
+      if (url.pathname === "/api/task/delete") {
+        const id = Number(b.id);
+        abandonTaskRuns(id); // stop its worker first, so the run's end does not touch a task that is gone
+        const r = await act(s => removeTask(s, id));
+        return r ? json(res, 200, { ok: true }) : json(res, 404, { error: "task not found" });
+      }
       if (url.pathname === "/api/task") {
         const title = str(b.title, 200);
         if (!title) return bad(res, "title required");
@@ -641,6 +662,12 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, { ok: true });
       }
 
+      if (url.pathname === "/api/pick-folder") {
+        let r: string | null | "busy";
+        try { r = await pickFolder(str(b.start, 500)); } catch (e) { return bad(res, (e as Error).message); }
+        if (r === "busy") return json(res, 409, { error: "Klasör seçici zaten açık." });
+        return json(res, 200, { path: r });
+      }
       if (url.pathname === "/api/project") {
         const name = str(b.name, 60), dir = str(b.path, 500);
         if (!PROJECT_RE.test(name)) return bad(res, "Proje adı: harf, rakam, boşluk, . _ -");

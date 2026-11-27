@@ -1,0 +1,19 @@
+import { describe, expect, it } from "vitest";
+import { VIEWS, parseViewHash } from "./views";
+
+describe("views", () => {
+  it("parses known view hashes", () => {
+    expect(parseViewHash("#team")).toBe("team");
+    expect(parseViewHash("#board")).toBe("board");
+  });
+
+  it("rejects empty and unknown hashes", () => {
+    expect(parseViewHash("")).toBeNull();
+    expect(parseViewHash("#main")).toBeNull();
+  });
+
+  it("keeps the order of the old UI", () => {
+    expect(VIEWS.map(v => v.id)).toEqual(["board", "live", "projects", "teams", "team", "skills"]);
+    expect(VIEWS[0]).toEqual({ id: "board", label: "Pano", icon: "nav-pano.svg", title: "Görev Panosu" });
+  });
+});

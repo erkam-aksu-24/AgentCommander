@@ -1,0 +1,8 @@
+/* Live runs and manual (IDE) agents of the models view. */
+.runrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:8px 10px;background:var(--card2);border:1px solid var(--line);border-radius:6px;margin-top:6px}
+.runrow .tx{min-width:0;font:400 11px/16.5px var(--sans);color:var(--fg2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.runrow .tx b{font:500 11px/16.5px var(--mono);color:var(--fg)}
+.runrow .el{font:400 10px/15px var(--mono);color:var(--mut2)}
+.kind{border-radius:4px;padding:2px 6px;font:500 10px/15px var(--mono);border:1px solid}
+.kind.plan{color:var(--ind2);border-color:rgba(99,102,241,.4);background:rgba(99,102,241,.12)}.kind.review{color:#fcd34d;border-color:rgba(245,158,11,.4);background:rgba(245,158,11,.1)}.kind.triage{color:#f0abfc;border-color:rgba(217,70,239,.4);background:rgba(217,70,239,.1)}.kind.chat{color:#86efac;border-color:rgba(34,197,94,.4);background:rgba(34,197,94,.1)}.kind.worker{color:var(--sky);border-color:rgba(14,165,233,.4);background:rgba(14,165,233,.1)}
+.manual-body{margin-top:12px;display:flex;flex-direction:column;gap:12px}
+.profform .name{width:200px}.profform .model{width:240px}.profform .sel{flex:0 0 160px}

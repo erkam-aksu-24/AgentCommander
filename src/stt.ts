@@ -82,6 +82,9 @@ export function sttStart(): Promise<boolean> {
 /** Transcribes one recorded clip (webm/ogg/wav bytes). `fast` = live preview while still speaking (quicker, slightly less accurate). */
 export async function transcribe(audio: Buffer, ext = "webm", fast = false): Promise<string> {
   if (!(await sttStart()) || !child) throw new Error(lastError || "ses tanıma hazır değil");
+  // The worker handles one clip at a time. A live preview must never queue in front of a final clip,
+  // and on CPU (~2x slower than real time) previews only pile up, so skip them there.
+  if (fast && (device === "cpu" || pending.size > 0)) return "";
   const dir = await mkdtemp(path.join(os.tmpdir(), "collab-stt-"));
   const file = path.join(dir, `clip.${ext}`);
   try {

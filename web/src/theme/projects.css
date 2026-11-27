@@ -1,0 +1,24 @@
+.box form{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.box .grow{flex:1 1 180px}
+.proj{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:12px}
+.proj .ph{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.proj .ph h3{margin:0;font:600 14px/20px var(--sans);color:#fff;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.proj .ph .path{font:400 11px/16px var(--mono);color:var(--mut2);overflow-wrap:anywhere}
+.proj .sec{font:600 11px/16px var(--sans);color:var(--fg);margin-bottom:6px}.proj .hint{font:400 11px/16.5px var(--sans);color:var(--mut)}
+.drop2{border:1px dashed var(--line3);border-radius:6px;padding:16px;text-align:center;font:400 11px/16.5px var(--sans);color:var(--mut2);cursor:pointer;transition:border-color .15s,background .15s}
+.drop2:hover,.drop2.over{border-color:rgba(99,102,241,.6);background:rgba(99,102,241,.06);color:var(--ind2)}
+.frow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 9px;background:var(--card2);border:1px solid var(--line);border-radius:4px;margin-top:6px;font:400 11px/16px var(--mono);color:var(--fg2)}
+.frow span.n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hist{display:flex;gap:6px;align-items:flex-end;height:54px;max-width:420px}.hist div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;font:400 10px/12px var(--mono);color:var(--mut2)}.hist div i{display:block;width:100%;border-radius:3px 3px 0 0;min-height:2px}
+.projform .name{width:200px}
+.proj .row.after{margin-top:6px}
+.proj .hint.after{margin-top:6px}
+.proj .hint.pre{margin-top:6px;white-space:pre-wrap}
+.proj .sec.after{margin-top:12px}
+.proj textarea.conv{min-height:56px}
+.projlist{display:flex;flex-direction:column;gap:14px}
+.hist i{height:calc(var(--v) * 1px)}
+.hist .h-1 i{background:#34d399}.hist .h-1.zero i{background:#34d39944}
+.hist .h-2 i{background:#38bdf8}.hist .h-2.zero i{background:#38bdf844}
+.hist .h-3 i{background:#818cf8}.hist .h-3.zero i{background:#818cf844}
+.hist .h-4 i{background:#a78bfa}.hist .h-4.zero i{background:#a78bfa44}
+.hist .h-5 i{background:#fbbf24}.hist .h-5.zero i{background:#fbbf2444}
+.hist .h-6 i{background:#fb7185}.hist .h-6.zero i{background:#fb718544}
