@@ -5,6 +5,8 @@ import { interviewStatusText } from "../../lib/interview";
 import { PLAN_BADGE, projectTasks } from "../../lib/projects";
 import { FilesSection } from "./FilesSection";
 import { InterviewDialog } from "./InterviewDialog";
+import { clearDraftEdit } from "./InterviewDraft";
+import { clearAnswerDrafts } from "./InterviewQuestions";
 import { PlanSection } from "./PlanSection";
 import { ProjectStats } from "./ProjectStats";
 
@@ -41,6 +43,13 @@ export function ProjectCard({ project, onShowOnBoard, onOpenDoc }: {
     if (project.interview) { setInterviewOpen(true); return; }
     setStarting(true);
     try {
+      if (brief !== null) {
+        const saved = await act("/api/project/brief", { name: project.name, brief }, { quiet: true });
+        if (!saved) return;
+        setBrief(null);
+      }
+      clearAnswerDrafts(project.name);
+      clearDraftEdit(project.name);
       const r = await act("/api/project/interview/start", { name: project.name }, { quiet: true });
       if (r) setInterviewOpen(true);
     } finally {

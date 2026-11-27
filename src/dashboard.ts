@@ -756,7 +756,9 @@ const server = http.createServer(async (req, res) => {
         const s = await readState();
         const p = s.projects[name];
         if (!p) return json(res, 404, { error: "project not found" });
-        if (p.interview?.status !== "error") return bad(res, "Tekrar denenecek bir hata yok.");
+        const iv = p.interview;
+        const stuckThinking = iv?.status === "thinking" && (iv.runId === undefined || !isRunning(iv.runId));
+        if (iv?.status !== "error" && !stuckThinking) return bad(res, "Tekrar denenecek bir hata yok.");
         const r = await startInterviewTurn(name);
         return r.ok ? json(res, 200, { ok: true }) : bad(res, r.error ?? "Tekrar deneme başlatılamadı.");
       }

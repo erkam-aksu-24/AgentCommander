@@ -8,9 +8,13 @@ export const CLAUDE_MD = "@AGENTS.md\n";
 export const INTERVIEW_FILES = ["GEREKSINIMLER.md", "AGENTS.md", "CLAUDE.md"] as const;
 
 const MAX_HEADER = 12;
+const MAX_TEXT = 400;
+const MAX_LABEL = 120;
+const MAX_DESC = 300;
 const MAX_OTHER = 500;
 const MAX_BRIEF = 8000;
 const MAX_CONVENTIONS = 4000;
+const MAX_DOC = 60_000;
 const ERR_INCOMPLETE = "Bütün soruları cevaplayın.";
 const ERR_INVALID = "Geçersiz cevap.";
 
@@ -149,7 +153,7 @@ export function validateTurn(v: unknown, mustDraft: boolean): { ok: true; value:
       if (typeof rawQ.header !== "string" || !rawQ.header.trim()) return { ok: false, reason: "question header must be a non-empty string" };
       const header = rawQ.header.trim().slice(0, MAX_HEADER);
       if (typeof rawQ.text !== "string" || !rawQ.text.trim()) return { ok: false, reason: "question text must be a non-empty string" };
-      const text = rawQ.text.trim();
+      const text = rawQ.text.trim().slice(0, MAX_TEXT);
       if (typeof rawQ.multi !== "boolean") return { ok: false, reason: "question multi must be a boolean" };
       if (!Array.isArray(rawQ.options) || rawQ.options.length < 2 || rawQ.options.length > 4) {
         return { ok: false, reason: "each question must have 2 to 4 options" };
@@ -160,7 +164,7 @@ export function validateTurn(v: unknown, mustDraft: boolean): { ok: true; value:
       for (const rawO of rawQ.options) {
         if (!isRecord(rawO)) return { ok: false, reason: "each option must be an object" };
         if (typeof rawO.label !== "string" || !rawO.label.trim()) return { ok: false, reason: "option label must be a non-empty string" };
-        const label = rawO.label.trim();
+        const label = rawO.label.trim().slice(0, MAX_LABEL);
         if (seenLabels.has(label)) return { ok: false, reason: "option labels must be unique within a question" };
         seenLabels.add(label);
         if (rawO.description !== undefined && rawO.description !== null && typeof rawO.description !== "string") {
@@ -170,7 +174,7 @@ export function validateTurn(v: unknown, mustDraft: boolean): { ok: true; value:
           return { ok: false, reason: "option recommended must be a boolean" };
         }
         const opt: InterviewOption = { label };
-        const desc = typeof rawO.description === "string" ? rawO.description.trim() : "";
+        const desc = typeof rawO.description === "string" ? rawO.description.trim().slice(0, MAX_DESC) : "";
         if (desc) opt.description = desc;
         if (rawO.recommended === true) { opt.recommended = true; recCount++; }
         options.push(opt);
@@ -191,8 +195,8 @@ export function validateTurn(v: unknown, mustDraft: boolean): { ok: true; value:
     const draft: InterviewDraft = {
       brief: (d.brief as string).trim().slice(0, MAX_BRIEF),
       conventions: (d.conventions as string).trim().slice(0, MAX_CONVENTIONS),
-      requirements: (d.requirements as string).trim(),
-      agents: (d.agents as string).trim()
+      requirements: (d.requirements as string).trim().slice(0, MAX_DOC),
+      agents: (d.agents as string).trim().slice(0, MAX_DOC)
     };
     return { ok: true, value: { kind: "draft", draft } };
   }
@@ -279,7 +283,7 @@ export async function writeInterviewFiles(
   for (const name of INTERVIEW_FILES) {
     if (allow.has(name)) continue;
     try {
-      await fs.access(path.join(dir, name));
+      await fs.lstat(path.join(dir, name));
       exists.push(name);
     } catch { /* file does not exist */ }
   }
@@ -290,7 +294,11 @@ export async function writeInterviewFiles(
     "CLAUDE.md": CLAUDE_MD
   };
   for (const name of INTERVIEW_FILES) {
-    await fs.writeFile(path.join(dir, name), contents[name], "utf8");
+    try {
+      await fs.writeFile(path.join(dir, name), contents[name], allow.has(name) ? "utf8" : { encoding: "utf8" as const, flag: "wx" });
+    } catch {
+      return { ok: false, exists: [name] };
+    }
   }
   return { ok: true };
 }

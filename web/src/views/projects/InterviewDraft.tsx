@@ -5,11 +5,14 @@ import { useToast } from "../../components/Toast";
 import { BRIEF_MAX, CONVENTIONS_MAX } from "../../lib/interview";
 import { clearAnswerDrafts } from "./InterviewQuestions";
 
-// Unsaved draft edits per project name so changes survive dialog close and view switches.
+// Unsaved draft edits per "<project>#<startedAt>" so changes survive dialog close and view switches.
 const draftEdits = new Map<string, InterviewDraftData>();
 
 export function clearDraftEdit(projectName: string): void {
-  draftEdits.delete(projectName);
+  const prefix = projectName + "#";
+  for (const key of [...draftEdits.keys()]) {
+    if (key.startsWith(prefix)) draftEdits.delete(key);
+  }
 }
 
 const EMPTY_DRAFT: InterviewDraftData = { brief: "", conventions: "", requirements: "", agents: "" };
@@ -26,9 +29,10 @@ export function InterviewDraft({ project, iv, onCancel, onClose, onApplied }: {
   const [, bump] = useState(0);
   const [busy, setBusy] = useState(false);
 
-  const draft = draftEdits.get(project.name) ?? iv.draft ?? EMPTY_DRAFT;
+  const key = project.name + "#" + iv.startedAt;
+  const draft = draftEdits.get(key) ?? iv.draft ?? EMPTY_DRAFT;
   const setField = (field: keyof InterviewDraftData, value: string) => {
-    draftEdits.set(project.name, { ...draft, [field]: value });
+    draftEdits.set(key, { ...draft, [field]: value });
     bump(n => n + 1);
   };
 

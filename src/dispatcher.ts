@@ -25,6 +25,7 @@ import { prepareAgySettings, neutralCwd } from "./sandbox.js";
 const RUN_TIMEOUT_S = 900;
 const MAX_ATTEMPTS = 3;
 const MANAGER_TIMEOUT_S = 1500;
+const INTERVIEW_TIMEOUT_S = 300;
 const OUTPUT_CAP = 20_000;
 const INDEX_JS = fileURLToPath(new URL("./index.js", import.meta.url));
 const PRIORITY_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
@@ -315,7 +316,8 @@ async function runManager(
   runId: number,
   spawnFn: () => Promise<Spawned> | Spawned,
   onDone: (ok: boolean, out: string, stopped: boolean) => Promise<void>,
-  backoff = true
+  backoff = true,
+  timeoutS = MANAGER_TIMEOUT_S
 ) {
   let finished = false;
   let sp: Spawned | undefined;
@@ -323,17 +325,20 @@ async function runManager(
   const finish = async (ok: boolean, note: string, stopped = false) => {
     if (finished) return;
     finished = true;
-    if (flush) clearInterval(flush);
-    const out = sp?.read() ?? "";
-    const textOut = out.trim() ? out : note;
-    const parsedOut = ok && sp?.readStdout ? sp.readStdout() || out : textOut;
-    await withState("manager", "manager", s => {
-      const r = s.runs.find(x => x.id === runId);
-      if (r) { r.status = ok ? "ok" : "error"; r.endedAt = new Date().toISOString(); r.output = textOut; delete r.pid; if (stopped) r.stopped = true; }
-    });
-    if (!ok && backoff) managerBackoffUntil = Date.now() + 3 * 60_000;
-    try { await onDone(ok, parsedOut, stopped).catch(() => undefined); }
-    finally { handles.delete(runId); }
+    try {
+      if (flush) clearInterval(flush);
+      const out = sp?.read() ?? "";
+      const textOut = out.trim() ? out : note;
+      const parsedOut = ok && sp?.readStdout ? sp.readStdout() || out : textOut;
+      await withState("manager", "manager", s => {
+        const r = s.runs.find(x => x.id === runId);
+        if (r) { r.status = ok ? "ok" : "error"; r.endedAt = new Date().toISOString(); r.output = textOut; delete r.pid; if (stopped) r.stopped = true; }
+      });
+      if (!ok && backoff) managerBackoffUntil = Date.now() + 3 * 60_000;
+      await onDone(ok, parsedOut, stopped).catch(() => undefined);
+    } finally {
+      handles.delete(runId);
+    }
   };
   try {
     const res = spawnFn();
@@ -341,7 +346,7 @@ async function runManager(
     const handle: Handle = { child: sp.child, kind, taskId: 0, stopped: false };
     handles.set(runId, handle);
     flush = liveFlush("manager", runId, sp);
-    const timer = setTimeout(() => killTree(sp!.child), MANAGER_TIMEOUT_S * 1000);
+    const timer = setTimeout(() => killTree(sp!.child), timeoutS * 1000);
     sp.child.on("error", e => { clearTimeout(timer); void finish(false, `claude başlatılamadı: ${e.message}`); });
     sp.child.on("close", code => {
       clearTimeout(timer);
@@ -400,7 +405,7 @@ function runInterview(projectName: string, runId: number, model: string, prompt:
       return null;
     });
     if (retry) runInterview(projectName, retry.runId, retry.model, retry.prompt, cwd, mustDraft, true);
-  }, false);
+  }, false, INTERVIEW_TIMEOUT_S);
 }
 
 /** Runs one discovery-interview turn with the manager model (JSON schema, no tools). Caller updates `interview` first. */
@@ -605,10 +610,10 @@ export function startDispatcher(log: (m: string) => void) {
       const t = s.tasks.find(x => x.id === r.taskId);
       if (r.kind === "worker" && t && t.status === "in_progress") { t.status = "todo"; t.assignee = null; t.log.push({ by: "dispatcher", at: new Date().toISOString(), note: "Panel yeniden başlatıldığı için görev geri alındı." }); }
       if (r.kind === "plan" && r.project && s.projects[r.project]?.planStatus === "planning") { s.projects[r.project]!.planStatus = "error"; s.projects[r.project]!.planNote = "Panel yeniden başlatıldı; planı tekrar başlatın."; }
-      if (r.kind === "interview" && r.project) {
-        const iv = s.projects[r.project]?.interview;
-        if (iv && iv.runId === r.id) { iv.status = "error"; iv.error = "Panel yeniden başlatıldı; Tekrar dene."; delete iv.runId; iv.updatedAt = new Date().toISOString(); }
-      }
+    }
+    for (const p of Object.values(s.projects)) {
+      const iv = p.interview;
+      if (iv?.status === "thinking") { iv.status = "error"; iv.error = "Panel yeniden başlatıldı; Tekrar dene."; delete iv.runId; iv.updatedAt = new Date().toISOString(); }
     }
   }).catch(() => undefined);
   setInterval(() => void tick(), 3000).unref();

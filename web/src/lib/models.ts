@@ -66,6 +66,7 @@ export function nextLevels(levels: number[] | undefined, level: number, on: bool
 
 export function runLabel(s: ApiState, run: Run): string {
   if (run.kind === "plan") return "Plan: " + (run.project ?? "");
+  if (run.kind === "interview") return "Tanımlama: " + (run.project ?? "");
   if (run.kind === "chat") return "Mesaja yanıt";
   if (run.kind === "review") return "İnceleme";
   const t = s.tasks.find(x => x.id === run.taskId);

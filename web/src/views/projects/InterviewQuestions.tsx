@@ -3,7 +3,7 @@ import { useApp } from "../../api/AppState";
 import type { Interview, Project } from "../../api/types";
 import { allAnswered, answersBody, pickOption, setOther, type AnswerDraft } from "../../lib/interview";
 
-// Unsaved answers per "<project>#<turnCount>" so selections survive dialog close and view switches.
+// Unsaved answers per "<project>#<startedAt>#<turnCount>" so selections survive dialog close and view switches.
 const answerDrafts = new Map<string, AnswerDraft>();
 
 export function clearAnswerDrafts(projectName: string): void {
@@ -23,7 +23,7 @@ export function InterviewQuestions({ project, iv, onCancel, onClose }: {
   const [, bump] = useState(0);
   const [busy, setBusy] = useState(false);
 
-  const key = project.name + "#" + iv.turns.length;
+  const key = project.name + "#" + iv.startedAt + "#" + iv.turns.length;
   const draft = answerDrafts.get(key) ?? {};
   const turn = iv.turns.at(-1);
   const questions = turn?.questions ?? [];

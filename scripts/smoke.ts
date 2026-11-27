@@ -374,10 +374,17 @@ const twoRec = q("a", [], { options: [{ label: "A", recommended: true }, { label
 assert.equal(iv.validateTurn({ kind: "questions", questions: [twoRec, q("b")] }, false).ok, false, "two recommended");
 const long = iv.validateTurn({ kind: "questions", questions: [q("a", ["A", "B"], { header: "Çok uzun başlık burada" }), q("b")] }, false);
 assert.ok(long.ok && long.value.kind === "questions" && long.value.questions[0].header.length === 12);
+const cappedQ = iv.validateTurn({
+  kind: "questions",
+  questions: [q("a", [], { text: "t".repeat(500), options: [{ label: "l".repeat(150), description: "d".repeat(400) }, { label: "B" }] }), q("b")]
+}, false);
+assert.ok(cappedQ.ok && cappedQ.value.kind === "questions" && cappedQ.value.questions[0].text.length === 400 && cappedQ.value.questions[0].options[0].label.length === 120 && cappedQ.value.questions[0].options[0].description?.length === 300);
 assert.deepEqual(iv.validateTurn({ kind: "questions", questions: [q("a"), q("b")] }, true), { ok: false, reason: "taslak bekleniyordu" });
 const d = { brief: "x".repeat(9000), conventions: "c", requirements: "r", agents: "g" };
 const dv = iv.validateTurn({ kind: "draft", draft: d }, true);
 assert.ok(dv.ok && dv.value.kind === "draft" && dv.value.draft.brief.length === 8000);
+const cappedD = iv.validateTurn({ kind: "draft", draft: { brief: "b", conventions: "c", requirements: "r".repeat(65_000), agents: "g".repeat(65_000) } }, true);
+assert.ok(cappedD.ok && cappedD.value.kind === "draft" && cappedD.value.draft.requirements.length === 60_000 && cappedD.value.draft.agents.length === 60_000);
 assert.equal(iv.validateTurn({ kind: "draft", draft: { ...d, agents: " " } }, true).ok, false, "empty draft field");
 assert.equal(iv.validateTurn(null, false).ok, false);
 // answers
@@ -405,9 +412,28 @@ assert.deepEqual(await iv.writeInterviewFiles(fdir, { ...draft, agents: "# A2" }
 assert.equal(readFileSync(path.join(fdir, "AGENTS.md"), "utf8"), "# A", "nothing written on conflict");
 assert.deepEqual(await iv.writeInterviewFiles(fdir, { ...draft, agents: "# A2" }, ["GEREKSINIMLER.md", "AGENTS.md", "CLAUDE.md"]), { ok: true });
 assert.equal(readFileSync(path.join(fdir, "AGENTS.md"), "utf8"), "# A2");
+assert.deepEqual(await iv.writeInterviewFiles(fdir, { ...draft, agents: "# A3" }, ["AGENTS.md"]), { ok: false, exists: ["GEREKSINIMLER.md", "CLAUDE.md"] });
+const fdir2 = mkdtempSync(path.join(os.tmpdir(), "iv-fresh-"));
+assert.deepEqual(await iv.writeInterviewFiles(fdir2, draft, []), { ok: true });
+assert.equal(readFileSync(path.join(fdir2, "AGENTS.md"), "utf8"), "# A");
 // prompt
 const { interviewPrompt } = await import("../dist/prompts.js");
 const pr = interviewPrompt({ name: "p", path: fdir, git: false, brief: "kargo takip" }, ivState, { language: "tr" } as never, true, "bad");
 assert.match(pr, /kargo takip/); assert.match(pr, /Turkish/); assert.match(pr, /produce the draft/); assert.match(pr, /previous reply was invalid: bad/);
+const bigDesc = "d".repeat(2000);
+const bigIv = {
+  status: "asking" as const,
+  turns: Array.from({ length: 8 }, (_, ti) => ({
+    questions: Array.from({ length: 4 }, (_, qi) => ({
+      id: `t${ti}q${qi}`, header: `H${qi}`, text: `Q ${ti}-${qi}?`, multi: false,
+      options: [{ label: "A", description: bigDesc }, { label: "B", description: bigDesc }]
+    }))
+  })),
+  startedAt: "", updatedAt: ""
+};
+const bigPr = interviewPrompt({ name: "p", path: fdir, git: false, brief: "kargo takip" }, bigIv, { language: "tr" } as never, true, "bad");
+assert.match(bigPr, /produce the draft/);
+assert.match(bigPr, /previous reply was invalid: bad/);
+assert.match(bigPr, /Reply only with the JSON object/);
 
 console.error("Smoke test passed");

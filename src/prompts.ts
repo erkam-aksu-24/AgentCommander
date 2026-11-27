@@ -285,13 +285,13 @@ export function triagePrompt(items: { task: Task; lastOut: string }[], s: Settin
 /** Discovery interview with the user for a new project: produces either the next batch of questions or the final draft. */
 export function interviewPrompt(p: Project, iv: Interview, s: Settings, mustDraft: boolean, retryNote?: string): string {
   const lang = langName(s);
+  const brief = p.brief?.trim() ? p.brief.trim().slice(0, 8000) : "";
   const tx = transcript(iv);
+  // Instructions come before brief and transcript: cap() trims the END of the prompt, so long transcripts never drop the schema rules, next step or retry note.
   return cap([
     `You are the MANAGER (top agent) interviewing the user to clarify a new project before planning begins.`,
     `Project "${p.name}" (${p.path}) is starting from an empty folder with no existing codebase. Do not run tools or inspect files; rely only on the brief and answers below.`,
     `Write all user-facing content (question headers, question text, option labels and descriptions, and all four draft fields) in ${lang}. Keep JSON property names and "kind" values in English.`,
-    p.brief?.trim() ? `\n## What the user wrote so far\n${p.brief.trim().slice(0, 8000)}` : "",
-    tx ? `\n## Interview transcript\n${tx}` : "",
     `\n## Areas to cover`,
     `- Purpose, problem being solved and target users`,
     `- First-version (MVP) scope and what is explicitly out of scope`,
@@ -318,6 +318,9 @@ export function interviewPrompt(p: Project, iv: Interview, s: Settings, mustDraf
       ? `Now produce the draft (kind: draft). Make reasonable assumptions for any remaining minor details and record them under open questions & assumptions.`
       : `Ask the next questions, or produce the draft if you know enough.`,
     retryNote ? `\nYour previous reply was invalid: ${retryNote}. Follow the schema exactly.` : "",
-    `\nReply only with the JSON object.`
+    `\nReply only with the JSON object.`,
+    brief || tx ? `\n## Context (brief and interview so far)` : "",
+    brief ? `\n### What the user wrote so far\n${brief}` : "",
+    tx ? `\n### Interview transcript\n${tx}` : ""
   ].filter(Boolean).join("\n"));
 }
