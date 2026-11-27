@@ -13,9 +13,9 @@ const proxy: ProxyOptions = {
 
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
-  base: "/yeni/",
+  base: "/",
   plugins: [react()],
-  build: { outDir: "../dist/web", emptyOutDir: true },
+  build: { outDir: "../dist/web", emptyOutDir: true, assetsDir: "app" },
   server: { proxy: { "/api": proxy, "/assets": proxy } },
   test: { include: ["src/**/*.test.{ts,tsx}"] },
 });

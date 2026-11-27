@@ -15,7 +15,6 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: u
         <p>Arayüzde bir hata oluştu.</p>
         <pre>{String(this.state.error)}</pre>
         <button className="btn" onClick={() => location.reload()}>Yeniden yükle</button>
-        <a href="/">Eski panelde aç</a>
       </div>
     );
   }

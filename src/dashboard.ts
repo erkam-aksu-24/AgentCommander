@@ -15,7 +15,6 @@ import { fileURLToPath } from "node:url";
 import { COLLAB_DIR, longPath, readState, withState, depsCreateCycle, removeTask, TASK_STATUSES, LEVELS, type Engine, type Profile, type TaskStatus } from "./store.js";
 import { startDispatcher, stopRun, abandonTaskRuns, stopAll, isRunning, managerActive, startPlan, listRequirementFiles, inboxDir, activeRunCount, setHoldNewWork } from "./dispatcher.js";
 import { refreshModels, allQualified, parseQualified, validModel, CLAUDE_ALIASES } from "./models.js";
-import { PAGE } from "./page.js";
 import { resolveWebFile } from "./webstatic.js";
 import { pickFolder } from "./folderpick.js";
 import { sttStatus, sttStart, sttStop, transcribe } from "./stt.js";
@@ -259,15 +258,19 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
 
     if (req.method === "GET") {
-      if (url.pathname === "/") return send(res, 200, PAGE, "text/html; charset=utf-8");
-      if (url.pathname === "/yeni" || url.pathname.startsWith("/yeni/")) { // new React UI (dist/web)
-        const f = resolveWebFile(WEB_DIR, url.pathname.slice("/yeni/".length));
+      if (url.pathname === "/yeni" || url.pathname.startsWith("/yeni/")) { // old preview address: keep bookmarks working (the #fragment survives the redirect)
+        res.writeHead(302, { Location: "/", "Cache-Control": "no-store" });
+        return void res.end();
+      }
+      const rel = url.pathname === "/" ? "" : url.pathname.startsWith("/app/") ? url.pathname.slice(1) : null; // React UI (dist/web)
+      if (rel !== null) {
+        const f = resolveWebFile(WEB_DIR, rel);
         if (!f) return send(res, 404, "not found", "text/plain");
         try {
           const buf = await fs.readFile(f.file);
           res.writeHead(200, { "Content-Type": f.type, "Cache-Control": f.cache, "X-Content-Type-Options": "nosniff" });
           return void res.end(buf);
-        } catch { return send(res, 404, path.basename(f.file) === "index.html" ? "Yeni arayüz derlenmemiş: npm run build" : "not found", "text/plain"); }
+        } catch { return send(res, 404, path.basename(f.file) === "index.html" ? "Arayüz derlenmemiş: npm run build" : "not found", "text/plain"); }
       }
       if (url.pathname === "/api/stt") { // microphone: is local Whisper available? (?warm=1 loads the model in the background)
         if (url.searchParams.get("warm") === "1") void sttStart();

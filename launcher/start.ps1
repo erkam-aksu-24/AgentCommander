@@ -33,7 +33,7 @@ try {
   if (-not $node) { Show-Error 'Node.js bulunamadi. https://nodejs.org adresinden kurun, sonra tekrar acin.'; exit 1 }
 
   # 1) Build when dist is missing or older than the sources.
-  $needsBuild = -not (Test-Path $dist)
+  $needsBuild = -not (Test-Path $dist) -or -not (Test-Path (Join-Path $root 'dist\web\index.html'))
   if (-not $needsBuild) {
     $newest = Get-ChildItem (Join-Path $root 'src'),(Join-Path $root 'web') -Recurse -File | Where-Object { $_.FullName -notlike '*\node_modules\*' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($newest -and $newest.LastWriteTime -gt (Get-Item $dist).LastWriteTime) { $needsBuild = $true }

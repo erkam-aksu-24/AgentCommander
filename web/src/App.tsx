@@ -4,7 +4,6 @@ import { PauseBar } from "./layout/PauseBar";
 import { RightPanel } from "./layout/RightPanel";
 import { Sidebar } from "./layout/Sidebar";
 import { parseViewHash, type ViewId } from "./lib/views";
-import { Placeholder } from "./views/Placeholder";
 import { BoardView } from "./views/board/BoardView";
 import { ProjectsView } from "./views/projects/ProjectsView";
 import { ModelsView } from "./views/models/ModelsView";
@@ -52,8 +51,7 @@ export function App() {
             : view === "teams" ? <TeamsView />
             : view === "team" ? <ModelsView />
             : view === "skills" ? <SkillsView />
-            : view === "live" ? <LiveView />
-            : <Placeholder />}
+            : <LiveView />}
         </main>
         <RightPanel />
       </div>
