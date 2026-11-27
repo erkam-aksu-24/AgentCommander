@@ -1,4 +1,4 @@
-/* Card grid and rows shared by the models agents, the skills library and the task dialog. */
+/* Card grid and cards shared by the models agents and the skills library; the .tgt target chips are the skills cards' own. */
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
 .gcard{background:var(--card);border:1px solid var(--line2);border-radius:6px;padding:11px;display:flex;flex-direction:column;gap:6px}
 .gcard h3{margin:0;display:flex;gap:6px;align-items:center;flex-wrap:wrap;font:600 13px/19.5px var(--sans);color:var(--fg)}

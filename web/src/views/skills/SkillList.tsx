@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useApp } from "../../api/AppState";
 import type { Skill } from "../../api/types";
 import { useToast } from "../../components/Toast";
@@ -10,6 +10,10 @@ import {
 
 const LEVELS = [1, 2, 3, 4, 5, 6];
 
+// Search and the applied-only filter survive view switches (the view unmounts); the old UI kept both.
+let savedQuery = "";
+let savedAppliedOnly = false;
+
 function SkillCard({ k, onEdit }: { k: Skill; onEdit: (k: Skill) => void }) {
   const { act } = useApp();
   const [shown, setShown] = useState(false);
@@ -18,18 +22,33 @@ function SkillCard({ k, onEdit }: { k: Skill; onEdit: (k: Skill) => void }) {
   const [requested, setRequested] = useState(false);
   const lv = k.levels ?? [];
 
-  async function toggle() {
-    const open = !shown;
-    setShown(open);
-    if (!open || requested) return;
+  async function load() {
     setRequested(true);
     try {
       const j = await (await fetch("/api/skill?name=" + encodeURIComponent(k.name))).json();
       setText(j.content || "(boş)");
     } catch {
       setText("(boş)");
+      setRequested(false); // retry on the next open
     }
   }
+
+  function toggle() {
+    const open = !shown;
+    setShown(open);
+    if (open && !requested) void load();
+  }
+
+  // A save changes updatedAt and size: drop the cached text, and refetch at once if the preview is open.
+  const version = k.updatedAt + "|" + k.size;
+  const seenVersion = useRef(version);
+  useEffect(() => {
+    if (seenVersion.current === version) return;
+    seenVersion.current = version;
+    setText(undefined);
+    setRequested(false);
+    if (shown) void load();
+  }, [version]);
 
   function setTarget(patch: TargetPatch) {
     if (needsSizeConfirm(k, patch) && !confirm(sizeConfirmText(k))) return;
@@ -75,8 +94,10 @@ function SkillCard({ k, onEdit }: { k: Skill; onEdit: (k: Skill) => void }) {
 export function SkillList({ onEdit }: { onEdit: (k: Skill) => void }) {
   const { state, act } = useApp();
   const toast = useToast();
-  const [query, setQuery] = useState("");
-  const [appliedOnly, setAppliedOnly] = useState(false);
+  const [query, setQueryState] = useState(() => savedQuery);
+  const [appliedOnly, setAppliedOnlyState] = useState(() => savedAppliedOnly);
+  const setQuery = (v: string) => { savedQuery = v; setQueryState(v); };
+  const setAppliedOnly = (v: boolean) => { savedAppliedOnly = v; setAppliedOnlyState(v); };
   const [limit, setLimit] = useState(SKILL_PAGE);
   const [syncing, setSyncing] = useState(false);
 
