@@ -55,4 +55,4 @@
 /* avatars */
 .av16{background:var(--pal-bg);border-color:var(--pal-bd);color:var(--pal-tx)}
 .av16.none{background:#21262d;border-color:#30363d;color:#7d8590}.foot .a .none{color:#7d8590}
-.card .watch{margin-top:6px}
+.card .cardwatch{margin-top:6px}

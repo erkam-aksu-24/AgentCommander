@@ -65,7 +65,7 @@ export function LiveView() {
         <div className="watch">
           <form className="wbar" onSubmit={e => { e.preventDefault(); open(); }}>
             <select className="sel src" aria-label="Kaynak" value={eff} onChange={e => pickFromUser(e.target.value)}>
-              {srcs.length ? srcs.map(x => <option key={x.id} value={x.id}>{x.label}</option>) : <option value="">{NO_SOURCE_LABEL}</option>}
+              {srcs.length ? srcs.map(x => <option key={x.id} value={x.id}>{x.label}</option>) : <option value="">{state ? NO_SOURCE_LABEL : ""}</option>}
             </select>
             <select className="sel mode" aria-label="Görünüm" value={mode} onChange={e => setDraft({ mode: e.target.value as LiveMode })}>
               <option value="both">Değişiklikler + önizleme</option>

@@ -37,7 +37,7 @@ export function useLiveChanges(src: string, onChanged: () => void): LiveChanges 
       const j = await (await fetch("/api/changes/diff?src=" + encodeURIComponent(s) + "&file=" + encodeURIComponent(f))).json();
       if (seq !== diffSeq.current) return;
       setDiff(j.error ? [{ cls: "meta", text: j.error }] : diffRows(j.diff, j.truncated));
-    } catch { /* keep the diff as it is */ }
+    } catch { if (seq === diffSeq.current) diffFor.current = ""; }
   }, []);
 
   const clearDiff = useCallback(() => {
@@ -69,7 +69,7 @@ export function useLiveChanges(src: string, onChanged: () => void): LiveChanges 
       busy = true;
       try {
         const j = await (await fetch("/api/changes?src=" + encodeURIComponent(src))).json();
-        if (!alive) return;
+        if (!alive || srcRef.current !== src) return;
         if (j.error) {
           setInfo({ files: null, note: "", error: j.error, summary: "" });
           clearDiff();

@@ -83,7 +83,7 @@ export function TaskCard({ task: t, dragging, onOpen, onWatch, onDragStart, onDr
         </div>
       ) : null}
       {running ? <div className="prog"><b /></div> : null}
-      {running ? <button type="button" className="btn sm watch" onClick={e => { e.stopPropagation(); onWatch(t.id); }}>Canlı izle</button> : null}
+      {running ? <button type="button" className="btn sm cardwatch" onClick={e => { e.stopPropagation(); onWatch(t.id); }}>Canlı izle</button> : null}
       {note ? (st === "blocked" ? <div className="bnote">{"Son not: " + note.full}</div> : <div className="note" title={note.full}>{"Son not: " + note.line}</div>) : null}
       {foot}
       {st === "review" ? (
