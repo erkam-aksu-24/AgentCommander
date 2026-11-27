@@ -7,3 +7,4 @@ export type ApiState = State & {
   dir: string; me: string; displayName: string; version: string; buildId: number;
   cpu: number; now: number; running: number[]; managerBusy: boolean;
 };
+export type { ChangedFile } from "../../../src/changes";

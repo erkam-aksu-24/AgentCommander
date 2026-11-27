@@ -10,6 +10,7 @@ import { ProjectsView } from "./views/projects/ProjectsView";
 import { ModelsView } from "./views/models/ModelsView";
 import { TeamsView } from "./views/teams/TeamsView";
 import { SkillsView } from "./views/skills/SkillsView";
+import { LiveView } from "./views/live/LiveView";
 
 function initialRightOpen(): boolean {
   try {
@@ -51,6 +52,7 @@ export function App() {
             : view === "teams" ? <TeamsView />
             : view === "team" ? <ModelsView />
             : view === "skills" ? <SkillsView />
+            : view === "live" ? <LiveView />
             : <Placeholder />}
         </main>
         <RightPanel />
