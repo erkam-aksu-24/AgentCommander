@@ -798,9 +798,9 @@ const server = http.createServer(async (req, res) => {
           if ("missing" in wr) return bad(res, `Proje klasörü bulunamadı: ${proj.path}`);
           return json(res, 409, { error: `Şu dosyalar/takımlar zaten var: ${wr.exists.join(", ")}`, exists: wr.exists, existsTeams: [] });
         }
-        await act(s => {
+        const wrote = await act(s => {
           const p = s.projects[name];
-          if (!p) return;
+          if (!p) return false;
           if (draft.brief) p.brief = draft.brief; else delete p.brief;
           if (draft.conventions) p.conventions = draft.conventions; else delete p.conventions;
           const now = new Date().toISOString();
@@ -819,14 +819,20 @@ const server = http.createServer(async (req, res) => {
             };
           }
           delete p.interview;
+          return true;
         });
+        if (!wrote) return json(res, 404, { error: "project not found" });
         const bridged = new Set<string>();
         for (const t of teams) {
           for (const peer of t.talksTo) {
             const key = [t.name, peer].sort().join("\0");
             if (bridged.has(key)) continue;
             bridged.add(key);
-            await ensureBridge(t.name, peer);
+            try {
+              await ensureBridge(t.name, peer);
+            } catch (e) {
+              console.error(`ensureBridge(${t.name}, ${peer}): ${e instanceof Error ? e.message : String(e)}`);
+            }
           }
         }
         return json(res, 200, { ok: true });

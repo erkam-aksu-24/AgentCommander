@@ -15,7 +15,10 @@ import { matchSkills } from "../../lib/teams";
 const toggle = (list: string[], name: string, on: boolean): string[] =>
   on ? (list.includes(name) ? list : [...list, name]) : list.filter(x => x !== name);
 
-function DraftTeamBox({ team, idx, teams, skills, busy, idPrefix, onTeamsChange }: {
+let nextTeamKey = 1;
+const makeTeamKeys = (count: number): number[] => Array.from({ length: count }, () => nextTeamKey++);
+
+function DraftTeamBox({ team, idx, teams, skills, busy, idPrefix, onTeamsChange, onRemove }: {
   team: DraftTeam;
   idx: number;
   teams: DraftTeam[];
@@ -23,6 +26,7 @@ function DraftTeamBox({ team, idx, teams, skills, busy, idPrefix, onTeamsChange 
   busy: boolean;
   idPrefix: string;
   onTeamsChange: (next: DraftTeam[]) => void;
+  onRemove: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -32,17 +36,19 @@ function DraftTeamBox({ team, idx, teams, skills, busy, idPrefix, onTeamsChange 
   };
 
   const rename = (nextName: string) => {
-    const dupCount = teams.filter(t => t.name === team.name).length;
-    if (dupCount > 1) {
+    if (nextName === team.name) return;
+    const oldUnique = teams.filter(t => t.name === team.name).length === 1;
+    const newTaken = teams.some((t, i) => i !== idx && t.name === nextName);
+    if (oldUnique && !newTaken) {
+      onTeamsChange(renameDraftTeam(teams, team.name, nextName));
+    } else {
       patch({ name: nextName });
-      return;
     }
-    onTeamsChange(renameDraftTeam(teams, team.name, nextName));
   };
 
   const remove = () => {
     if (!confirm(team.name + " takımı taslaktan çıkarılsın mı?")) return;
-    onTeamsChange(removeDraftTeam(teams, team.name));
+    onRemove();
   };
 
   const others = [...new Set(teams.filter((_, j) => j !== idx).map(o => o.name).filter(Boolean))];
@@ -233,6 +239,24 @@ export function InterviewTeams({ teams, skills, busy, idPrefix, onChange }: {
   idPrefix: string;
   onChange: (next: DraftTeam[]) => void;
 }) {
+  const [keys, setKeys] = useState<number[]>(() => makeTeamKeys(teams.length));
+  let activeKeys = keys;
+  if (keys.length !== teams.length) {
+    activeKeys = makeTeamKeys(teams.length);
+    setKeys(activeKeys);
+  }
+
+  const addTeam = () => {
+    const k = nextTeamKey++;
+    setKeys(prev => [...prev, k]);
+    onChange([...teams, emptyDraftTeam(teams)]);
+  };
+
+  const removeTeam = (idx: number) => {
+    setKeys(prev => prev.filter((_, i) => i !== idx));
+    onChange(removeDraftTeam(teams, idx));
+  };
+
   return (
     <div className="iv-teams">
       <div className="iv-fh">
@@ -241,7 +265,7 @@ export function InterviewTeams({ teams, skills, busy, idPrefix, onChange }: {
       {teams.length > 0 ? (
         teams.map((team, idx) => (
           <DraftTeamBox
-            key={idx}
+            key={activeKeys[idx]}
             team={team}
             idx={idx}
             teams={teams}
@@ -249,6 +273,7 @@ export function InterviewTeams({ teams, skills, busy, idPrefix, onChange }: {
             busy={busy}
             idPrefix={idPrefix}
             onTeamsChange={onChange}
+            onRemove={() => removeTeam(idx)}
           />
         ))
       ) : (
@@ -259,7 +284,7 @@ export function InterviewTeams({ teams, skills, busy, idPrefix, onChange }: {
           type="button"
           className="btn sm"
           disabled={busy || teams.length >= MAX_TEAMS}
-          onClick={() => onChange([...teams, emptyDraftTeam(teams)])}
+          onClick={addTeam}
         >
           + Takım ekle
         </button>

@@ -443,6 +443,7 @@ const base = { brief: "b", conventions: "c", requirements: "r", agents: "g" };
 // ready
 assert.deepEqual(iv.validateTurn({ kind: "ready" }, false), { ok: true, value: { kind: "ready" } });
 assert.deepEqual(iv.validateTurn({ kind: "ready" }, true), { ok: false, reason: "taslak bekleniyordu" });
+assert.deepEqual(iv.validateTurn({ kind: "draft", draft: { brief: "b", conventions: "c", requirements: "r", agents: "g" } }, false, new Set()), { ok: true, value: { kind: "ready" } });
 // teams normalisation
 const t1 = iv.validateTurn({ kind: "draft", draft: { ...base, teams: [
   tm("sunucu", { ownsApi: true, skills: [{ name: "api-sec", why: "x".repeat(300) }, { name: "nope", why: "y" }, { name: "api-sec", why: "z" }] }),
@@ -462,6 +463,8 @@ assert.equal(iv.validateTurn({ kind: "draft", draft: { ...base, teams: Array.fro
 assert.ok(iv.validateTurn({ kind: "draft", draft: base }, true, lib).ok, "no teams is fine");
 // strict check for apply
 assert.deepEqual(iv.checkDraftTeams([tm("a", { skills: [{ name: "nope", why: "" }] })], { tdd: {} }), { ok: false, error: "Bilinmeyen beceri: nope" });
+assert.deepEqual(iv.checkDraftTeams([tm("a", { skills: [null] })], { tdd: {} }), { ok: false, error: "Geçersiz beceri." });
+assert.deepEqual(iv.checkDraftTeams([tm("a", { skills: [{ name: "  ", why: "" }] })], { tdd: {} }), { ok: false, error: "Geçersiz beceri." });
 assert.deepEqual(iv.checkDraftTeams([tm("a", { startAfter: ["b"] }), tm("b", { startAfter: ["a"] })], {}), { ok: false, error: "Başlama sırası döngü oluşturuyor." });
 assert.deepEqual(iv.checkDraftTeams([tm("a/b")], {}), { ok: false, error: "Takım adı geçersiz: a/b" });
 assert.deepEqual(iv.checkDraftTeams([tm("a"), tm("a")], {}), { ok: false, error: "Aynı adda iki takım: a" });

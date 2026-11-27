@@ -26,6 +26,7 @@ const RUN_TIMEOUT_S = 900;
 const MAX_ATTEMPTS = 3;
 const MANAGER_TIMEOUT_S = 1500;
 const INTERVIEW_TIMEOUT_S = 300;
+const INTERVIEW_DRAFT_TIMEOUT_S = 600;
 const OUTPUT_CAP = 20_000;
 const INDEX_JS = fileURLToPath(new URL("./index.js", import.meta.url));
 const PRIORITY_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
@@ -426,7 +427,7 @@ function runInterview(projectName: string, runId: number, model: string, prompt:
       return null;
     });
     if (next) runInterview(projectName, next.runId, next.model, next.prompt, cwd, next.mustDraft, next.isRetry);
-  }, false, INTERVIEW_TIMEOUT_S);
+  }, false, mustDraft ? INTERVIEW_DRAFT_TIMEOUT_S : INTERVIEW_TIMEOUT_S);
 }
 
 /** Runs one discovery-interview turn with the manager model (JSON schema, no tools). Caller updates `interview` first. */

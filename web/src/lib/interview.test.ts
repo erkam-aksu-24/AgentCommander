@@ -44,11 +44,22 @@ test("answerSummary and status text", () => {
 
 const T = (name: string, extra: Partial<DraftTeam> = {}): DraftTeam => ({ name, description: "", instructions: "", startAfter: [], talksTo: [], ownsApi: false, skills: [], ...extra });
 test("removeDraftTeam drops references", () => {
-  const r = removeDraftTeam([T("a"), T("b", { startAfter: ["a"], talksTo: ["a"] })], "a");
+  const r = removeDraftTeam([T("a"), T("b", { startAfter: ["a"], talksTo: ["a"] })], 0);
   expect(r).toEqual([T("b")]);
+});
+test("removeDraftTeam by index keeps duplicate team and references", () => {
+  const r = removeDraftTeam(
+    [T("a", { description: "first" }), T("a", { description: "second" }), T("b", { startAfter: ["a"], talksTo: ["a"] })],
+    0,
+  );
+  expect(r).toEqual([T("a", { description: "second" }), T("b", { startAfter: ["a"], talksTo: ["a"] })]);
 });
 test("renameDraftTeam updates references", () => {
   expect(renameDraftTeam([T("a"), T("b", { startAfter: ["a"] })], "a", "c")).toEqual([T("c"), T("b", { startAfter: ["c"] })]);
+});
+test("renameDraftTeam leaves references unchanged when target name exists", () => {
+  expect(renameDraftTeam([T("api"), T("api2"), T("C", { startAfter: ["api2"] })], "api2", "api"))
+    .toEqual([T("api"), T("api"), T("C", { startAfter: ["api2"] })]);
 });
 test("addTeamSkill caps at 12 and skips duplicates", () => {
   let t = T("a");

@@ -149,12 +149,12 @@ function parseDraftTeams(
     const skills: { name: string; why: string }[] = [];
     if (Array.isArray(rawT.skills)) {
       for (const rawS of rawT.skills) {
-        if (!isRecord(rawS) || typeof rawS.name !== "string") {
-          if (strict) return { ok: false, msg: "Bilinmeyen beceri: " };
+        if (!isRecord(rawS) || typeof rawS.name !== "string" || !rawS.name.trim()) {
+          if (strict) return { ok: false, msg: "Geçersiz beceri." };
           continue;
         }
         const sName = rawS.name.trim();
-        if (!sName || !skillNames.has(sName)) {
+        if (!skillNames.has(sName)) {
           if (strict) return { ok: false, msg: `Bilinmeyen beceri: ${sName}` };
           continue;
         }
@@ -346,6 +346,7 @@ export function validateTurn(
     return { ok: true, value: { kind: "questions", questions } };
   }
   if (v.kind === "draft") {
+    if (!mustDraft) return { ok: true, value: { kind: "ready" } };
     if (!isRecord(v.draft)) return { ok: false, reason: "draft object is required" };
     const d = v.draft;
     for (const key of ["brief", "conventions", "requirements", "agents"] as const) {

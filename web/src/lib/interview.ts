@@ -67,18 +67,27 @@ export function emptyDraftTeam(existing: DraftTeam[]): DraftTeam {
   return { name: "takim" + n, description: "", instructions: "", startAfter: [], talksTo: [], ownsApi: false, skills: [] };
 }
 
-export function removeDraftTeam(teams: DraftTeam[], name: string): DraftTeam[] {
-  return teams
-    .filter(t => t.name !== name)
-    .map(t => ({
-      ...t,
-      startAfter: t.startAfter.filter(x => x !== name),
-      talksTo: t.talksTo.filter(x => x !== name),
-    }));
+export function removeDraftTeam(teams: DraftTeam[], index: number): DraftTeam[] {
+  if (index < 0 || index >= teams.length) return teams;
+  const removedName = teams[index]!.name;
+  const rest = teams.filter((_, i) => i !== index);
+  if (rest.some(t => t.name === removedName)) return rest;
+  return rest.map(t => ({
+    ...t,
+    startAfter: t.startAfter.filter(x => x !== removedName),
+    talksTo: t.talksTo.filter(x => x !== removedName),
+  }));
 }
 
 export function renameDraftTeam(teams: DraftTeam[], from: string, to: string): DraftTeam[] {
   if (from === to) return teams;
+  const targetIdx = teams.findIndex(t => t.name === from);
+  if (targetIdx < 0) return teams;
+  const fromUnique = teams.filter(t => t.name === from).length === 1;
+  const toExists = teams.some((t, i) => i !== targetIdx && t.name === to);
+  if (!fromUnique || toExists) {
+    return teams.map((t, i) => (i === targetIdx ? { ...t, name: to } : t));
+  }
   const swap = (list: string[]): string[] => {
     const out: string[] = [];
     for (const x of list) {
@@ -87,9 +96,9 @@ export function renameDraftTeam(teams: DraftTeam[], from: string, to: string): D
     }
     return out;
   };
-  return teams.map(t => ({
+  return teams.map((t, i) => ({
     ...t,
-    name: t.name === from ? to : t.name,
+    name: i === targetIdx ? to : t.name,
     startAfter: swap(t.startAfter),
     talksTo: swap(t.talksTo),
   }));
