@@ -62,7 +62,7 @@ export function InterviewQuestions({ project, iv, onCancel, onClose }: {
               {q.options.map(opt => {
                 const checked = entry.selected.includes(opt.label);
                 return (
-                  <label key={opt.label} className={"iv-opt" + (checked ? " sel-on" : "") + (opt.recommended ? " rec" : "")}>
+                  <label key={opt.label} className={"iv-opt" + (checked ? " sel-on" : "")}>
                     <input
                       type={q.multi ? "checkbox" : "radio"}
                       name={project.name + ":" + q.id}

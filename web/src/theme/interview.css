@@ -14,7 +14,6 @@
 .iv-opts{display:flex;flex-direction:column;gap:6px}
 .iv-opt{display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border-radius:6px;border:1px solid var(--line2);background:var(--bg);cursor:pointer;transition:border-color .15s,background-color .15s}
 .iv-opt:hover{border-color:var(--ind)}
-.iv-opt.rec{border-left:2px solid var(--ind)}
 .iv-opt.sel-on{border-color:var(--ind2);background:var(--card2)}
 .iv-opt input{margin-top:2px;flex:none;accent-color:var(--btn)}
 .iv-opt-body{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
