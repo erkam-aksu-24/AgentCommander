@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useApp } from "../../api/AppState";
-import type { Interview, InterviewDraft as InterviewDraftData, Project } from "../../api/types";
+import type { DraftTeam, Interview, InterviewDraft as InterviewDraftData, Project } from "../../api/types";
 import { useToast } from "../../components/Toast";
-import { BRIEF_MAX, CONVENTIONS_MAX } from "../../lib/interview";
+import { BRIEF_MAX, CONVENTIONS_MAX, draftTeamProblems } from "../../lib/interview";
 import { clearAnswerDrafts } from "./InterviewQuestions";
+import { InterviewTeams } from "./InterviewTeams";
 
 // Unsaved draft edits per "<project>#<startedAt>" so changes survive dialog close and view switches.
 const draftEdits = new Map<string, InterviewDraftData>();
@@ -24,20 +25,30 @@ export function InterviewDraft({ project, iv, onCancel, onClose, onApplied }: {
   onClose?: () => void;
   onApplied?: () => void;
 }) {
-  const { refresh } = useApp();
+  const { state, refresh } = useApp();
   const toast = useToast();
   const [, bump] = useState(0);
   const [busy, setBusy] = useState(false);
 
   const key = project.name + "#" + iv.startedAt;
   const draft = draftEdits.get(key) ?? iv.draft ?? EMPTY_DRAFT;
-  const setField = (field: keyof InterviewDraftData, value: string) => {
+  const teams = draft.teams ?? [];
+  const teamProblems = draftTeamProblems(teams);
+
+  const setField = (field: "brief" | "conventions" | "requirements" | "agents", value: string) => {
     draftEdits.set(key, { ...draft, [field]: value });
     bump(n => n + 1);
   };
 
-  const sendApply = async (overwrite?: unknown) => {
-    const body = overwrite !== undefined ? { name: project.name, draft, overwrite } : { name: project.name, draft };
+  const setTeams = (next: DraftTeam[]) => {
+    draftEdits.set(key, { ...draft, teams: next });
+    bump(n => n + 1);
+  };
+
+  const sendApply = async (overwrite?: unknown, overwriteTeams?: unknown) => {
+    const body = overwrite !== undefined || overwriteTeams !== undefined
+      ? { name: project.name, draft, teams, overwrite: overwrite ?? [], overwriteTeams: overwriteTeams ?? [] }
+      : { name: project.name, draft, teams };
     const r = await fetch("/api/project/interview/apply", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -48,13 +59,14 @@ export function InterviewDraft({ project, iv, onCancel, onClose, onApplied }: {
   };
 
   const apply = async () => {
+    if (teamProblems.length > 0) return;
     setBusy(true);
     try {
       let { r, j } = await sendApply();
       if (r.status === 409) {
-        const msg = typeof j.error === "string" && j.error ? j.error : "Dosyalar zaten var";
+        const msg = typeof j.error === "string" && j.error ? j.error : "Dosyalar veya takımlar zaten var";
         if (!confirm(msg + ". Üzerlerine yazılsın mı?")) return;
-        ({ r, j } = await sendApply(j.exists));
+        ({ r, j } = await sendApply(j.exists ?? [], j.existsTeams ?? []));
       }
       if (!r.ok) {
         alert(j.error || String(r.status));
@@ -126,8 +138,20 @@ export function InterviewDraft({ project, iv, onCancel, onClose, onApplied }: {
         />
       </div>
       <div className="hint">CLAUDE.md: @AGENTS.md satırıyla yazılır.</div>
+      <InterviewTeams
+        teams={teams}
+        skills={state?.skills ?? {}}
+        busy={busy}
+        idPrefix={"iv-" + project.name}
+        onChange={setTeams}
+      />
+      {teamProblems.length > 0 && (
+        <ul className="iv-err iv-errs">
+          {teamProblems.map((p, i) => <li key={i}>{p}</li>)}
+        </ul>
+      )}
       <div className="acts">
-        <button type="button" className="btn pri" disabled={busy} onClick={() => void apply()}>Kaydet ve dosyaları yaz</button>
+        <button type="button" className="btn pri" disabled={busy || teamProblems.length > 0} onClick={() => void apply()}>Kaydet ve dosyaları yaz</button>
         {onCancel ? <button type="button" className="btn bad" disabled={busy} onClick={() => void onCancel()}>Vazgeç</button> : null}
         {onClose ? <button type="button" className="btn" onClick={onClose}>Kapat</button> : null}
       </div>

@@ -1,9 +1,14 @@
-import type { Interview, InterviewAnswer, InterviewQuestion } from "../api/types";
+import type { DraftTeam, Interview, InterviewAnswer, InterviewQuestion } from "../api/types";
 
 export type AnswerDraft = Record<string, { selected: string[]; other: string }>;
 
 export const BRIEF_MAX = 8000;
 export const CONVENTIONS_MAX = 4000;
+export const TEAM_NAME_RE = /^[\p{L}\p{N}_. -]{1,40}$/u;
+export const MAX_TEAMS = 6;
+export const MAX_TEAM_SKILLS = 12;
+export const TEAM_DESC_MAX = 300;
+export const TEAM_INSTR_MAX = 4000;
 
 export function pickOption(d: AnswerDraft, q: InterviewQuestion, label: string): AnswerDraft {
   const prev = d[q.id] ?? { selected: [], other: "" };
@@ -53,4 +58,87 @@ export function interviewStatusText(iv: Interview): string {
   if (iv.status === "asking") return iv.turns.length + ". tur · soru bekliyor";
   if (iv.status === "draft") return "taslak hazır";
   return "hata";
+}
+
+export function emptyDraftTeam(existing: DraftTeam[]): DraftTeam {
+  const used = new Set(existing.map(t => t.name));
+  let n = 1;
+  while (used.has("takim" + n)) n++;
+  return { name: "takim" + n, description: "", instructions: "", startAfter: [], talksTo: [], ownsApi: false, skills: [] };
+}
+
+export function removeDraftTeam(teams: DraftTeam[], name: string): DraftTeam[] {
+  return teams
+    .filter(t => t.name !== name)
+    .map(t => ({
+      ...t,
+      startAfter: t.startAfter.filter(x => x !== name),
+      talksTo: t.talksTo.filter(x => x !== name),
+    }));
+}
+
+export function renameDraftTeam(teams: DraftTeam[], from: string, to: string): DraftTeam[] {
+  if (from === to) return teams;
+  const swap = (list: string[]): string[] => {
+    const out: string[] = [];
+    for (const x of list) {
+      const next = x === from ? to : x;
+      if (!out.includes(next)) out.push(next);
+    }
+    return out;
+  };
+  return teams.map(t => ({
+    ...t,
+    name: t.name === from ? to : t.name,
+    startAfter: swap(t.startAfter),
+    talksTo: swap(t.talksTo),
+  }));
+}
+
+export function addTeamSkill(t: DraftTeam, name: string): DraftTeam {
+  if (t.skills.length >= MAX_TEAM_SKILLS || t.skills.some(s => s.name === name)) return t;
+  return { ...t, skills: [...t.skills, { name, why: "" }] };
+}
+
+export function draftTeamProblems(teams: DraftTeam[]): string[] {
+  const probs: string[] = [];
+  if (teams.length > MAX_TEAMS) probs.push("En çok " + MAX_TEAMS + " takım.");
+  const seen = new Set<string>();
+  const dupes = new Set<string>();
+  const byName = new Map<string, string[]>();
+  for (const t of teams) {
+    const trimmed = t.name.trim();
+    if (!trimmed || !TEAM_NAME_RE.test(trimmed)) {
+      probs.push("Takım adı geçersiz: " + t.name);
+      continue;
+    }
+    if (seen.has(trimmed)) {
+      if (!dupes.has(trimmed)) {
+        dupes.add(trimmed);
+        probs.push("Aynı adda iki takım: " + trimmed);
+      }
+    } else {
+      seen.add(trimmed);
+      byName.set(trimmed, t.startAfter);
+    }
+  }
+  const visit = new Map<string, 1 | 2>();
+  const hasCycle = (n: string): boolean => {
+    const st = visit.get(n);
+    if (st === 1) return true;
+    if (st === 2) return false;
+    visit.set(n, 1);
+    for (const dep of byName.get(n) ?? []) {
+      if (byName.has(dep) && hasCycle(dep)) return true;
+    }
+    visit.set(n, 2);
+    return false;
+  };
+  for (const n of byName.keys()) {
+    if (hasCycle(n)) {
+      probs.push("Başlama sırası döngü oluşturuyor.");
+      break;
+    }
+  }
+  return probs;
 }

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import type { Interview, InterviewQuestion } from "../api/types";
-import { allAnswered, answerSummary, answersBody, interviewStatusText, pickOption, setOther } from "./interview";
+import type { DraftTeam, Interview, InterviewQuestion } from "../api/types";
+import { addTeamSkill, allAnswered, answerSummary, answersBody, draftTeamProblems, emptyDraftTeam, interviewStatusText, pickOption, removeDraftTeam, renameDraftTeam, setOther } from "./interview";
 
 const single: InterviewQuestion = { id: "a", header: "Kullanıcı", text: "Kim?", multi: false, options: [{ label: "Ben" }, { label: "Ekip", recommended: true }] };
 const multi: InterviewQuestion = { id: "b", header: "Özellik", text: "Ne?", multi: true, options: [{ label: "X" }, { label: "Y" }, { label: "Z" }] };
@@ -40,4 +40,29 @@ test("answerSummary and status text", () => {
   expect(interviewStatusText({ ...iv, status: "thinking" })).toBe("düşünüyor…");
   expect(interviewStatusText({ ...iv, status: "draft" })).toBe("taslak hazır");
   expect(interviewStatusText({ ...iv, status: "error" })).toBe("hata");
+});
+
+const T = (name: string, extra: Partial<DraftTeam> = {}): DraftTeam => ({ name, description: "", instructions: "", startAfter: [], talksTo: [], ownsApi: false, skills: [], ...extra });
+test("removeDraftTeam drops references", () => {
+  const r = removeDraftTeam([T("a"), T("b", { startAfter: ["a"], talksTo: ["a"] })], "a");
+  expect(r).toEqual([T("b")]);
+});
+test("renameDraftTeam updates references", () => {
+  expect(renameDraftTeam([T("a"), T("b", { startAfter: ["a"] })], "a", "c")).toEqual([T("c"), T("b", { startAfter: ["c"] })]);
+});
+test("addTeamSkill caps at 12 and skips duplicates", () => {
+  let t = T("a");
+  for (let i = 0; i < 14; i++) t = addTeamSkill(t, "s" + i);
+  expect(t.skills.length).toBe(12);
+  expect(addTeamSkill(t, "s0")).toBe(t);
+});
+test("emptyDraftTeam picks a free name", () => {
+  expect(emptyDraftTeam([T("takim1")]).name).toBe("takim2");
+});
+test("draftTeamProblems", () => {
+  expect(draftTeamProblems([T("a"), T("b")])).toEqual([]);
+  expect(draftTeamProblems([T("a/b")])).toEqual(["Takım adı geçersiz: a/b"]);
+  expect(draftTeamProblems([T("a"), T("a")])).toEqual(["Aynı adda iki takım: a"]);
+  expect(draftTeamProblems([T("a", { startAfter: ["b"] }), T("b", { startAfter: ["a"] })])).toEqual(["Başlama sırası döngü oluşturuyor."]);
+  expect(draftTeamProblems(Array.from({ length: 7 }, (_, i) => T("t" + i)))).toEqual(["En çok 6 takım."]);
 });
