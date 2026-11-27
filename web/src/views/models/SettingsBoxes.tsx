@@ -59,11 +59,23 @@ const PERMS: { id: Settings["permission"]; label: string; desc: string }[] = [
   { id: "full", label: "Tam izin", desc: "Her komutu sormadan çalıştırır. Tehlikeli: yalnızca güvendiğiniz projelerde." },
 ];
 
+// Unsaved edits live outside the component because the view unmounts on every view switch (the old UI only hid it).
+let draftRules: string | null = null;
+let draftCmds: string | null = null;
+
 export function WorkBox() {
   const { state } = useApp();
   const save = useSave();
-  const [rules, setRules] = useState<string | null>(null);
-  const [cmds, setCmds] = useState<string | null>(null);
+  const [rules, setRulesState] = useState(draftRules);
+  const [cmds, setCmdsState] = useState(draftCmds);
+  const setRules = (v: string | null | ((r: string | null) => string | null)) => {
+    draftRules = typeof v === "function" ? v(draftRules) : v;
+    setRulesState(draftRules);
+  };
+  const setCmds = (v: string | null | ((c: string | null) => string | null)) => {
+    draftCmds = typeof v === "function" ? v(draftCmds) : v;
+    setCmdsState(draftCmds);
+  };
   if (!state) return null;
   const st = state.settings;
   const perm = PERMS.find(p => p.id === st.permission) ?? PERMS[1];

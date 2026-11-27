@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useApp } from "../../api/AppState";
 import { useModels } from "../../api/useModels";
 import { useToast } from "../../components/Toast";
@@ -8,14 +8,27 @@ import { hms, paletteIndex } from "../../lib/format";
 import { TaskDeps } from "./TaskDeps";
 import { TaskSkills } from "./TaskSkills";
 
+// An unapplied level/model draft outlives the dialog (it unmounts on close); the old UI kept it until another task was opened.
+let keptDraft: TaskDraft | null = null;
+
 export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClose: () => void; onWatch: (taskId: number) => void }) {
   const { state: s, act } = useApp();
   const toast = useToast();
   const models = useModels();
-  const [draft, setDraft] = useState<TaskDraft | null>(null);
+  const [draft, setDraftState] = useState<TaskDraft | null>(() => {
+    // Opening another task drops the kept draft.
+    if (keptDraft && keptDraft.id !== taskId) keptDraft = null;
+    return keptDraft;
+  });
+  const setDraft = (d: TaskDraft | null) => { keptDraft = d; setDraftState(d); };
   const [note, setNote] = useState("");
   // A draft belongs to one task.
-  useEffect(() => { setDraft(null); }, [taskId]);
+  const shownId = useRef(taskId);
+  useEffect(() => {
+    if (shownId.current === taskId) return;
+    shownId.current = taskId;
+    setDraft(null);
+  }, [taskId]);
   // A draft only means something while the run lives; applying it later would re-run finished work.
   const live = !!s && isTaskRunning(s, taskId);
   useEffect(() => { if (!live) setDraft(null); }, [live]);

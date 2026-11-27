@@ -31,22 +31,28 @@ function SetupContent({ s, onClose }: { s: Setup; onClose: () => void }) {
   );
 }
 
+// The form lives outside the component because the view unmounts on every view switch;
+// the old UI only hid it, so a half-typed agent survived the same way.
+type Form = { editing: string | null; name: string; model: string; project: string; enabled: boolean; extra: string };
+const EMPTY: Form = { editing: null, name: "", model: "", project: "", enabled: true, extra: "" };
+let draft = EMPTY;
+
 export function ManualAgents() {
   const { state, act } = useApp();
   const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [name, setName] = useState("");
-  const [model, setModel] = useState("");
-  const [project, setProject] = useState("");
-  const [enabled, setEnabled] = useState(true);
-  const [extra, setExtra] = useState("");
+  const [form, setFormState] = useState(draft);
+  const set = (p: Partial<Form>) => {
+    draft = { ...draft, ...p };
+    setFormState(draft);
+  };
+  const { editing, name, model, project, enabled, extra } = form;
   const [setup, setSetup] = useState<Setup | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   if (!state) return null;
 
-  const clear = () => { setEditing(null); setName(""); setModel(""); setProject(""); setEnabled(true); setExtra(""); };
+  const clear = () => set(EMPTY);
   const edit = (p: Profile) => {
-    setEditing(p.name); setName(p.name); setModel(p.model); setProject(p.project || ""); setEnabled(p.enabled); setExtra(p.extraInstructions || "");
+    set({ editing: p.name, name: p.name, model: p.model, project: p.project || "", enabled: p.enabled, extra: p.extraInstructions || "" });
     setOpen(true);
     setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth" }), 0);
   };
@@ -75,14 +81,14 @@ export function ManualAgents() {
       <summary>Elle çalışan ajanlar (Antigravity IDE)</summary>
       <div className="manual-body">
         <form ref={formRef} className="profform" onSubmit={e => { e.preventDefault(); void save(); }}>
-          <input className="inp name" placeholder="ajan adı (örn. orchestrator)" required maxLength={31} readOnly={editing !== null} value={name} onChange={e => setName(e.target.value)} />
-          <input className="inp model" placeholder="IDE'de seçtiğiniz model adı" required maxLength={80} value={model} onChange={e => setModel(e.target.value)} />
-          <select className="sel" value={validProjectFilter(state, project)} onChange={e => setProject(e.target.value)}>
+          <input className="inp name" placeholder="ajan adı (örn. orchestrator)" required maxLength={31} readOnly={editing !== null} value={name} onChange={e => set({ name: e.target.value })} />
+          <input className="inp model" placeholder="IDE'de seçtiğiniz model adı" required maxLength={80} value={model} onChange={e => set({ model: e.target.value })} />
+          <select className="sel" value={validProjectFilter(state, project)} onChange={e => set({ project: e.target.value })}>
             <option value="">Proje: —</option>
             {Object.keys(state.projects).map(n => <option key={n} value={n}>{"Proje: " + n}</option>)}
           </select>
-          <label className="chk"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} />açık</label>
-          <textarea placeholder="Bu ajana özel talimat (isteğe bağlı)" value={extra} onChange={e => setExtra(e.target.value)} />
+          <label className="chk"><input type="checkbox" checked={enabled} onChange={e => set({ enabled: e.target.checked })} />açık</label>
+          <textarea placeholder="Bu ajana özel talimat (isteğe bağlı)" value={extra} onChange={e => set({ extra: e.target.value })} />
           <button className="btn pri">Kaydet</button>
           <button type="button" className="btn" onClick={clear}>Temizle</button>
           <span className="empty">Otomatik işçiler için profil gerekmez. Bu bölüm, IDE'de elle çalıştırdığınız ajanlar içindir.</span>
