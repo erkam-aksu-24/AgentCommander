@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useApp } from "../../api/AppState";
 import { useModels } from "../../api/useModels";
 import { useToast } from "../../components/Toast";
-import { LEVEL_NAMES, PRIORITY_LABELS, STATUSES, applyDraftBody, isTaskRunning, priorityOf, taskCode, waitingDeps, type Priority, type TaskDraft } from "../../lib/board";
+import { LEVEL_NAMES, PRIORITY_LABELS, STATUSES, applyDraftBody, isTaskRunning, liveWorkerRun, priorityOf, taskCode, waitingDeps, type Priority, type TaskDraft } from "../../lib/board";
 import { who } from "../../lib/derive";
 import { hms, paletteIndex } from "../../lib/format";
 import { TaskDeps } from "./TaskDeps";
@@ -15,9 +15,10 @@ export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClo
   const { state: s, act } = useApp();
   const toast = useToast();
   const models = useModels();
+  const runId = s ? liveWorkerRun(s, taskId)?.id : undefined;
   const [draft, setDraftState] = useState<TaskDraft | null>(() => {
-    // Opening another task drops the kept draft.
-    if (keptDraft && keptDraft.id !== taskId) keptDraft = null;
+    // Opening another task, or this task on a newer run, drops the kept draft.
+    if (keptDraft && (keptDraft.id !== taskId || keptDraft.runId !== runId)) keptDraft = null;
     return keptDraft;
   });
   const setDraft = (d: TaskDraft | null) => { keptDraft = d; setDraftState(d); };
@@ -29,9 +30,10 @@ export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClo
     shownId.current = taskId;
     setDraft(null);
   }, [taskId]);
-  // A draft only means something while the run lives; applying it later would re-run finished work.
+  // A draft only means something while the run it was made for lives; applying it later would re-run finished work.
   const live = !!s && isTaskRunning(s, taskId);
-  useEffect(() => { if (!live) setDraft(null); }, [live]);
+  const stale = !live || (draft !== null && draft.runId !== runId);
+  useEffect(() => { if (stale) setDraft(null); }, [stale]);
   if (!s) return null;
   const t = s.tasks.find(x => x.id === taskId);
   if (!t) {
@@ -42,7 +44,7 @@ export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClo
       </>
     );
   }
-  const dr = live && draft && draft.id === t.id ? draft : null;
+  const dr = !stale && draft && draft.id === t.id ? draft : null;
   const runs = s.runs.filter(r => r.taskId === t.id && r.kind !== "plan").reverse();
   const curModel = dr?.model !== undefined ? dr.model : t.model || "";
   const dirty = !!dr && (dr.level !== undefined || dr.model !== undefined);
@@ -51,7 +53,7 @@ export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClo
 
   // Running tasks keep level/model changes in a draft; others save at once.
   const setField = (field: "level" | "model", value: string) => {
-    if (live) setDraft({ ...(dr ?? { id: t.id }), [field]: value });
+    if (live) setDraft({ ...(dr ?? { id: t.id, runId }), [field]: value });
     else void save({ [field]: value });
   };
   const apply = async () => {

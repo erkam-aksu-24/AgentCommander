@@ -31,7 +31,8 @@ export function NewProjectForm() {
     if (!r.ok) { alert(r.error); return; }
     const chosen: string | null = r.data.path;
     if (!chosen) return;
-    set({ path: chosen, ...(name.trim() ? {} : { name: suggestProjectName(chosen) }) });
+    // Read the live draft: the name may have been typed while the dialog was open.
+    set({ path: chosen, ...(draft.name.trim() ? {} : { name: suggestProjectName(chosen) }) });
   };
 
   return (

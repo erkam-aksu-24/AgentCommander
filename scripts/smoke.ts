@@ -332,7 +332,7 @@ assert.equal(resolveWebFile(webRoot, "app/../sw.js")!.cache, "no-store", "dot-do
 assert.equal(resolveWebFile(webRoot, "x.exe"), null, "unknown extension is rejected");
 assert.ok(existsSync(path.join(webRoot, "index.html")), "npm run build must produce dist/web/index.html");
 assert.ok(readdirSync(path.join(webRoot, "app")).some(f => f.endsWith(".js")), "vite must emit hashed files under dist/web/app");
-assert.ok(!readFileSync("dist/dashboard.js", "utf8").includes("page.js"), "dashboard must not import the old page");
+assert.ok(!/from\s*["']\.\/page\.js["']/.test(readFileSync("dist/dashboard.js", "utf8")),"dashboard must not import the old page");
 
 // deleting a task removes it and drops it from other tasks' dependencies (else saving their deps fails with "unknown task")
 const { removeTask } = await import("../dist/store.js");

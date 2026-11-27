@@ -39,7 +39,8 @@ let draft = EMPTY;
 
 export function ManualAgents() {
   const { state, act } = useApp();
-  const [open, setOpen] = useState(false);
+  // A kept draft must be visible, else Kaydet could save a forgotten "editing X" snapshot.
+  const [open, setOpen] = useState(() => (Object.keys(EMPTY) as (keyof Form)[]).some(k => draft[k] !== EMPTY[k]));
   const [form, setFormState] = useState(draft);
   const set = (p: Partial<Form>) => {
     draft = { ...draft, ...p };

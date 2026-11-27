@@ -80,7 +80,8 @@ export function addSkill(s: ApiState, t: Task, input: string): AddResult<string[
   return { kind: "add", value: [...cur, name] };
 }
 
-export type TaskDraft = { id: number; level?: string; model?: string };
+/** `runId` is the live worker run the draft was made for. */
+export type TaskDraft = { id: number; runId?: number; level?: string; model?: string };
 
 /** Body that restarts the task with the changed level/model fields only. */
 export function applyDraftBody(d: TaskDraft): Record<string, string> {
