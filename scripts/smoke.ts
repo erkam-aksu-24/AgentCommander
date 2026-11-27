@@ -354,4 +354,60 @@ r = await call(ag, "collab_status");
 assert.match(r.t, /claude-code: online/);
 
 await cc.close(); await ag.close();
+
+// interview: JSON envelope parsing, turn/answer validation, transcript, file writing and prompt
+const iv = await import("../dist/interview.js");
+const q = (id: string, opts = ["A", "B"], extra: object = {}) => ({ id, header: "H", text: "T?", multi: false, options: opts.map(label => ({ label })), ...extra });
+// envelope parsing
+assert.deepEqual(iv.readManagerJson(JSON.stringify({ type: "result", structured_output: { kind: "draft" }, result: "x" })), { kind: "draft" });
+assert.deepEqual(iv.readManagerJson(JSON.stringify({ type: "result", result: '{"kind":"questions","questions":[]}' })), { kind: "questions", questions: [] });
+assert.deepEqual(iv.readManagerJson('noise {"a":1} more {"kind":"draft"} end'), { kind: "draft" });
+assert.equal(iv.readManagerJson("no json here"), null);
+// turn validation
+assert.equal(iv.validateTurn({ kind: "questions", questions: [q("a"), q("b")] }, false).ok, true);
+assert.equal(iv.validateTurn({ kind: "questions", questions: [q("a")] }, false).ok, false, "fewer than 2 questions");
+assert.equal(iv.validateTurn({ kind: "questions", questions: [q("a"), q("b"), q("c"), q("d"), q("e")] }, false).ok, false, "more than 4");
+assert.equal(iv.validateTurn({ kind: "questions", questions: [q("a", ["A"]), q("b")] }, false).ok, false, "1 option");
+assert.equal(iv.validateTurn({ kind: "questions", questions: [q("a", ["A", "A"]), q("b")] }, false).ok, false, "duplicate labels");
+assert.equal(iv.validateTurn({ kind: "questions", questions: [q("a"), q("a")] }, false).ok, false, "duplicate ids");
+const twoRec = q("a", [], { options: [{ label: "A", recommended: true }, { label: "B", recommended: true }] });
+assert.equal(iv.validateTurn({ kind: "questions", questions: [twoRec, q("b")] }, false).ok, false, "two recommended");
+const long = iv.validateTurn({ kind: "questions", questions: [q("a", ["A", "B"], { header: "Çok uzun başlık burada" }), q("b")] }, false);
+assert.ok(long.ok && long.value.kind === "questions" && long.value.questions[0].header.length === 12);
+assert.deepEqual(iv.validateTurn({ kind: "questions", questions: [q("a"), q("b")] }, true), { ok: false, reason: "taslak bekleniyordu" });
+const d = { brief: "x".repeat(9000), conventions: "c", requirements: "r", agents: "g" };
+const dv = iv.validateTurn({ kind: "draft", draft: d }, true);
+assert.ok(dv.ok && dv.value.kind === "draft" && dv.value.draft.brief.length === 8000);
+assert.equal(iv.validateTurn({ kind: "draft", draft: { ...d, agents: " " } }, true).ok, false, "empty draft field");
+assert.equal(iv.validateTurn(null, false).ok, false);
+// answers
+const qs = [q("a"), q("b", ["X", "Y", "Z"], { multi: true })];
+assert.deepEqual(iv.validateAnswers(qs, [{ questionId: "a", selected: ["A"] }, { questionId: "b", selected: ["X", "Z"] }], false),
+  { ok: true, value: [{ questionId: "a", selected: ["A"] }, { questionId: "b", selected: ["X", "Z"] }] });
+assert.deepEqual(iv.validateAnswers(qs, [{ questionId: "a", selected: ["A"] }], false), { ok: false, error: "Bütün soruları cevaplayın." });
+assert.equal(iv.validateAnswers(qs, [{ questionId: "a", selected: ["A"] }], true).ok, true, "finish allows partial");
+assert.deepEqual(iv.validateAnswers(qs, [{ questionId: "a", selected: ["A", "B"] }, { questionId: "b", selected: ["X"] }], false), { ok: false, error: "Geçersiz cevap." });
+assert.deepEqual(iv.validateAnswers(qs, [{ questionId: "a", selected: ["Q"] }, { questionId: "b", selected: ["X"] }], false), { ok: false, error: "Geçersiz cevap." });
+const oth = iv.validateAnswers(qs, [{ questionId: "a", selected: [], other: "  kendi  " }, { questionId: "b", selected: ["X"], other: "   " }], false);
+assert.ok(oth.ok && oth.value[0].other === "kendi" && oth.value[1].other === undefined);
+// transcript
+const ivState = { status: "asking" as const, turns: [{ questions: qs, answers: [{ questionId: "a", selected: ["A"], other: "not" }] }], startedAt: "", updatedAt: "" };
+const tx = iv.transcript(ivState);
+assert.match(tx, /Turn 1/); assert.match(tx, /Answer: A; Other: not/); assert.match(tx, /Answer: \(none\)/);
+// files
+const fdir = mkdtempSync(path.join(os.tmpdir(), "iv-"));
+const draft = { brief: "b", conventions: "c", requirements: "# R", agents: "# A" };
+assert.deepEqual(await iv.writeInterviewFiles(path.join(fdir, "nope"), draft, []), { ok: false, missing: true });
+assert.deepEqual(await iv.writeInterviewFiles(fdir, draft, []), { ok: true });
+assert.equal(readFileSync(path.join(fdir, "CLAUDE.md"), "utf8"), "@AGENTS.md\n");
+assert.equal(readFileSync(path.join(fdir, "GEREKSINIMLER.md"), "utf8"), "# R");
+assert.deepEqual(await iv.writeInterviewFiles(fdir, { ...draft, agents: "# A2" }, []), { ok: false, exists: ["GEREKSINIMLER.md", "AGENTS.md", "CLAUDE.md"] });
+assert.equal(readFileSync(path.join(fdir, "AGENTS.md"), "utf8"), "# A", "nothing written on conflict");
+assert.deepEqual(await iv.writeInterviewFiles(fdir, { ...draft, agents: "# A2" }, ["GEREKSINIMLER.md", "AGENTS.md", "CLAUDE.md"]), { ok: true });
+assert.equal(readFileSync(path.join(fdir, "AGENTS.md"), "utf8"), "# A2");
+// prompt
+const { interviewPrompt } = await import("../dist/prompts.js");
+const pr = interviewPrompt({ name: "p", path: fdir, git: false, brief: "kargo takip" }, ivState, { language: "tr" } as never, true, "bad");
+assert.match(pr, /kargo takip/); assert.match(pr, /Turkish/); assert.match(pr, /produce the draft/); assert.match(pr, /previous reply was invalid: bad/);
+
 console.error("Smoke test passed");

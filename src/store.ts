@@ -105,6 +105,16 @@ export interface Team {
   ownsApi?: boolean;
   createdAt: string;
 }
+export interface InterviewOption { label: string; description?: string; recommended?: boolean }
+export interface InterviewQuestion { id: string; header: string; text: string; multi: boolean; options: InterviewOption[] }
+export interface InterviewAnswer { questionId: string; selected: string[]; other?: string }
+export interface InterviewDraft { brief: string; conventions: string; requirements: string; agents: string }
+export interface Interview {
+  status: "thinking" | "asking" | "draft" | "error";
+  turns: { questions: InterviewQuestion[]; answers?: InterviewAnswer[] }[];
+  draft?: InterviewDraft; error?: string; runId?: number; finishRequested?: boolean;
+  startedAt: string; updatedAt: string;
+}
 export interface Project {
   name: string; path: string; git: boolean;
   /** What the user wants, in their own words; given to the manager when planning. */
@@ -112,12 +122,13 @@ export interface Project {
   /** Binding rules for every agent on this project (naming, language, style…). Injected into plan, review and worker prompts. */
   conventions?: string;
   planStatus?: "idle" | "planning" | "ready" | "error"; plannedAt?: string; planNote?: string;
+  interview?: Interview;
 }
 export interface Run {
   id: number; taskId: number; agent: string; model: string; startedAt: string; endedAt?: string;
   status: "running" | "ok" | "error"; workdir: string; branch?: string; output: string; pid?: number;
   /** worker = task execution; plan / review = a manager (Claude) run. */
-  kind?: "worker" | "plan" | "review" | "chat" | "triage"; engine?: Engine; project?: string;
+  kind?: "worker" | "plan" | "review" | "chat" | "triage" | "interview"; engine?: Engine; project?: string;
   /** Stopped by the user (Durdur / pause-now): does not count as a failed attempt. */
   stopped?: boolean;
   /** The commit the run's git worktree was created from: lets the dashboard show exactly what this run changed, even after a merge. */

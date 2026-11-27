@@ -1,7 +1,8 @@
 /** Prompt builders for the manager (Claude, headless) and the workers. Pure functions: no I/O. */
-import { COLLAB_DIR, LEVELS, LEVEL_LABELS, type Note, type Project, type Settings, type Task, type Team } from "./store.js";
+import { COLLAB_DIR, LEVELS, LEVEL_LABELS, type Interview, type Note, type Project, type Settings, type Task, type Team } from "./store.js";
 
 import { CONTEXT7_PROMPT } from "./context7.js";
+import { transcript } from "./interview.js";
 import type { SkillIndexEntry } from "./skills.js";
 
 type SkillText = { name: string; content: string };
@@ -279,4 +280,44 @@ export function triagePrompt(items: { task: Task; lastOut: string }[], s: Settin
     "\n## Team\n" + teamTable(s),
     blocks
   ].join("\n"));
+}
+
+/** Discovery interview with the user for a new project: produces either the next batch of questions or the final draft. */
+export function interviewPrompt(p: Project, iv: Interview, s: Settings, mustDraft: boolean, retryNote?: string): string {
+  const lang = langName(s);
+  const tx = transcript(iv);
+  return cap([
+    `You are the MANAGER (top agent) interviewing the user to clarify a new project before planning begins.`,
+    `Project "${p.name}" (${p.path}) is starting from an empty folder with no existing codebase. Do not run tools or inspect files; rely only on the brief and answers below.`,
+    `Write all user-facing content (question headers, question text, option labels and descriptions, and all four draft fields) in ${lang}. Keep JSON property names and "kind" values in English.`,
+    p.brief?.trim() ? `\n## What the user wrote so far\n${p.brief.trim().slice(0, 8000)}` : "",
+    tx ? `\n## Interview transcript\n${tx}` : "",
+    `\n## Areas to cover`,
+    `- Purpose, problem being solved and target users`,
+    `- First-version (MVP) scope and what is explicitly out of scope`,
+    `- Core user flows, features and interface/UX expectations`,
+    `- Platform, architecture, tech stack, storage and external integrations`,
+    `- Non-functional requirements (auth/security, performance, local vs. cloud, deployment)`,
+    `- Coding conventions, testing expectations and acceptance criteria`,
+    `\n## Question rules`,
+    `- Ask 2 to 4 questions per turn, ordered with the most important decisions first.`,
+    `- Give each question 2 to 4 concrete, distinct options (unique labels within the question).`,
+    `- Mark at most one option per question with recommended: true. On technology or architecture questions, recommend the best fit and briefly explain why in its description.`,
+    `- Set multi: true only when multiple options can apply together; otherwise multi: false.`,
+    `- Keep each header short (at most 12 characters) and each question id unique within the turn.`,
+    `- Never re-ask something already answered in the brief or earlier turns; build on prior answers and skip irrelevant areas.`,
+    `\n## Draft format (when kind is "draft")`,
+    `All four fields must be non-empty strings written in ${lang}:`,
+    `- brief (max 8000 characters): written from the user's perspective, clearly summarizing what they want, who uses it, core workflows and scope.`,
+    `- conventions (max 4000 characters): short, binding bullet points for every agent (naming, language, architecture/style, testing and verification rules).`,
+    `- requirements (saved as GEREKSINIMLER.md): structured Markdown with sections for purpose, target users, first-version scope, out of scope, numbered functional requirements, non-functional requirements, acceptance criteria, and open questions & assumptions.`,
+    `- agents (saved as AGENTS.md): structured Markdown guide with project summary, tech stack, proposed folder structure, setup/run/test commands, code conventions, and working style.`,
+    `Do not mention CLAUDE.md; it is written for you.`,
+    `\n## Next step`,
+    mustDraft
+      ? `Now produce the draft (kind: draft). Make reasonable assumptions for any remaining minor details and record them under open questions & assumptions.`
+      : `Ask the next questions, or produce the draft if you know enough.`,
+    retryNote ? `\nYour previous reply was invalid: ${retryNote}. Follow the schema exactly.` : "",
+    `\nReply only with the JSON object.`
+  ].filter(Boolean).join("\n"));
 }
