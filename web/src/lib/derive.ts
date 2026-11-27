@@ -5,13 +5,6 @@ export const isOnline = (s: ApiState, a: { lastSeen: string }): boolean => s.now
 
 export const runsActive = (s: ApiState): Run[] => s.runs.filter(r => r.status === "running" && s.running.includes(r.id));
 
-/** Worker agents to list: registered agents (minus me and system ones) plus hand-driven profiles. */
-export function agentNames(s: ApiState): string[] {
-  const names = Object.keys(s.agents).filter(n => n !== s.me && s.agents[n].role !== "system" && n !== "dispatcher" && n !== "manager");
-  for (const n of Object.keys(s.profiles)) if (!names.includes(n)) names.push(n);
-  return names;
-}
-
 export function headerMetrics(s: ApiState): { todo: number; newLastHour: number; busy: number; review: number; locks: number } {
   return {
     todo: s.tasks.filter(t => t.status === "todo").length,

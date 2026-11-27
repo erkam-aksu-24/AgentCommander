@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApiState, Project, Run, Task } from "../api/types";
-import { agentNames, filteredTaskCount, headerMetrics, isOnline, navCounts, pauseHint, runsActive, validProjectFilter, who } from "./derive";
+import { filteredTaskCount, headerMetrics, isOnline, navCounts, pauseHint, runsActive, validProjectFilter, who } from "./derive";
 
 const NOW = Date.now();
 
@@ -28,15 +28,6 @@ describe("derive", () => {
   it("runsActive needs status running and an id in running", () => {
     const s = stateWith({ runs: [run(1, "worker"), run(2, "worker"), run(3, "plan", "ok")], running: [1, 3] });
     expect(runsActive(s).map(r => r.id)).toEqual([1]);
-  });
-
-  it("agentNames drops me, system and manager agents, then adds profiles", () => {
-    const s = stateWith({
-      agents: { you: {}, dispatcher: {}, manager: {}, sys: { role: "system" }, ag1: {} },
-      profiles: { ide1: {}, ag1: {} },
-    });
-    expect(agentNames(s)).toEqual(["ag1", "ide1"]);
-    expect(agentNames(stateWith({ agents: { you: {}, dispatcher: {}, ag1: {} }, profiles: { ide1: {} } }))).toEqual(["ag1", "ide1"]);
   });
 
   it("headerMetrics counts todo, new, busy workers, review and locks", () => {
