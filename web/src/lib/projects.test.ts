@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ApiState, Project, Run, Task } from "../api/types";
 import {
-  barHeight, isUploaded, latestPlanRun, levelCounts, planButton, planSaveBody, projectTasks, statusCounts, suggestProjectName, tooBig,
+  addedProject, barHeight, isUploaded, latestPlanRun, levelCounts, planButton, planSaveBody, projectTasks, shownProject, statusCounts, suggestProjectName, tooBig,
 } from "./projects";
 
 function stateWith(partial: Record<string, unknown>): ApiState {
@@ -79,6 +79,21 @@ describe("suggestProjectName", () => {
   it("is empty for a drive root and cut to 60 characters", () => {
     expect(suggestProjectName("C:\\")).toBe("");
     expect(suggestProjectName("C:/" + "a".repeat(80))).toBe("a".repeat(60));
+  });
+});
+
+describe("shownProject and addedProject", () => {
+  it("shownProject prefers selected, then filter, then first, else empty", () => {
+    expect(shownProject(["a", "b"], "b", "a")).toBe("b");
+    expect(shownProject(["a", "b"], "gone", "b")).toBe("b");
+    expect(shownProject(["a", "b"], "", "")).toBe("a");
+    expect(shownProject([], "a", "a")).toBe("");
+  });
+  it("addedProject returns the first newly added name, ignoring initial load", () => {
+    expect(addedProject(["a"], ["a", "b"])).toBe("b");
+    expect(addedProject(["a", "b"], ["a"])).toBe("");
+    expect(addedProject([], ["a"])).toBe("");
+    expect(addedProject(["a"], ["a"])).toBe("");
   });
 });
 

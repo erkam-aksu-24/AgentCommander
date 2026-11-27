@@ -71,3 +71,15 @@ export function suggestProjectName(folder: string): string {
   const ascii = last.replace(/[çÇğĞıİöÖşŞüÜ]/g, c => TR_ASCII[c]!).replace(/[^\w. -]+/g, "-");
   return trim(trim(ascii).slice(0, 60));
 }
+
+export function shownProject(names: string[], selected: string, filter: string): string {
+  if (names.includes(selected)) return selected;
+  if (names.includes(filter)) return filter;
+  return names[0] ?? "";
+}
+
+export function addedProject(prev: string[], next: string[]): string {
+  if (!prev.length) return "";
+  const seen = new Set(prev);
+  return next.find(n => !seen.has(n)) ?? "";
+}
