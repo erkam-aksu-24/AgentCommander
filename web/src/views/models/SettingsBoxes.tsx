@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useApp } from "../../api/AppState";
 import { useModelCatalog } from "../../api/useModelCatalog";
-import { claudeLabel, splitList } from "../../lib/models";
+import { claudeBaseOptions, claudeLabel, EFFORT_OPTIONS, joinClaude, splitAlias, splitList } from "../../lib/models";
 import type { Settings } from "../../api/types";
 
 /** Saves a settings patch; a server warning (e.g. Context7 without agy) is shown like the old UI did. */
@@ -35,7 +35,9 @@ export function ManagerBox() {
   const { claude } = useModelCatalog();
   if (!state) return null;
   const st = state.settings;
-  const models = claude.includes(st.manager.model) ? claude : [...claude, st.manager.model];
+  const { base, effort } = splitAlias(st.manager.model);
+  const bases = claudeBaseOptions(claude, st.manager.model);
+  const setManager = (b: string, e: string) => void save({ manager: { model: joinClaude(b, e) } });
   return (
     <div className="box">
       <div className="boxh">
@@ -43,8 +45,11 @@ export function ManagerBox() {
         <span className={"bd " + (state.managerBusy ? "warn" : "ok")}>{state.managerBusy ? "çalışıyor" : "boşta"}</span>
       </div>
       <div className="row">
-        <select className="sel set-model" value={st.manager.model} onChange={e => void save({ manager: { model: e.target.value } })}>
-          {models.map(a => <option key={a} value={a}>{claudeLabel(a)}</option>)}
+        <select className="sel set-model" value={base} onChange={e => setManager(e.target.value, effort)}>
+          {bases.map(b => <option key={b} value={b}>{claudeLabel(b)}</option>)}
+        </select>
+        <select className="sel set-effort" value={effort} title="Üst ajanın düşünme eforu" onChange={e => setManager(base, e.target.value)}>
+          {EFFORT_OPTIONS.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
         </select>
       </div>
       <div className="hint set-hint-top8">Projeyi okur, yol haritasını yazar, görevleri 1–6 zorlukla açar ve biten işleri inceler. Claude kullanım hakkınızdan harcar.</div>
