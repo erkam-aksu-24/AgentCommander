@@ -9,6 +9,7 @@ import { inboxDir, isRunning, listRequirementFiles, startInterviewTurn, startPla
 import { INTERVIEW_FILES, checkDraftTeams, checkInterviewFiles, conflictingTeams, validateAnswers, writeInterviewFiles } from "../../interview.js";
 import { ensureBridge } from "../../teams.js";
 import { projectFile, readChatLines, restoreProjectChat } from "../../chat.js";
+import { storeOf } from "../../db/json/store.js";
 
 const ProjectBody = z.object({
   name: f.text(60),
@@ -114,7 +115,7 @@ projectsRoutes.post("/api/project", async c => {
   await act(s => {
     const proj = { ...(s.projects[name] ?? {}), name, path: fullPath, git, ...(brief ? { brief } : {}) };
     s.projects[name] = proj;
-    restoreProjectChat(s, proj, lines);
+    restoreProjectChat(storeOf(s), proj, lines);
   });
   return json(c, 200, { ok: true, git });
 });

@@ -4,15 +4,17 @@
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { queueAppend, type Message, type Project, type State } from "./store.js";
+import type { Store } from "./db/api.js";
+import { queueAppend } from "./db/appendQueue.js";
+import type { Message, Project } from "./store.js";
 
 export const APP_DIR = ".agentcommander";
 export const LEGACY_DIR = ".collab";
 
 const MAX_RESTORE = 200;
 
-const hasProject = (s: State, name: string | undefined): name is string =>
-  !!name && !!s.projects && Object.hasOwn(s.projects, name) && !!s.projects[name];
+const hasProject = (st: Store, name: string | undefined): name is string =>
+  !!name && !!st.projects.get(name);
 
 /** Path to a project's ROADMAP.md or REPORT.md: prefers `.agentcommander/`, falls back to `.collab/` if only legacy exists. */
 export async function projectFile(projectPath: string, name: "ROADMAP.md" | "REPORT.md"): Promise<string> {
@@ -39,18 +41,16 @@ export function visibleTo(project: string | undefined, m: { project?: string }):
 }
 
 /** Adds a message to state and queues a UTF-8 JSONL append for valid project messages. Unknown projects fall back to general chat. */
-export function addMessage(s: State, m: { from: string; to: string; text: string; project?: string; kind?: Message["kind"] }): Message {
-  const proj = hasProject(s, m.project) ? s.projects[m.project]! : undefined;
-  const msg: Message = {
-    id: s.nextMessageId++,
+export function addMessage(st: Store, m: { from: string; to: string; text: string; project?: string; kind?: Message["kind"] }): Message {
+  const proj = m.project ? st.projects.get(m.project) : undefined;
+  const msg = st.messages.insert({
     from: m.from,
     to: m.to,
     text: m.text,
     at: new Date().toISOString(),
     ...(proj ? { project: m.project } : {}),
     ...(m.kind ? { kind: m.kind } : {})
-  };
-  s.messages.push(msg);
+  });
   if (proj) {
     const line = JSON.stringify({ id: msg.id, from: msg.from, to: msg.to, text: msg.text, at: msg.at, ...(msg.kind ? { kind: msg.kind } : {}) }) + "\n";
     queueAppend(chatFile(proj.path), line);
@@ -59,48 +59,62 @@ export function addMessage(s: State, m: { from: string; to: string; text: string
 }
 
 /** Messages belonging to a project conversation, or to the general conversation when `project` is null. */
-export function messagesFor(s: State, project: string | null): Message[] {
-  return project ? s.messages.filter(m => m.project === project) : s.messages.filter(m => !m.project);
+export function messagesFor(st: Store, project: string | null): Message[] {
+  return st.messages.query({ conversation: project || null });
 }
 
 /** True when state already has at least one message in `project` (or general chat when null). */
-export function hasMessages(s: State, project: string | null): boolean {
-  return project ? s.messages.some(m => m.project === project) : s.messages.some(m => !m.project);
+export function hasMessages(st: Store, project: string | null): boolean {
+  return st.messages.query({ conversation: project || null, last: 1 }).length > 0;
 }
 
 /** Unread messages for `agent` after `sinceId`, optionally scoped to `project` (plus general). */
-export function unreadFor(s: State, agent: string, sinceId: number, project?: string): Message[] {
-  return s.messages.filter(m => m.id > sinceId && m.from !== agent && (m.to === "all" || m.to === agent) && visibleTo(project, m));
+export function unreadFor(st: Store, agent: string, sinceId: number, project?: string): Message[] {
+  return st.messages.query({
+    afterId: sinceId,
+    notFrom: agent,
+    toAny: ["all", agent],
+    ...(project !== undefined ? { visibleTo: project } : {})
+  });
 }
 
 /** Messages addressed to `agent`, broadcast to `"all"`, or sent by `agent`, optionally scoped to `project` (plus general). */
-export function inboxFor(s: State, agent: string, project?: string): Message[] {
-  return s.messages.filter(m => (m.to === "all" || m.to === agent || m.from === agent) && visibleTo(project, m));
+export function inboxFor(st: Store, agent: string, project?: string): Message[] {
+  return st.messages.query({
+    involving: agent,
+    ...(project !== undefined ? { visibleTo: project } : {})
+  });
 }
 
 /** Context window for a conversation: messages with `id >= from`, where `from` is `project.chatFrom` or `settings.chatContextFrom`. */
-export function chatContext(s: State, project: string | null): { messages: Message[]; from: number } {
+export function chatContext(st: Store, project: string | null): { messages: Message[]; from: number } {
   const from = project
-    ? (hasProject(s, project) ? s.projects[project]!.chatFrom ?? 0 : 0)
-    : (s.settings?.chatContextFrom ?? 0);
-  return { from, messages: messagesFor(s, project).filter(m => m.id >= from) };
+    ? (st.projects.get(project)?.chatFrom ?? 0)
+    : (st.settings.get().chatContextFrom ?? 0);
+  return { from, messages: st.messages.query({ conversation: project || null, minId: from }) };
 }
 
 /** Advances the context boundary for a project chat or the general chat (/temizle, /compact). */
-export function setChatFrom(s: State, project: string | null, id: number): void {
+export function setChatFrom(st: Store, project: string | null, id: number): void {
   if (project) {
-    if (hasProject(s, project)) s.projects[project]!.chatFrom = id;
+    const p = st.projects.get(project);
+    if (p) {
+      p.chatFrom = id;
+      st.projects.put(project, p);
+    }
   } else {
-    s.settings.chatContextFrom = id;
+    const cfg = st.settings.get();
+    cfg.chatContextFrom = id;
+    st.settings.set(cfg);
   }
 }
 
 /** Resolves the project for an MCP sender: valid `envProject` first, else the sender's first `in_progress` task's project, else general (`undefined`). */
-export function projectForSender(s: State, agent: string, envProject?: string): string | undefined {
+export function projectForSender(st: Store, agent: string, envProject?: string): string | undefined {
   const env = envProject?.trim();
-  if (hasProject(s, env)) return env;
-  const task = s.tasks.find(t => t.assignee === agent && t.status === "in_progress");
-  return hasProject(s, task?.project) ? task!.project : undefined;
+  if (hasProject(st, env)) return env;
+  const task = st.tasks.list({ assignee: agent, status: "in_progress" })[0];
+  return hasProject(st, task?.project) ? task!.project : undefined;
 }
 
 /** Reads non-empty lines from a project's `chat.jsonl` (`.agentcommander/` first, then `.collab/`). Returns `[]` if missing/unreadable. */
@@ -115,8 +129,8 @@ export async function readChatLines(projectPath: string): Promise<string[]> {
 }
 
 /** Restores up to the last 200 valid messages from JSONL lines when state has no messages for `project` yet. Does not re-append to disk. */
-export function restoreProjectChat(s: State, project: Project, lines: string[]): number {
-  if (hasMessages(s, project.name)) return 0;
+export function restoreProjectChat(st: Store, project: Project, lines: string[]): number {
+  if (hasMessages(st, project.name)) return 0;
   const parsed: { origId?: number; from: string; to: string; text: string; at: string; kind?: Message["kind"] }[] = [];
   for (const raw of lines) {
     const line = raw.trim();
@@ -135,14 +149,17 @@ export function restoreProjectChat(s: State, project: Project, lines: string[]):
   const tail = parsed.slice(-MAX_RESTORE);
   const mapped: { origId?: number; newId: number }[] = [];
   for (const m of tail) {
-    const newId = s.nextMessageId++;
-    mapped.push({ origId: m.origId, newId });
-    s.messages.push({ id: newId, from: m.from, to: m.to, text: m.text, at: m.at, project: project.name, ...(m.kind ? { kind: m.kind } : {}) });
+    const msg = st.messages.insert({ from: m.from, to: m.to, text: m.text, at: m.at, project: project.name, ...(m.kind ? { kind: m.kind } : {}) });
+    mapped.push({ origId: m.origId, newId: msg.id });
   }
   if (project.chatFrom !== undefined) {
     const oldFrom = project.chatFrom;
     const hit = mapped.find(r => r.origId !== undefined && r.origId >= oldFrom);
-    project.chatFrom = hit ? hit.newId : s.nextMessageId;
+    const nextFrom = hit ? hit.newId : st.messages.nextId();
+    project.chatFrom = nextFrom;
+    const updated = st.projects.get(project.name) ?? { ...project };
+    updated.chatFrom = nextFrom;
+    st.projects.put(project.name, updated);
   }
   return tail.length;
 }

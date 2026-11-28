@@ -16,6 +16,7 @@ import { startDispatcher, activeRunCount, setHoldNewWork } from "./dispatcher.js
 import { sttStop } from "./stt.js";
 import { staticFile } from "./changes.js";
 import { hasMessages, readChatLines, restoreProjectChat } from "./chat.js";
+import { storeOf } from "./db/json/store.js";
 
 function previewReply(res: http.ServerResponse, code: number, body: string, type = "text/plain") {
   res.writeHead(code, { "Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
@@ -73,17 +74,19 @@ const server = http.createServer({ requireHostHeader: false }, getRequestListene
 
 async function restoreAllProjectChats(): Promise<void> {
   const s0 = await readState();
+  const st0 = storeOf(s0);
   const entries = await Promise.all(
     Object.values(s0.projects)
-      .filter(p => !hasMessages(s0, p.name))
+      .filter(p => !hasMessages(st0, p.name))
       .map(async p => ({ name: p.name, lines: await readChatLines(p.path) }))
   );
   const nonEmpty = entries.filter(e => e.lines.length > 0);
   if (!nonEmpty.length) return;
   await withState("dispatcher", "system", s => {
+    const st = storeOf(s);
     for (const { name, lines } of nonEmpty) {
       const p = s.projects[name];
-      if (p) restoreProjectChat(s, p, lines);
+      if (p) restoreProjectChat(st, p, lines);
     }
   });
 }

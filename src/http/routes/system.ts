@@ -10,6 +10,7 @@ import { sttStart, sttStatus, sttStop, transcribe } from "../../stt.js";
 import { ensureAgyContext7 } from "../../context7.js";
 import { syncClaudeSkills } from "../../skillsync.js";
 import { addMessage, memoryKey, setChatFrom } from "../../chat.js";
+import { storeOf } from "../../db/json/store.js";
 
 const PauseBody = z.object({
   mode: f.any()
@@ -208,7 +209,7 @@ systemRoutes.post("/api/pause", async c => {
   await act(s => {
     s.settings.paused = true;
     s.settings.pausedAt = new Date().toISOString();
-    addMessage(s, {
+    addMessage(storeOf(s), {
       from: "dispatcher",
       to: "all",
       text: now ? "Duraklatıldı: çalışan işler durduruldu, yapılacaklara döndü." : "Duraklatıldı: yeni iş başlamayacak; çalışanlar bitince duracak."
@@ -226,7 +227,7 @@ systemRoutes.post("/api/resume", async c => {
   await act(s => {
     s.settings.paused = false;
     delete s.settings.pausedAt;
-    addMessage(s, { from: "dispatcher", to: "all", text: "Devam edildi: kaldığı yerden sürüyor." });
+    addMessage(storeOf(s), { from: "dispatcher", to: "all", text: "Devam edildi: kaldığı yerden sürüyor." });
   });
   return json(c, 200, { ok: true });
 });
@@ -239,14 +240,15 @@ systemRoutes.post("/api/command", async c => {
   const reply = await runCommand(b.text, project);
   const scope = project ? { project } : {};
   if (reply.skill) { // /<skill-name> ...: the user's own message goes to the manager, which applies the skill
-    await act(s => { addMessage(s, { from: HUMAN, to: "manager", text: reply.toManager!, ...scope }); });
+    await act(s => { addMessage(storeOf(s), { from: HUMAN, to: "manager", text: reply.toManager!, ...scope }); });
     return json(c, 200, { ok: true, skill: reply.skill });
   }
   await act(s => {
-    addMessage(s, { from: HUMAN, to: "dispatcher", text: b.text, ...scope });
-    addMessage(s, { from: "dispatcher", to: "all", text: reply.text, ...scope });
-    if (reply.toManager) addMessage(s, { from: HUMAN, to: "manager", text: reply.toManager, ...scope });
-    if (reply.clear) setChatFrom(s, project ?? null, s.nextMessageId);
+    const st = storeOf(s);
+    addMessage(st, { from: HUMAN, to: "dispatcher", text: b.text, ...scope });
+    addMessage(st, { from: "dispatcher", to: "all", text: reply.text, ...scope });
+    if (reply.toManager) addMessage(st, { from: HUMAN, to: "manager", text: reply.toManager, ...scope });
+    if (reply.clear) setChatFrom(st, project ?? null, s.nextMessageId);
   });
   return json(c, 200, { ok: true });
 });
@@ -263,7 +265,7 @@ systemRoutes.post("/api/message", async c => {
   if (!b.text) return bad(c, "text required");
   const project = b.project || undefined;
   if (project && !Object.hasOwn((await readState()).projects, project)) return bad(c, `Bilinmeyen proje: ${project}`);
-  const id = await act(s => addMessage(s, { from: HUMAN, to, text: b.text, ...(project ? { project } : {}) }).id);
+  const id = await act(s => addMessage(storeOf(s), { from: HUMAN, to, text: b.text, ...(project ? { project } : {}) }).id);
   return json(c, 200, { ok: true, id });
 });
 

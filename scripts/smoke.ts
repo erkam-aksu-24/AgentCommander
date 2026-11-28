@@ -504,30 +504,31 @@ assert.match(String(checkTeam({}, {}, { name: "a", startAfter: [], skills: ["nop
 // project chats: addMessage, messagesFor, chatContext/setChatFrom, projectForSender, restoreProjectChat, queueAppend, projectFile
 const chat = await import("../dist/chat.js");
 const st = await import("../dist/store.js");
+const { storeOf } = await import("../dist/db/json/store.js");
 const cdir = mkdtempSync(path.join(os.tmpdir(), "chat-"));
 const S = () => ({ nextMessageId: 1, messages: [], projects: { a: { name: "a", path: cdir, git: false }, b: { name: "b", path: path.join(cdir, "b"), git: false } }, tasks: [], settings: {} } as never);
 // addMessage + messagesFor
 const s1 = S();
-chat.addMessage(s1, { from: "you", to: "manager", text: "genel" });
-chat.addMessage(s1, { from: "you", to: "manager", text: "A1", project: "a" });
-chat.addMessage(s1, { from: "you", to: "manager", text: "Z", project: "yok" });
-assert.deepEqual(chat.messagesFor(s1, "a").map((m: { text: string }) => m.text), ["A1"]);
-assert.deepEqual(chat.messagesFor(s1, null).map((m: { text: string }) => m.text), ["genel", "Z"]);
+chat.addMessage(storeOf(s1), { from: "you", to: "manager", text: "genel" });
+chat.addMessage(storeOf(s1), { from: "you", to: "manager", text: "A1", project: "a" });
+chat.addMessage(storeOf(s1), { from: "you", to: "manager", text: "Z", project: "yok" });
+assert.deepEqual(chat.messagesFor(storeOf(s1), "a").map((m: { text: string }) => m.text), ["A1"]);
+assert.deepEqual(chat.messagesFor(storeOf(s1), null).map((m: { text: string }) => m.text), ["genel", "Z"]);
 // context and chatFrom
-chat.setChatFrom(s1, "a", 99);
-assert.equal(chat.chatContext(s1, "a").messages.length, 0);
-assert.equal(chat.chatContext(s1, null).messages.length, 2);
+chat.setChatFrom(storeOf(s1), "a", 99);
+assert.equal(chat.chatContext(storeOf(s1), "a").messages.length, 0);
+assert.equal(chat.chatContext(storeOf(s1), null).messages.length, 2);
 // sender project
 const s2 = { ...S(), tasks: [{ id: 1, assignee: "agy-3", status: "in_progress", project: "b" }] } as never;
-assert.equal(chat.projectForSender(s2, "agy-3"), "b");
-assert.equal(chat.projectForSender(s2, "agy-3", "a"), "a");
-assert.equal(chat.projectForSender(s2, "other"), undefined);
+assert.equal(chat.projectForSender(storeOf(s2), "agy-3"), "b");
+assert.equal(chat.projectForSender(storeOf(s2), "agy-3", "a"), "a");
+assert.equal(chat.projectForSender(storeOf(s2), "other"), undefined);
 // restore
 const s3 = S();
 const lines = [JSON.stringify({ id: 5, from: "you", to: "manager", text: "eski", at: "2026-01-01T00:00:00Z" }), "{bozuk", ...Array.from({ length: 250 }, (_, i) => JSON.stringify({ id: 10 + i, from: "manager", to: "all", text: "m" + i, at: "2026-01-01T00:00:00Z" }))];
-assert.equal(chat.restoreProjectChat(s3, (s3 as never as { projects: Record<string, unknown> }).projects.a as never, lines), 200);
-assert.equal(chat.messagesFor(s3, "a").at(-1).text, "m249");
-assert.equal(chat.restoreProjectChat(s3, (s3 as never as { projects: Record<string, unknown> }).projects.a as never, lines), 0, "no double restore");
+assert.equal(chat.restoreProjectChat(storeOf(s3), (s3 as never as { projects: Record<string, unknown> }).projects.a as never, lines), 200);
+assert.equal(chat.messagesFor(storeOf(s3), "a").at(-1).text, "m249");
+assert.equal(chat.restoreProjectChat(storeOf(s3), (s3 as never as { projects: Record<string, unknown> }).projects.a as never, lines), 0, "no double restore");
 // files: append after a successful withState only (uses the smoke's temp COLLAB_DIR)
 const before = existsSync(chat.chatFile(cdir)) ? readFileSync(chat.chatFile(cdir), "utf8") : "";
 await assert.rejects(st.withState("t", "human", () => { st.queueAppend(chat.chatFile(cdir), "X\n"); throw new Error("boom"); }));
@@ -547,14 +548,14 @@ const s4 = { ...S(), nextMessageId: 50 } as never;
 const p4 = (s4 as never as { projects: Record<string, { name: string; path: string; git: boolean; chatFrom?: number }> }).projects.a!;
 p4.chatFrom = 4;
 const lines5 = [1, 2, 3, 4, 5].map(id => JSON.stringify({ id, from: "you", to: "manager", text: `m${id}`, at: "2026-01-01T00:00:00Z" }));
-assert.equal(chat.restoreProjectChat(s4, p4 as never, lines5), 5);
-assert.deepEqual(chat.chatContext(s4, "a").messages.map((m: { text: string }) => m.text), ["m4", "m5"]);
+assert.equal(chat.restoreProjectChat(storeOf(s4), p4 as never, lines5), 5);
+assert.deepEqual(chat.chatContext(storeOf(s4), "a").messages.map((m: { text: string }) => m.text), ["m4", "m5"]);
 const s5 = { ...S(), nextMessageId: 50 } as never;
 const p5 = (s5 as never as { projects: Record<string, { name: string; path: string; git: boolean; chatFrom?: number }> }).projects.a!;
 p5.chatFrom = 99;
-assert.equal(chat.restoreProjectChat(s5, p5 as never, lines5), 5);
+assert.equal(chat.restoreProjectChat(storeOf(s5), p5 as never, lines5), 5);
 assert.equal(p5.chatFrom, (s5 as never as { nextMessageId: number }).nextMessageId);
-assert.equal(chat.chatContext(s5, "a").messages.length, 0);
+assert.equal(chat.chatContext(storeOf(s5), "a").messages.length, 0);
 // visibleTo
 assert.equal(chat.visibleTo(undefined, { project: "a" }), true);
 assert.equal(chat.visibleTo(undefined, {}), true);
@@ -567,9 +568,9 @@ mkdirSync(pdirA, { recursive: true }); mkdirSync(pdirB, { recursive: true });
 await ws("smoke", undefined, s0 => {
   s0.projects["mcpA"] = { name: "mcpA", path: pdirA, git: false };
   s0.projects["mcpB"] = { name: "mcpB", path: pdirB, git: false };
-  chat.addMessage(s0, { from: "you", to: "all", text: "MSG-GEN-SCOPE" });
-  chat.addMessage(s0, { from: "you", to: "all", text: "MSG-A-SCOPE", project: "mcpA" });
-  chat.addMessage(s0, { from: "you", to: "all", text: "MSG-B-SCOPE", project: "mcpB" });
+  chat.addMessage(storeOf(s0), { from: "you", to: "all", text: "MSG-GEN-SCOPE" });
+  chat.addMessage(storeOf(s0), { from: "you", to: "all", text: "MSG-A-SCOPE", project: "mcpA" });
+  chat.addMessage(storeOf(s0), { from: "you", to: "all", text: "MSG-B-SCOPE", project: "mcpB" });
 });
 const scoped = await connect("scoped-mgr", "manager", { COLLAB_PROJECT: "mcpA" });
 r = await call(scoped, "collab_create_task", { title: "Scoped task A" });

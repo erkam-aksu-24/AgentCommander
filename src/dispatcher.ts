@@ -15,6 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { COLLAB_DIR, readState, withState, type Message, type Permission, type Project, type Run, type State, type Task } from "./store.js";
 import { APP_DIR, addMessage, chatContext, memoryKey, messagesFor, setChatFrom } from "./chat.js";
+import { storeOf } from "./db/json/store.js";
 import { agyPath, claudePath, refreshModels, resolveRoute, splitClaude, type Route } from "./models.js";
 import { planPrompt, reviewPrompt, workerPrompt, chatPrompt, triagePrompt, interviewPrompt, invokedSkillsBlock, figmaBlock, type BridgeCtx, type WorkerTeamCtx } from "./prompts.js";
 import { INTERVIEW_SCHEMA, MAX_TURNS, readManagerJson, skillCatalog, validateTurn } from "./interview.js";
@@ -72,10 +73,11 @@ export function stopRun(runId: number): boolean {
 
 /** Last chat messages the human operator addressed to the manager (or everyone): standing instructions for manager runs. */
 function humanNotes(s: State, project?: string | null): string[] {
+  const st = storeOf(s);
   const humans = new Set(Object.entries(s.agents).filter(([, a]) => a.role === "human").map(([n]) => n));
   const pool = project
-    ? [...chatContext(s, null).messages, ...chatContext(s, project).messages].sort((a, b) => a.id - b.id)
-    : chatContext(s, null).messages;
+    ? [...chatContext(st, null).messages, ...chatContext(st, project).messages].sort((a, b) => a.id - b.id)
+    : chatContext(st, null).messages;
   return pool.filter(m => humans.has(m.from) && (m.to === "manager" || m.to === "all")).slice(-8)
     .map(m => `[${m.at.slice(0, 16).replace("T", " ")}] ${m.text.slice(0, 600)}`);
 }
@@ -210,7 +212,7 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
     const out = sp?.read() ?? "";
     for (const c of chanBefore) { // team messages the worker appended → show them in the dashboard feed
       const added = await channelSince(task.team ?? "", c.peer, c.size).catch(() => "");
-      if (added) await withState("dispatcher", "system", s => { addMessage(s, { from: "dispatcher", to: "all", text: `Takım yazışması (${task.team} ↔ ${c.peer}):\n${added.slice(0, 700)}`, ...(task.project ? { project: task.project } : {}) }); }).catch(() => undefined);
+      if (added) await withState("dispatcher", "system", s => { addMessage(storeOf(s), { from: "dispatcher", to: "all", text: `Takım yazışması (${task.team} ↔ ${c.peer}):\n${added.slice(0, 700)}`, ...(task.project ? { project: task.project } : {}) }); }).catch(() => undefined);
     }
     await withState(label, "worker", s => {
       const run = s.runs.find(r => r.id === runId);
@@ -503,7 +505,7 @@ export async function startPlan(projectName: string): Promise<{ ok: boolean; err
         p.planStatus = ok && roadmap ? "ready" : "error"; p.plannedAt = new Date().toISOString();
         p.planNote = ok && roadmap ? `${created} görev oluşturuldu.` : (roadmap ? out.slice(-400) : "Yol haritası dosyası oluşmadı. " + out.slice(-300));
       }
-      addMessage(s, {
+      addMessage(storeOf(s), {
         from: "manager", to: "all", project: projectName,
         text: ok && roadmap ? `"${projectName}" için plan hazır: ${created} görev oluşturuldu. Yol haritası: ${roadmapPath}` : `"${projectName}" planı tamamlanamadı: ${(p?.planNote ?? "").slice(0, 300)}`
       });
@@ -548,7 +550,7 @@ async function maybeStartReview() {
         byProj.set(key, group);
       }
       for (const [p, group] of byProj) {
-        addMessage(st, { from: "manager", to: "all", ...(p ? { project: p } : {}), text: `Otomatik inceleme #${group.join(", #")} için sonuç üretemedi; lütfen elle bakın.` });
+        addMessage(storeOf(st), { from: "manager", to: "all", ...(p ? { project: p } : {}), text: `Otomatik inceleme #${group.join(", #")} için sonuç üretemedi; lütfen elle bakın.` });
       }
     });
   }, proj);
@@ -560,13 +562,14 @@ const chatAttempts = new Map<number, number>(); // newest pending message id →
 async function maybeStartChat() {
   if (managerActive() || Date.now() < managerBackoffUntil) return;
   const s = await readState();
+  const st0 = storeOf(s);
   const humans = new Set(Object.entries(s.agents).filter(([, a]) => a.role === "human").map(([n]) => n));
   const convKeys: (string | null)[] = [null, ...Object.keys(s.projects)];
   let picked: { proj: string | null; pend: Message[]; newest: number; oldest: number; tries: number } | null = null;
   for (const key of convKeys) {
-    const allConv = messagesFor(s, key);
+    const allConv = messagesFor(st0, key);
     const lastReply = Math.max(0, ...allConv.filter(m => m.from === "manager" && m.kind === "chat").map(m => m.id));
-    const pend = chatContext(s, key).messages.filter(m => humans.has(m.from) && m.to === "manager" && m.id > lastReply);
+    const pend = chatContext(st0, key).messages.filter(m => humans.has(m.from) && m.to === "manager" && m.id > lastReply);
     if (!pend.length) continue;
     const newest = pend[pend.length - 1]!.id;
     const tries = chatAttempts.get(newest) ?? 0;
@@ -579,7 +582,7 @@ async function maybeStartChat() {
   chatAttempts.set(newest, tries + 1);
   const fmt = (m: { at: string; from: string; text: string }) => "[" + m.at.slice(0, 16).replace("T", " ") + "] " + m.from + ": " + m.text.slice(0, 600);
   const pendIds = new Set(pend.map(m => m.id));
-  const recent = chatContext(s, proj).messages.filter(m => m.id <= newest && !pendIds.has(m.id)).slice(-6).map(fmt);
+  const recent = chatContext(st0, proj).messages.filter(m => m.id <= newest && !pendIds.has(m.id)).slice(-6).map(fmt);
   let cwd: string;
   let dirs: string[];
   if (proj) {
@@ -617,17 +620,18 @@ async function maybeStartChat() {
   const promptTeams = proj ? Object.fromEntries(Object.entries(s.teams).filter(([, t]) => !t.project || t.project === proj)) : s.teams;
   void executeManager("chat", chatPrompt(pend.map(fmt), recent, promptTasks, s.settings, promptProjects, skills, promptTeams, memoryNote(s, proj), invokedSkillsBlock(invoked, skillDir()) + (s.settings.managerFigma ? figmaBlock(skillDir()) : "")), run.id, cwd, dirs, run.model, s.settings.managerCommands, async (ok, out) => {
     await withState("manager", "manager", st => {
-      const replied = messagesFor(st, proj).filter(m => m.from === "manager" && m.id > newest);
+      const store = storeOf(st);
+      const replied = messagesFor(store, proj).filter(m => m.from === "manager" && m.id > newest);
       if (replied.length) {
-        for (const m of replied) m.kind = "chat";
+        for (const m of replied) store.messages.update(m.id, { kind: "chat" });
         return; // it answered through collab_send_message
       }
       const hasReply = ok && out.trim().length > 0;
       const text = hasReply ? out.trim().slice(-1500) : "Mesajınıza yanıt üretemedim" + (tries + 1 >= 2 ? "." : "; bir kez daha deneyeceğim.");
-      addMessage(st, { from: "manager", to: "all", text, ...(proj ? { project: proj } : {}), ...(hasReply ? { kind: "chat" } : {}) });
+      addMessage(store, { from: "manager", to: "all", text, ...(proj ? { project: proj } : {}), ...(hasReply ? { kind: "chat" } : {}) });
     });
     // /compact: the summary note is written, so older chat can be dropped from the manager's context now
-    if (pend.some(m => m.text.startsWith("[/compact]"))) await withState("manager", "manager", st => { setChatFrom(st, proj, st.nextMessageId); }).catch(() => undefined);
+    if (pend.some(m => m.text.startsWith("[/compact]"))) await withState("manager", "manager", st => { setChatFrom(storeOf(st), proj, st.nextMessageId); }).catch(() => undefined);
   }, proj ?? undefined);
 }
 

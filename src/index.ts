@@ -18,6 +18,7 @@ import { COLLAB_DIR, readState, withState as withStateRaw, depsCreateCycle, TASK
 import { refreshModels, allQualified, parseQualified, validModel } from "./models.js";
 import { readSkillContent, MAX_SKILLS_PER_TASK } from "./skills.js";
 import { addMessage, inboxFor, projectForSender, unreadFor } from "./chat.js";
+import { storeOf } from "./db/json/store.js";
 
 const AGENT_NAME = (process.env.AGENT_NAME ?? `agent-${process.pid}`).trim();
 /** manager: may mark tasks done; worker: must hand finished work to review; peer (default): no restriction. */
@@ -58,7 +59,7 @@ Call this at the beginning of a session and whenever you resume work, so you do 
     const out = await withState(s => {
       const now = Date.now();
       const cursor = s.cursors[AGENT_NAME] ?? 0;
-      const unread = unreadFor(s, AGENT_NAME, cursor, COLLAB_PROJECT).length;
+      const unread = unreadFor(storeOf(s), AGENT_NAME, cursor, COLLAB_PROJECT).length;
       const agents = Object.entries(s.agents).map(([n, a]) => {
         const online = now - Date.parse(a.lastSeen) < ONLINE_WINDOW_MS;
         return `- ${n}${n === AGENT_NAME ? " (you)" : ""}: ${online ? "online" : "idle"} (last seen ${a.lastSeen})`;
@@ -88,7 +89,10 @@ Examples: to="antigravity", text="API layer is done, please write the UI"; to="a
     }),
     annotations: RW
   }, async ({ text: body, to }) => {
-    const m = await withState(s => addMessage(s, { from: AGENT_NAME, to, text: body, project: projectForSender(s, AGENT_NAME, COLLAB_PROJECT), ...(COLLAB_CHAT ? { kind: "chat" } : {}) }));
+    const m = await withState(s => {
+      const st = storeOf(s);
+      return addMessage(st, { from: AGENT_NAME, to, text: body, project: projectForSender(st, AGENT_NAME, COLLAB_PROJECT), ...(COLLAB_CHAT ? { kind: "chat" } : {}) });
+    });
     return text(`Sent message #${m.id} to ${m.to}.`);
   });
 
@@ -104,10 +108,11 @@ Set unread_only=false to review recent history (does not move your read cursor).
     annotations: { ...RW, idempotentHint: false }
   }, async ({ unread_only, limit }) => {
     const out = await withState(s => {
+      const st = storeOf(s);
       const cursor = s.cursors[AGENT_NAME] ?? 0;
       const msgs = (unread_only
-        ? unreadFor(s, AGENT_NAME, cursor, COLLAB_PROJECT)
-        : inboxFor(s, AGENT_NAME, COLLAB_PROJECT)
+        ? unreadFor(st, AGENT_NAME, cursor, COLLAB_PROJECT)
+        : inboxFor(st, AGENT_NAME, COLLAB_PROJECT)
       ).slice(-limit);
       if (unread_only && msgs.length) s.cursors[AGENT_NAME] = Math.max(cursor, ...msgs.map(m => m.id));
       return msgs.length ? msgs.map(fmtMsg).join("\n") : unread_only ? "No unread messages." : "No messages yet.";
@@ -339,7 +344,7 @@ If it returns "Nothing new", simply call it again.`,
     for (;;) {
       const s = await readState();
       const cursor = s.cursors[AGENT_NAME] ?? 0;
-      const unread = unreadFor(s, AGENT_NAME, cursor, COLLAB_PROJECT);
+      const unread = unreadFor(storeOf(s), AGENT_NAME, cursor, COLLAB_PROJECT);
       const mine = s.tasks.filter(t => t.assignee === AGENT_NAME && (t.status === "todo" || (ROLE === "manager" && t.status === "review")));
       const pool = ROLE === "worker" ? s.tasks.filter(t => t.assignee === null && t.status === "todo") : [];
       const review = ROLE === "manager" ? s.tasks.filter(t => t.status === "review") : [];
