@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import * as z from "zod/v4";
 import { f, json, readJson, type Env } from "../body.js";
-import { INDEX_JS, MODEL_LABEL_RE, NAME_RE, RESERVED, actStore } from "../runtime.js";
+import { INDEX_JS, MODEL_LABEL_RE, NAME_RE, RESERVED, act } from "../runtime.js";
 import { COLLAB_DIR, type Profile } from "../../store.js";
 import { read } from "../../db/tx.js";
 
@@ -45,7 +45,7 @@ profilesRoutes.post("/api/profile", async c => {
   if (!b.model || !MODEL_LABEL_RE.test(b.model)) return json(c, 400, { error: "Model adı gerekli (harf, rakam, . _ : / - ve boşluk)." });
   const skills = Array.isArray(b.skills) ? b.skills.filter((x): x is string => typeof x === "string").slice(0, 50) : [];
   const project = b.project || undefined;
-  const out = await actStore(st => {
+  const out = await act(st => {
     const prev = st.profiles.get(b.name);
     const p: Profile = {
       name: b.name, model: b.model, mode: "manual", enabled: b.enabled === false ? false : true, skills, useWorktree: false,
@@ -60,6 +60,6 @@ profilesRoutes.post("/api/profile", async c => {
 
 profilesRoutes.post("/api/profile/delete", async c => {
   const b = await readJson(c, ProfileDeleteBody);
-  await actStore(st => { st.profiles.delete(b.name); });
+  await act(st => { st.profiles.delete(b.name); });
   return json(c, 200, { ok: true });
 });

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import * as z from "zod/v4";
 import { bad, f, json, readJson, text, trimText, type Env } from "../body.js";
-import { BUILD_ID, DISPLAY_NAME, HUMAN, VERSION, actStore, cpuPct, viewer } from "../runtime.js";
+import { BUILD_ID, DISPLAY_NAME, HUMAN, VERSION, act, cpuPct, viewer } from "../runtime.js";
 import { COLLAB_DIR, LEVELS, type Engine } from "../../store.js";
 import { abandonTaskRuns, isRunning, managerActive, startPlan, stopAll, stopRun } from "../../dispatcher.js";
 import { CLAUDE_ALIASES, allQualified, refreshModels, validModel } from "../../models.js";
@@ -98,7 +98,7 @@ async function runCommand(cmdText: string, project?: string): Promise<{ text: st
     }
     case "duraklat": case "pause": {
       const now = ["simdi", "now"].includes(fold(arg));
-      await actStore(st => {
+      await act(st => {
         const settings = st.settings.get();
         settings.paused = true;
         settings.pausedAt = new Date().toISOString();
@@ -112,7 +112,7 @@ async function runCommand(cmdText: string, project?: string): Promise<{ text: st
       return { text: now ? `Duraklatıldı; ${stopped} çalışma durduruldu, görevler yapılacaklara döndü.` : "Duraklatıldı: yeni iş başlamayacak; çalışanlar bitince duracak." };
     }
     case "devam": case "resume": {
-      await actStore(st => {
+      await act(st => {
         const settings = st.settings.get();
         settings.paused = false;
         delete settings.pausedAt;
@@ -126,7 +126,7 @@ async function runCommand(cmdText: string, project?: string): Promise<{ text: st
       return { text: r.ok ? `"${arg}" için plan başlatıldı.` : "Plan başlatılamadı: " + r.error };
     }
     case "triyaj": case "triage": {
-      const n = await actStore(st => {
+      const n = await act(st => {
         const blocked = st.tasks.list({ status: "blocked" });
         for (const t of blocked) st.tasks.update(t.id, { triages: 0, triagedLog: undefined });
         return blocked.length;
@@ -137,7 +137,7 @@ async function runCommand(cmdText: string, project?: string): Promise<{ text: st
       const id = Number(arg);
       if (!Number.isInteger(id) || !s.tasks.some(t => t.id === id)) return { text: "Kullanım: /yeniden <görev no>" };
       abandonTaskRuns(id);
-      await actStore(st => {
+      await act(st => {
         const now = new Date().toISOString();
         st.tasks.update(id, { status: "todo", assignee: null, attemptsSince: st.runs.nextId(), updatedAt: now });
         st.tasks.addLog(id, { by: HUMAN, at: now, note: "Komutla yeniden açıldı." });
@@ -148,7 +148,7 @@ async function runCommand(cmdText: string, project?: string): Promise<{ text: st
       const nm = /^(\d+)\s+([\s\S]+)$/.exec(arg);
       if (!nm || !s.tasks.some(t => t.id === Number(nm[1]))) return { text: "Kullanım: /not <görev no> <metin>" };
       const id = Number(nm[1]), note = nm[2]!.slice(0, 2000);
-      await actStore(st => {
+      await act(st => {
         const now = new Date().toISOString();
         st.tasks.addLog(id, { by: HUMAN, at: now, note });
         st.tasks.update(id, { updatedAt: now });
@@ -158,7 +158,7 @@ async function runCommand(cmdText: string, project?: string): Promise<{ text: st
     case "model": {
       const a = fold(arg);
       if (!CLAUDE_ALIASES.includes(a)) return { text: "Kullanım: /model <haiku|sonnet|opus>[-low|-medium|-high|-xhigh|-max] (ör. opus-high). Şu an: " + s.settings.manager.model };
-      await actStore(st => {
+      await act(st => {
         const settings = st.settings.get();
         settings.manager.model = a;
         st.settings.set(settings);
@@ -168,7 +168,7 @@ async function runCommand(cmdText: string, project?: string): Promise<{ text: st
     case "dil": case "lang": {
       const a = fold(arg);
       if (a !== "tr" && a !== "en") return { text: "Kullanım: /dil <tr|en>. Şu an: " + s.settings.language };
-      await actStore(st => {
+      await act(st => {
         const settings = st.settings.get();
         settings.language = a as "tr" | "en";
         st.settings.set(settings);
@@ -245,7 +245,7 @@ systemRoutes.post("/api/transcribe", async c => { // raw recorded audio from the
 systemRoutes.post("/api/pause", async c => {
   const b = await readJson(c, PauseBody);
   const now = b.mode === "now";
-  await actStore(st => {
+  await act(st => {
     const settings = st.settings.get();
     settings.paused = true;
     settings.pausedAt = new Date().toISOString();
@@ -265,7 +265,7 @@ systemRoutes.post("/api/pause", async c => {
 
 systemRoutes.post("/api/resume", async c => {
   await readJson(c, ResumeBody);
-  await actStore(st => {
+  await act(st => {
     const settings = st.settings.get();
     settings.paused = false;
     delete settings.pausedAt;
@@ -283,10 +283,10 @@ systemRoutes.post("/api/command", async c => {
   const reply = await runCommand(b.text, project);
   const scope = project ? { project } : {};
   if (reply.skill) { // /<skill-name> ...: the user's own message goes to the manager, which applies the skill
-    await actStore(st => { addMessage(st, { from: HUMAN, to: "manager", text: reply.toManager!, ...scope }); });
+    await act(st => { addMessage(st, { from: HUMAN, to: "manager", text: reply.toManager!, ...scope }); });
     return json(c, 200, { ok: true, skill: reply.skill });
   }
-  await actStore(st => {
+  await act(st => {
     addMessage(st, { from: HUMAN, to: "dispatcher", text: b.text, ...scope });
     addMessage(st, { from: "dispatcher", to: "all", text: reply.text, ...scope });
     if (reply.toManager) addMessage(st, { from: HUMAN, to: "manager", text: reply.toManager, ...scope });
@@ -307,7 +307,7 @@ systemRoutes.post("/api/message", async c => {
   if (!b.text) return bad(c, "text required");
   const project = b.project || undefined;
   if (project && !(await read(st => !!st.projects.get(project)))) return bad(c, `Bilinmeyen proje: ${project}`);
-  const id = await actStore(st => addMessage(st, { from: HUMAN, to, text: b.text, ...(project ? { project } : {}) }).id);
+  const id = await act(st => addMessage(st, { from: HUMAN, to, text: b.text, ...(project ? { project } : {}) }).id);
   return json(c, 200, { ok: true, id });
 });
 
@@ -342,7 +342,7 @@ systemRoutes.post("/api/settings", async c => {
   }
   const permRaw = b.permission, perm = (permRaw === "edits" || permRaw === "sandbox" || permRaw === "full") ? permRaw : undefined;
   if (permRaw && !perm) return bad(c, "İzin modu: edits, sandbox veya full.");
-  await actStore(st => {
+  await act(st => {
     const settings = st.settings.get();
     Object.assign(settings.team, nextTeam);
     if (mgrModel) settings.manager.model = mgrModel;

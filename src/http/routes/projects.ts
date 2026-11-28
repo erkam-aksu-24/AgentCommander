@@ -3,7 +3,7 @@ import path from "node:path";
 import { Hono } from "hono";
 import * as z from "zod/v4";
 import { bad, f, json, readJson, trimText, type Env } from "../body.js";
-import { FILE_RE, MAX_UPLOAD, PROJECT_RE, actStore } from "../runtime.js";
+import { FILE_RE, MAX_UPLOAD, PROJECT_RE, act } from "../runtime.js";
 import { longPath, type DraftTeam, type InterviewDraft } from "../../store.js";
 import { inboxDir, isRunning, listRequirementFiles, startInterviewTurn, startPlan, stopRun } from "../../dispatcher.js";
 import { INTERVIEW_FILES, checkDraftTeams, checkInterviewFiles, conflictingTeams, validateAnswers, writeInterviewFiles } from "../../interview.js";
@@ -112,7 +112,7 @@ projectsRoutes.post("/api/project", async c => {
   const brief = b.brief;
   const fullPath = longPath(path.resolve(dir));
   const lines = await readChatLines(fullPath);
-  await actStore(store => {
+  await act(store => {
     const proj = { ...(store.projects.get(name) ?? {}), name, path: fullPath, git, ...(brief ? { brief } : {}) };
     store.projects.put(name, proj);
     restoreProjectChat(store, proj, lines);
@@ -122,7 +122,7 @@ projectsRoutes.post("/api/project", async c => {
 
 projectsRoutes.post("/api/project/brief", async c => {
   const b = await readJson(c, ProjectBriefBody);
-  const ok = await actStore(st => {
+  const ok = await act(st => {
     const p = st.projects.get(b.name);
     if (!p) return false;
     if (typeof b.brief === "string") { const v = trimText(b.brief, 8000); if (v) p.brief = v; else delete p.brief; }
@@ -136,7 +136,7 @@ projectsRoutes.post("/api/project/brief", async c => {
 projectsRoutes.post("/api/project/interview/start", async c => {
   const { name } = await readJson(c, ProjectInterviewStartBody);
   const now = new Date().toISOString();
-  const prep = await actStore(st => {
+  const prep = await act(st => {
     const p = st.projects.get(name);
     if (!p) return { ok: false as const, err: 404 as const, msg: "project not found" };
     if (p.interview?.status === "thinking" || p.interview?.status === "asking") return { ok: false as const, err: 400 as const, msg: "Konuşma zaten sürüyor." };
@@ -148,7 +148,7 @@ projectsRoutes.post("/api/project/interview/start", async c => {
   if (!prep.ok) return json(c, prep.err, { error: prep.msg });
   const r = await startInterviewTurn(name);
   if (!r.ok) {
-    await actStore(st => {
+    await act(st => {
       const p = st.projects.get(name);
       if (!p || p.interview?.startedAt !== now || p.interview.runId !== undefined) return;
       if (prep.prev) p.interview = prep.prev; else delete p.interview;
@@ -163,7 +163,7 @@ projectsRoutes.post("/api/project/interview/answer", async c => {
   const b = await readJson(c, ProjectInterviewAnswerBody);
   const name = b.name;
   const finish = b.finish;
-  const prep = await actStore(st => {
+  const prep = await act(st => {
     const p = st.projects.get(name);
     if (!p) return { ok: false as const, err: 404 as const, msg: "project not found" };
     const iv = p.interview;
@@ -185,7 +185,7 @@ projectsRoutes.post("/api/project/interview/answer", async c => {
   if (!prep.ok) return json(c, prep.err, { error: prep.msg });
   const r = await startInterviewTurn(name);
   if (!r.ok) {
-    await actStore(st => {
+    await act(st => {
       const p = st.projects.get(name);
       const iv = p?.interview;
       if (!p || !iv || iv.turns.length - 1 !== prep.idx || iv.runId !== undefined) return;
@@ -254,7 +254,7 @@ projectsRoutes.post("/api/project/interview/apply", async c => {
     if ("missing" in wr) return bad(c, `Proje klasörü bulunamadı: ${proj.path}`);
     return json(c, 409, { error: `Şu dosyalar/takımlar zaten var: ${wr.exists.join(", ")}`, exists: wr.exists, existsTeams: [] });
   }
-  const wrote = await actStore(st => {
+  const wrote = await act(st => {
     const p = st.projects.get(name);
     if (!p) return false;
     if (draft.brief) p.brief = draft.brief; else delete p.brief;
@@ -297,7 +297,7 @@ projectsRoutes.post("/api/project/interview/apply", async c => {
 
 projectsRoutes.post("/api/project/interview/cancel", async c => {
   const { name } = await readJson(c, ProjectInterviewCancelBody);
-  const canceled = await actStore(st => {
+  const canceled = await act(st => {
     const p = st.projects.get(name);
     if (!p) return null;
     const runId = p.interview?.runId;
@@ -312,7 +312,7 @@ projectsRoutes.post("/api/project/interview/cancel", async c => {
 
 projectsRoutes.post("/api/project/delete", async c => {
   const { name } = await readJson(c, ProjectDeleteBody);
-  await actStore(st => {
+  await act(st => {
     st.projects.delete(name);
     for (const [key, p] of Object.entries(st.profiles.all())) {
       if (p.project !== name) continue;

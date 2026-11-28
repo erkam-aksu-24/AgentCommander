@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import * as z from "zod/v4";
 import { bad, f, json, readJson, type Env } from "../body.js";
-import { DISPLAY_NAME, actStore } from "../runtime.js";
+import { DISPLAY_NAME, act } from "../runtime.js";
 import type { State } from "../../store.js";
 import { appendChannel, bridgeOwner, checkTeam, ensureBridge, readBridge } from "../../teams.js";
 import { read } from "../../db/tx.js";
@@ -44,7 +44,7 @@ teamsRoutes.post("/api/team", async c => {
   const err = checkTeam(teams, knownSkills, { name, startAfter, skills });
   if (err) return bad(c, err);
   if (!hasProject) return bad(c, "Bilinmeyen proje: " + project);
-  const existingPeers = await actStore(st => {
+  const existingPeers = await act(st => {
     const prev = st.teams.get(name);
     st.teams.put(name, {
       name,
@@ -65,7 +65,7 @@ teamsRoutes.post("/api/team", async c => {
 
 teamsRoutes.post("/api/team/delete", async c => {
   const { name } = await readJson(c, TeamDeleteBody);
-  await actStore(st => {
+  await act(st => {
     st.teams.delete(name);
     for (const [key, t] of Object.entries(st.teams.all())) {
       const startAfter = t.startAfter.filter(n => n !== name);

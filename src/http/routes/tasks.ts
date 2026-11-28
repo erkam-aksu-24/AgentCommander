@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import * as z from "zod/v4";
 import { bad, f, json, readJson, trimText, type Env } from "../body.js";
-import { HUMAN, PRIORITIES, actStore } from "../runtime.js";
+import { HUMAN, PRIORITIES, act } from "../runtime.js";
 import { TASK_STATUSES, depsCreateCycle, type Task, type TaskStatus } from "../../store.js";
 import { abandonTaskRuns } from "../../dispatcher.js";
 import { parseQualified, refreshModels, validModel } from "../../models.js";
@@ -52,7 +52,7 @@ tasksRoutes.post("/api/task", async c => {
     const q = parseQualified(model);
     if (!q || !validModel(q.engine, q.model, await refreshModels(HUMAN))) return bad(c, "Bilinmeyen model: " + model);
   }
-  const id = await actStore(st => {
+  const id = await act(st => {
     const now = new Date().toISOString();
     return st.tasks.insert({
       title: b.title,
@@ -78,7 +78,7 @@ tasksRoutes.post("/api/task/delete", async c => {
   const b = await readJson(c, TaskDeleteBody);
   const id = Number(b.id);
   abandonTaskRuns(id); // stop its worker first, so the run's end does not touch a task that is gone
-  const r = await actStore(st => st.tasks.delete(id));
+  const r = await act(st => st.tasks.delete(id));
   return r ? json(c, 200, { ok: true }) : json(c, 404, { error: "task not found" });
 });
 
@@ -111,7 +111,7 @@ tasksRoutes.post("/api/task/:id{[0-9]+}", async c => {
     const q = parseQualified(modelV);
     if (!q || !validModel(q.engine, q.model, await refreshModels(HUMAN))) return bad(c, "Bilinmeyen model: " + modelV);
   }
-  const r = await actStore(st => {
+  const r = await act(st => {
     const t = st.tasks.get(id);
     if (!t) return { err: 404 as const, msg: "task not found" };
     if (hasDeps && depIds.length) {

@@ -1,12 +1,10 @@
 /**
- * Shared state store used by both the MCP server (index.ts) and the dashboard (dashboard.ts).
- * One JSON file, guarded by a cross-process lock; writes are atomic (tmp + rename).
+ * Shared state types, defaults, and pure helpers used by both the MCP server (index.ts) and the dashboard (dashboard.ts).
+ * State is reached through src/db/tx.ts (`read` / `write`).
  */
 import { realpathSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { collectAppends, flushAppends, queueAppend } from "./db/appendQueue.js";
-import { readLegacy, saveLegacy, withLegacyLock } from "./db/legacy.js";
 
 /** Long-form path: Windows 8.3 short names ("ERKAM~1") make Claude Code's permission check treat the folder as suspicious and demand manual approval. */
 export function longPath(p: string): string { try { return realpathSync.native(p); } catch { return p; } }
@@ -187,28 +185,4 @@ export function removeTask(s: { tasks: { id: number; dependsOn?: number[] }[] },
     if (!t.dependsOn.length) delete t.dependsOn;
   }
   return true;
-}
-
-/** Lock-free read (writes are atomic renames, so a read always sees a complete file). Does not mark presence. */
-export async function readState(): Promise<State> {
-  const s = await readLegacy(COLLAB_DIR);
-  const now = Date.now();
-  for (const [p, l] of Object.entries(s.locks)) if (l.expiresAt <= now) delete s.locks[p];
-  return s;
-}
-
-export { queueAppend };
-
-/** Run `fn` on the freshest state under the cross-process lock, then persist. Marks `actor` as seen. */
-export async function withState<T>(actor: string, role: string | undefined, fn: (s: State) => T): Promise<T> {
-  return withLegacyLock(COLLAB_DIR, async () => {
-    const state = await readLegacy(COLLAB_DIR);
-    const now = Date.now();
-    for (const [p, l] of Object.entries(state.locks)) if (l.expiresAt <= now) delete state.locks[p];
-    state.agents[actor] = { lastSeen: new Date().toISOString(), ...(role ? { role } : {}) };
-    const { result, items } = collectAppends(() => fn(state));
-    await saveLegacy(COLLAB_DIR, state);
-    await flushAppends(items);
-    return result;
-  });
 }

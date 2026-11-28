@@ -11,12 +11,12 @@ import http from "node:http";
 import { RequestError, getRequestListener } from "@hono/node-server";
 import { createApp } from "./http/app.js";
 import { PORT, PREVIEW_PORT, viewer, preview } from "./http/runtime.js";
-import { COLLAB_DIR, readState, withState } from "./store.js";
+import { COLLAB_DIR } from "./store.js";
 import { startDispatcher, activeRunCount, setHoldNewWork } from "./dispatcher.js";
 import { sttStop } from "./stt.js";
 import { staticFile } from "./changes.js";
 import { hasMessages, readChatLines, restoreProjectChat } from "./chat.js";
-import { storeOf } from "./db/json/store.js";
+import { read, write } from "./db/tx.js";
 
 function previewReply(res: http.ServerResponse, code: number, body: string, type = "text/plain") {
   res.writeHead(code, { "Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
@@ -73,19 +73,13 @@ const errorHandler = (err: unknown): Response =>
 const server = http.createServer({ requireHostHeader: false }, getRequestListener(createApp().fetch, { errorHandler }));
 
 async function restoreAllProjectChats(): Promise<void> {
-  const s0 = await readState();
-  const st0 = storeOf(s0);
-  const entries = await Promise.all(
-    Object.values(s0.projects)
-      .filter(p => !hasMessages(st0, p.name))
-      .map(async p => ({ name: p.name, lines: await readChatLines(p.path) }))
-  );
+  const empty = await read(st => Object.values(st.projects.all()).filter(p => !hasMessages(st, p.name)));
+  const entries = await Promise.all(empty.map(async p => ({ name: p.name, lines: await readChatLines(p.path) })));
   const nonEmpty = entries.filter(e => e.lines.length > 0);
   if (!nonEmpty.length) return;
-  await withState("dispatcher", "system", s => {
-    const st = storeOf(s);
+  await write("dispatcher", "system", st => {
     for (const { name, lines } of nonEmpty) {
-      const p = s.projects[name];
+      const p = st.projects.get(name);
       if (p) restoreProjectChat(st, p, lines);
     }
   });

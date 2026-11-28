@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import * as z from "zod/v4";
 import { f, json, readJson, type Env } from "../body.js";
-import { HUMAN, actStore } from "../runtime.js";
+import { HUMAN, act } from "../runtime.js";
 import { saveSkill, deleteSkill, readSkillContent, SKILL_NAME_RE } from "../../skills.js";
 import { syncClaudeSkills } from "../../skillsync.js";
 import { read } from "../../db/tx.js";
@@ -54,7 +54,7 @@ skillsRoutes.post("/api/skill", async c => {
 skillsRoutes.post("/api/skill/targets", async c => {
   const b = await readJson(c, SkillTargetsBody);
   const levels = Array.isArray(b.levels) ? [...new Set((b.levels as unknown[]).map(Number).filter(n => Number.isInteger(n) && n >= 1 && n <= 6))].sort() : undefined;
-  const ok = await actStore(st => {
+  const ok = await act(st => {
     const k = st.skills.get(b.name);
     if (!k) return false;
     if (b.global !== undefined) k.global = b.global;
@@ -68,7 +68,7 @@ skillsRoutes.post("/api/skill/targets", async c => {
 
 skillsRoutes.post("/api/skill/global", async c => {
   const b = await readJson(c, SkillGlobalBody);
-  const ok = await actStore(st => {
+  const ok = await act(st => {
     const k = st.skills.get(b.name);
     if (!k) return false;
     k.global = b.global;

@@ -6,7 +6,8 @@
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { COLLAB_DIR, readState } from "./store.js";
+import { read } from "./db/tx.js";
+import { COLLAB_DIR } from "./store.js";
 import { saveSkill, SKILL_NAME_RE } from "./skills.js";
 
 export interface Found { name: string; description: string; source: string; content: string; refs: { name: string; content: string }[]; /** the older <plugin>-<skill> spelling, so an earlier import is not duplicated */ alt?: string }
@@ -130,7 +131,7 @@ async function importSkill(actor: string, f: Found, have: Record<string, unknown
 
 /** Adds the skills (and their references) that the library does not have yet. Manual: the "/senkronla" command and the sync button. */
 export async function syncClaudeSkills(actor: string, opts: { dry?: boolean } = {}): Promise<{ added: string[]; present: number; refs: number }> {
-  const have = (await readState()).skills;
+  const have = await read(st => st.skills.all());
   const found = await discoverClaudeSkills();
   const added: string[] = [];
   let present = 0, refs = 0;
@@ -154,7 +155,7 @@ export async function autoSyncClaudeSkills(actor: string): Promise<string[]> {
   if (autoRunning) return [];
   autoRunning = true;
   try {
-    const have = (await readState()).skills;
+    const have = await read(st => st.skills.all());
     const saved = await readSeen();
     const seen = new Set(saved ?? Object.keys(have));
     const before = seen.size;

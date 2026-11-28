@@ -5,7 +5,8 @@
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { COLLAB_DIR, readState, withState, type Skill, type State, type Task } from "./store.js";
+import { read, write } from "./db/tx.js";
+import { COLLAB_DIR, type Skill, type State, type Task } from "./store.js";
 
 const DIR = path.join(COLLAB_DIR, "skills");
 export const SKILL_NAME_RE = /^[\w. -]{1,60}$/;
@@ -25,36 +26,54 @@ export async function saveSkill(
 ): Promise<void> {
   await fs.mkdir(DIR, { recursive: true });
   await fs.writeFile(skillFile(s.name), s.content, "utf8");
-  await withState(actor, undefined, st => {
-    const prev = st.skills[s.name];
-    st.skills[s.name] = {
+  await write(actor, undefined, st => {
+    const prev = st.skills.get(s.name);
+    st.skills.put(s.name, {
       name: s.name, global: s.global, updatedAt: new Date().toISOString(), size: Buffer.byteLength(s.content, "utf8"),
       ...((s.description ?? prev?.description) ? { description: s.description ?? prev?.description } : {}),
       ...((s.source ?? prev?.source) ? { source: s.source ?? prev?.source } : {}),
       ...(prev?.levels?.length ? { levels: prev.levels } : {}), ...(prev?.manager ? { manager: true } : {})
-    };
+    });
   });
 }
 
 export async function deleteSkill(actor: string, name: string): Promise<void> {
   await fs.rm(skillFile(name), { force: true });
-  await withState(actor, undefined, st => {
-    delete st.skills[name];
-    for (const p of Object.values(st.profiles)) p.skills = p.skills.filter(x => x !== name);
-    for (const t of st.tasks) if (t.skills) t.skills = t.skills.filter(x => x !== name);
-    for (const tm of Object.values(st.teams)) tm.skills = tm.skills.filter(x => x !== name);
+  await write(actor, undefined, st => {
+    st.skills.delete(name);
+    for (const [key, p] of Object.entries(st.profiles.all())) {
+      const skills = p.skills.filter(x => x !== name);
+      if (skills.length !== p.skills.length) {
+        p.skills = skills;
+        st.profiles.put(key, p);
+      }
+    }
+    for (const t of st.tasks.list()) {
+      if (t.skills?.includes(name)) st.tasks.update(t.id, { skills: t.skills.filter(x => x !== name) });
+    }
+    for (const [key, tm] of Object.entries(st.teams.all())) {
+      const skills = tm.skills.filter(x => x !== name);
+      if (skills.length !== tm.skills.length) {
+        tm.skills = skills;
+        st.teams.put(key, tm);
+      }
+    }
   });
 }
 
 /** Older versions stored the body inside state.json; move it to a file. Idempotent and cheap when there is nothing to do. */
 export async function migrateLegacySkills(actor: string): Promise<number> {
-  const s = await readState();
-  const legacy = Object.values(s.skills).filter(k => typeof k.content === "string");
+  const legacy = await read(st => Object.values(st.skills.all()).filter(k => typeof k.content === "string"));
   if (!legacy.length) return 0;
   await fs.mkdir(DIR, { recursive: true });
   for (const k of legacy) await fs.writeFile(skillFile(k.name), k.content as string, "utf8");
-  await withState(actor, undefined, st => {
-    for (const k of Object.values(st.skills)) if (typeof k.content === "string") { k.size = Buffer.byteLength(k.content, "utf8"); delete k.content; }
+  await write(actor, undefined, st => {
+    for (const [key, k] of Object.entries(st.skills.all())) {
+      if (typeof k.content !== "string") continue;
+      k.size = Buffer.byteLength(k.content, "utf8");
+      delete k.content;
+      st.skills.put(key, k);
+    }
   });
   return legacy.length;
 }

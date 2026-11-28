@@ -7,7 +7,8 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { readState, withState, type Engine, type ModelInfo, type Settings } from "./store.js";
+import { read, write } from "./db/tx.js";
+import type { Engine, ModelInfo, Settings } from "./store.js";
 
 const MODELS_TTL_MS = 10 * 60_000;
 export const MODEL_ID_RE = /^[A-Za-z0-9._:/-]{1,80}$/;
@@ -65,12 +66,17 @@ export function fetchModels(): Promise<ModelInfo[]> {
 
 /** Cached `agy models`; refreshes when stale (or `force`). Returns the cache if agy is unavailable. */
 export async function refreshModels(actor: string, force = false): Promise<ModelInfo[]> {
-  const s = await readState();
-  const fresh = s.settings.models.length > 0 && Date.now() - (s.settings.modelsAt ?? 0) < MODELS_TTL_MS;
-  if (fresh && !force) return s.settings.models;
+  const settings = await read(st => st.settings.get());
+  const fresh = settings.models.length > 0 && Date.now() - (settings.modelsAt ?? 0) < MODELS_TTL_MS;
+  if (fresh && !force) return settings.models;
   const models = await fetchModels();
-  if (!models.length) return s.settings.models;
-  await withState(actor, undefined, st => { st.settings.models = models; st.settings.modelsAt = Date.now(); });
+  if (!models.length) return settings.models;
+  await write(actor, undefined, st => {
+    const next = st.settings.get();
+    next.models = models;
+    next.modelsAt = Date.now();
+    st.settings.set(next);
+  });
   return models;
 }
 
