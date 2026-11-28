@@ -17,7 +17,7 @@
 .agw{padding:8px 12px 12px;display:flex;flex-direction:column;gap:6px}
 .agw .h{display:flex;justify-content:space-between;align-items:center;padding:0 4px}.agw .h .on{display:flex;gap:4px;align-items:center;font:400 10px/15px var(--mono);color:var(--grn)}
 .agrow{display:flex;justify-content:space-between;align-items:center;gap:8px;background:rgba(22,27,34,.7);border:1px solid var(--line);border-radius:6px;padding:7px 9px}
-.agrow.off .nm,.agrow.off .md{color:var(--mut)}.agrow .nm{display:flex;gap:8px;align-items:center;min-width:0;font:500 11px/16.5px var(--sans);color:var(--fg2)}
+.agrow .nm{display:flex;gap:8px;align-items:center;min-width:0;font:500 11px/16.5px var(--sans);color:var(--fg2)}
 .agrow .nm span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.agrow .md{font:400 10px/13.5px var(--mono);color:var(--mut2);max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bot{border-top:1px solid var(--line);padding:13px 12px 12px;display:flex;flex-direction:column;gap:8px}
 .conn{display:flex;justify-content:space-between;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:5px 9px}

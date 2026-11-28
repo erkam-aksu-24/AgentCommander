@@ -40,7 +40,7 @@ export function App() {
   // Record<ViewId, ...>: adding a ViewId without a screen fails the build.
   const screens: Record<ViewId, ReactNode> = {
     board: <BoardView projFilter={projFilter} />,
-    projects: <ProjectsView onShowOnBoard={n => { setProjFilter(n); location.hash = "board"; }} />,
+    projects: <ProjectsView projFilter={projFilter} onShowOnBoard={n => { setProjFilter(n); location.hash = "board"; }} />,
     teams: <TeamsView />,
     team: <ModelsView />,
     skills: <SkillsView />,
@@ -58,7 +58,7 @@ export function App() {
           <PauseBar />
           {screens[view]}
         </main>
-        <RightPanel />
+        <RightPanel projFilter={projFilter} />
       </div>
     </>
   );

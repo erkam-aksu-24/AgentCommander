@@ -3,8 +3,9 @@ import { useApp } from "../api/AppState";
 import { useToast } from "../components/Toast";
 import { commandHints } from "../features/commands/commands";
 import { useMic } from "../features/mic/useMic";
+import { composerPlaceholder } from "../lib/message";
 
-export function Composer() {
+export function Composer({ project }: { project: string }) {
   const { state, act } = useApp();
   const [text, setText] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -21,8 +22,9 @@ export function Composer() {
     mic.stop();
     if (!t) return;
     setText("");
-    if (t.startsWith("/")) void act("/api/command", { text: t }, { quiet: true });
-    else void act("/api/message", { to: "manager", text: t }, { quiet: true });
+    const extra = project ? { project } : {};
+    if (t.startsWith("/")) void act("/api/command", { text: t, ...extra }, { quiet: true });
+    else void act("/api/message", { to: "manager", text: t, ...extra }, { quiet: true });
   };
 
   return (
@@ -36,7 +38,7 @@ export function Composer() {
         ))}
       </div>
       <div className="row2">
-        <input ref={inputRef} className="inp" name="text" placeholder={mic.busy ? "Çözümleniyor…" : "Üst ajana yazın veya / ile komut verin..."} required maxLength={8000} autoComplete="off" value={text} onChange={e => setText(e.target.value)} />
+        <input ref={inputRef} className="inp" name="text" placeholder={mic.busy ? "Çözümleniyor…" : composerPlaceholder(project)} required maxLength={8000} autoComplete="off" value={text} onChange={e => setText(e.target.value)} />
         <button
           className="mic" type="button" hidden={!mic.visible} disabled={mic.busy} onClick={mic.toggle}
           aria-label={mic.listening ? "Dinlemeyi bitir" : "Sesle yaz"} aria-pressed={mic.listening}

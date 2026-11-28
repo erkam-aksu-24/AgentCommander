@@ -87,3 +87,18 @@ export function startCycle(teams: Record<string, Team>, name: string, startAfter
   };
   return startAfter.some(walk);
 }
+
+/** Validates a team's name, skill references, startAfter targets and cycle; returns a Turkish error message or null when valid. */
+export function checkTeam(
+  teams: Record<string, Team>,
+  skills: Record<string, unknown>,
+  t: { name: string; startAfter: string[]; skills: string[] }
+): string | null {
+  if (!TEAM_NAME_RE.test(t.name)) return "Takım adı: en fazla 40 karakter (harf, rakam, boşluk, . _ -).";
+  const unknownSkill = t.skills.filter(n => !Object.hasOwn(skills, n) || skills[n] === undefined);
+  if (unknownSkill.length) return "Bilinmeyen beceri: " + unknownSkill.slice(0, 5).join(", ");
+  const unknownTeam = t.startAfter.filter(n => !Object.hasOwn(teams, n) || teams[n] === undefined);
+  if (unknownTeam.length) return "Bilinmeyen takım: " + unknownTeam.join(", ");
+  if (startCycle(teams, t.name, t.startAfter)) return "Başlama sırası döngü oluşturuyor (A, B'yi; B de A'yı bekliyor).";
+  return null;
+}

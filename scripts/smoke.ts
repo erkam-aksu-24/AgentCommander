@@ -3,7 +3,7 @@
  * and verifies they really share state. Run: npm run build && npm run smoke
  */
 import { strict as assert } from "node:assert";
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/client";
@@ -11,11 +11,11 @@ import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotoc
 
 const dir = mkdtempSync(path.join(os.tmpdir(), "collab-smoke-"));
 
-async function connect(agent: string, role = "peer"): Promise<Client> {
+async function connect(agent: string, role = "peer", extraEnv: Record<string, string> = {}): Promise<Client> {
   const c = new Client({ name: `smoke-${agent}`, version: "1.0.0" });
   await c.connect(new StdioClientTransport({
     command: "node", args: ["dist/index.js"],
-    env: { ...getDefaultEnvironment(), COLLAB_DIR: dir, AGENT_NAME: agent, ROLE: role }
+    env: { ...getDefaultEnvironment(), COLLAB_DIR: dir, AGENT_NAME: agent, ROLE: role, ...extraEnv }
   }));
   return c;
 }
@@ -271,7 +271,6 @@ await mgr.close();
 // live changes: git change list + diff, and the static preview's path safety
 const { resolveSource, listChanges, fileDiff, staticFile } = await import("../dist/changes.js");
 const { execFileSync } = await import("node:child_process");
-const { mkdirSync, writeFileSync } = await import("node:fs");
 const repo = path.join(dir, "chg-repo");
 mkdirSync(repo, { recursive: true });
 const g = (...a: string[]) => execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd: repo, stdio: "pipe" });
@@ -354,4 +353,236 @@ r = await call(ag, "collab_status");
 assert.match(r.t, /claude-code: online/);
 
 await cc.close(); await ag.close();
+
+// interview: JSON envelope parsing, turn/answer validation, transcript, file writing and prompt
+const iv = await import("../dist/interview.js");
+const q = (id: string, opts = ["A", "B"], extra: object = {}) => ({ id, header: "H", text: "T?", multi: false, options: opts.map(label => ({ label })), ...extra });
+// envelope parsing
+assert.deepEqual(iv.readManagerJson(JSON.stringify({ type: "result", structured_output: { kind: "draft" }, result: "x" })), { kind: "draft" });
+assert.deepEqual(iv.readManagerJson(JSON.stringify({ type: "result", result: '{"kind":"questions","questions":[]}' })), { kind: "questions", questions: [] });
+assert.deepEqual(iv.readManagerJson('noise {"a":1} more {"kind":"draft"} end'), { kind: "draft" });
+assert.equal(iv.readManagerJson("no json here"), null);
+// turn validation
+assert.equal(iv.validateTurn({ kind: "questions", questions: [q("a"), q("b")] }, false).ok, true);
+assert.equal(iv.validateTurn({ kind: "questions", questions: [q("a")] }, false).ok, false, "fewer than 2 questions");
+assert.equal(iv.validateTurn({ kind: "questions", questions: [q("a"), q("b"), q("c"), q("d"), q("e")] }, false).ok, false, "more than 4");
+assert.equal(iv.validateTurn({ kind: "questions", questions: [q("a", ["A"]), q("b")] }, false).ok, false, "1 option");
+assert.equal(iv.validateTurn({ kind: "questions", questions: [q("a", ["A", "A"]), q("b")] }, false).ok, false, "duplicate labels");
+assert.equal(iv.validateTurn({ kind: "questions", questions: [q("a"), q("a")] }, false).ok, false, "duplicate ids");
+const twoRec = q("a", [], { options: [{ label: "A", recommended: true }, { label: "B", recommended: true }] });
+assert.equal(iv.validateTurn({ kind: "questions", questions: [twoRec, q("b")] }, false).ok, false, "two recommended");
+const long = iv.validateTurn({ kind: "questions", questions: [q("a", ["A", "B"], { header: "Çok uzun başlık burada" }), q("b")] }, false);
+assert.ok(long.ok && long.value.kind === "questions" && long.value.questions[0].header.length === 12);
+const cappedQ = iv.validateTurn({
+  kind: "questions",
+  questions: [q("a", [], { text: "t".repeat(500), options: [{ label: "l".repeat(150), description: "d".repeat(400) }, { label: "B" }] }), q("b")]
+}, false);
+assert.ok(cappedQ.ok && cappedQ.value.kind === "questions" && cappedQ.value.questions[0].text.length === 400 && cappedQ.value.questions[0].options[0].label.length === 120 && cappedQ.value.questions[0].options[0].description?.length === 300);
+assert.deepEqual(iv.validateTurn({ kind: "questions", questions: [q("a"), q("b")] }, true), { ok: false, reason: "taslak bekleniyordu" });
+const d = { brief: "x".repeat(9000), conventions: "c", requirements: "r", agents: "g" };
+const dv = iv.validateTurn({ kind: "draft", draft: d }, true);
+assert.ok(dv.ok && dv.value.kind === "draft" && dv.value.draft.brief.length === 8000);
+const cappedD = iv.validateTurn({ kind: "draft", draft: { brief: "b", conventions: "c", requirements: "r".repeat(65_000), agents: "g".repeat(65_000) } }, true);
+assert.ok(cappedD.ok && cappedD.value.kind === "draft" && cappedD.value.draft.requirements.length === 60_000 && cappedD.value.draft.agents.length === 60_000);
+assert.equal(iv.validateTurn({ kind: "draft", draft: { ...d, agents: " " } }, true).ok, false, "empty draft field");
+assert.equal(iv.validateTurn(null, false).ok, false);
+// answers
+const qs = [q("a"), q("b", ["X", "Y", "Z"], { multi: true })];
+assert.deepEqual(iv.validateAnswers(qs, [{ questionId: "a", selected: ["A"] }, { questionId: "b", selected: ["X", "Z"] }], false),
+  { ok: true, value: [{ questionId: "a", selected: ["A"] }, { questionId: "b", selected: ["X", "Z"] }] });
+assert.deepEqual(iv.validateAnswers(qs, [{ questionId: "a", selected: ["A"] }], false), { ok: false, error: "Bütün soruları cevaplayın." });
+assert.equal(iv.validateAnswers(qs, [{ questionId: "a", selected: ["A"] }], true).ok, true, "finish allows partial");
+assert.deepEqual(iv.validateAnswers(qs, [{ questionId: "a", selected: ["A", "B"] }, { questionId: "b", selected: ["X"] }], false), { ok: false, error: "Geçersiz cevap." });
+assert.deepEqual(iv.validateAnswers(qs, [{ questionId: "a", selected: ["Q"] }, { questionId: "b", selected: ["X"] }], false), { ok: false, error: "Geçersiz cevap." });
+const oth = iv.validateAnswers(qs, [{ questionId: "a", selected: [], other: "  kendi  " }, { questionId: "b", selected: ["X"], other: "   " }], false);
+assert.ok(oth.ok && oth.value[0].other === "kendi" && oth.value[1].other === undefined);
+// transcript
+const ivState = { status: "asking" as const, turns: [{ questions: qs, answers: [{ questionId: "a", selected: ["A"], other: "not" }] }], startedAt: "", updatedAt: "" };
+const tx = iv.transcript(ivState);
+assert.match(tx, /Turn 1/); assert.match(tx, /Answer: A; Other: not/); assert.match(tx, /Answer: \(none\)/);
+// files
+const fdir = mkdtempSync(path.join(os.tmpdir(), "iv-"));
+const draft = { brief: "b", conventions: "c", requirements: "# R", agents: "# A" };
+assert.deepEqual(await iv.writeInterviewFiles(path.join(fdir, "nope"), draft, []), { ok: false, missing: true });
+assert.deepEqual(await iv.writeInterviewFiles(fdir, draft, []), { ok: true });
+assert.equal(readFileSync(path.join(fdir, "CLAUDE.md"), "utf8"), "@AGENTS.md\n");
+assert.equal(readFileSync(path.join(fdir, "GEREKSINIMLER.md"), "utf8"), "# R");
+assert.deepEqual(await iv.writeInterviewFiles(fdir, { ...draft, agents: "# A2" }, []), { ok: false, exists: ["GEREKSINIMLER.md", "AGENTS.md", "CLAUDE.md"] });
+assert.equal(readFileSync(path.join(fdir, "AGENTS.md"), "utf8"), "# A", "nothing written on conflict");
+assert.deepEqual(await iv.writeInterviewFiles(fdir, { ...draft, agents: "# A2" }, ["GEREKSINIMLER.md", "AGENTS.md", "CLAUDE.md"]), { ok: true });
+assert.equal(readFileSync(path.join(fdir, "AGENTS.md"), "utf8"), "# A2");
+assert.deepEqual(await iv.writeInterviewFiles(fdir, { ...draft, agents: "# A3" }, ["AGENTS.md"]), { ok: false, exists: ["GEREKSINIMLER.md", "CLAUDE.md"] });
+const fdir2 = mkdtempSync(path.join(os.tmpdir(), "iv-fresh-"));
+assert.deepEqual(await iv.writeInterviewFiles(fdir2, draft, []), { ok: true });
+assert.equal(readFileSync(path.join(fdir2, "AGENTS.md"), "utf8"), "# A");
+// prompt
+const { interviewPrompt } = await import("../dist/prompts.js");
+const pr = interviewPrompt({ name: "p", path: fdir, git: false, brief: "kargo takip" }, ivState, { language: "tr" } as never, true, "bad");
+assert.match(pr, /kargo takip/); assert.match(pr, /Turkish/); assert.match(pr, /produce the draft/); assert.match(pr, /previous reply was invalid: bad/);
+const bigDesc = "d".repeat(2000);
+const bigIv = {
+  status: "asking" as const,
+  turns: Array.from({ length: 8 }, (_, ti) => ({
+    questions: Array.from({ length: 4 }, (_, qi) => ({
+      id: `t${ti}q${qi}`, header: `H${qi}`, text: `Q ${ti}-${qi}?`, multi: false,
+      options: [{ label: "A", description: bigDesc }, { label: "B", description: bigDesc }]
+    }))
+  })),
+  startedAt: "", updatedAt: ""
+};
+const bigPr = interviewPrompt({ name: "p", path: fdir, git: false, brief: "kargo takip" }, bigIv, { language: "tr" } as never, true, "bad");
+assert.match(bigPr, /produce the draft/);
+assert.match(bigPr, /previous reply was invalid: bad/);
+assert.match(bigPr, /Reply only with the JSON object/);
+
+// interview teams: ready turn, team normalisation, strict apply checks, skill catalog, prompt cap & stdin args, shared checkTeam
+const lib = new Set(["tdd", "ui-kit", "api-sec"]);
+const tm = (name: string, extra: object = {}) => ({ name, description: "d", instructions: "i", startAfter: [], talksTo: [], ownsApi: false, skills: [], ...extra });
+const base = { brief: "b", conventions: "c", requirements: "r", agents: "g" };
+// ready
+assert.deepEqual(iv.validateTurn({ kind: "ready" }, false), { ok: true, value: { kind: "ready" } });
+assert.deepEqual(iv.validateTurn({ kind: "ready" }, true), { ok: false, reason: "taslak bekleniyordu" });
+assert.deepEqual(iv.validateTurn({ kind: "draft", draft: { brief: "b", conventions: "c", requirements: "r", agents: "g" } }, false, new Set()), { ok: true, value: { kind: "ready" } });
+// teams normalisation
+const t1 = iv.validateTurn({ kind: "draft", draft: { ...base, teams: [
+  tm("sunucu", { ownsApi: true, skills: [{ name: "api-sec", why: "x".repeat(300) }, { name: "nope", why: "y" }, { name: "api-sec", why: "z" }] }),
+  tm("arayuz", { startAfter: ["sunucu", "ghost", "arayuz"], talksTo: ["sunucu", "sunucu"] }) ] } }, true, lib);
+assert.ok(t1.ok && t1.value.kind === "draft");
+const T = t1.value.draft.teams!;
+assert.deepEqual(T[0].skills, [{ name: "api-sec", why: "x".repeat(200) }]);
+assert.deepEqual(T[1].startAfter, ["sunucu"]); assert.deepEqual(T[1].talksTo, ["sunucu"]);
+const many = Array.from({ length: 15 }, (_, i) => ({ name: "s" + i, why: "w" }));
+const lib15 = new Set(many.map(m => m.name));
+const t2 = iv.validateTurn({ kind: "draft", draft: { ...base, teams: [tm("a", { skills: many })] } }, true, lib15);
+assert.ok(t2.ok && t2.value.kind === "draft" && t2.value.draft.teams![0].skills.length === 12);
+assert.equal(iv.validateTurn({ kind: "draft", draft: { ...base, teams: [tm("a/b")] } }, true, lib).ok, false, "bad name");
+assert.equal(iv.validateTurn({ kind: "draft", draft: { ...base, teams: [tm("a"), tm("a")] } }, true, lib).ok, false, "duplicate");
+assert.equal(iv.validateTurn({ kind: "draft", draft: { ...base, teams: [tm("a", { startAfter: ["b"] }), tm("b", { startAfter: ["a"] })] } }, true, lib).ok, false, "cycle");
+assert.equal(iv.validateTurn({ kind: "draft", draft: { ...base, teams: Array.from({ length: 7 }, (_, i) => tm("t" + i)) } }, true, lib).ok, false, "> 6");
+assert.ok(iv.validateTurn({ kind: "draft", draft: base }, true, lib).ok, "no teams is fine");
+// strict check for apply
+assert.deepEqual(iv.checkDraftTeams([tm("a", { skills: [{ name: "nope", why: "" }] })], { tdd: {} }), { ok: false, error: "Bilinmeyen beceri: nope" });
+assert.deepEqual(iv.checkDraftTeams([tm("a", { skills: [null] })], { tdd: {} }), { ok: false, error: "Geçersiz beceri." });
+assert.deepEqual(iv.checkDraftTeams([tm("a", { skills: [{ name: "  ", why: "" }] })], { tdd: {} }), { ok: false, error: "Geçersiz beceri." });
+assert.deepEqual(iv.checkDraftTeams([tm("a", { startAfter: ["b"] }), tm("b", { startAfter: ["a"] })], {}), { ok: false, error: "Başlama sırası döngü oluşturuyor." });
+assert.deepEqual(iv.checkDraftTeams([tm("a/b")], {}), { ok: false, error: "Takım adı geçersiz: a/b" });
+assert.deepEqual(iv.checkDraftTeams([tm("a"), tm("a")], {}), { ok: false, error: "Aynı adda iki takım: a" });
+assert.deepEqual(iv.checkDraftTeams(Array.from({ length: 7 }, (_, i) => tm("t" + i)), {}), { ok: false, error: "En çok 6 takım." });
+assert.deepEqual(iv.checkDraftTeams([tm("a", { skills: many.slice(0, 13) })], Object.fromEntries(many.map(m => [m.name, {}]))), { ok: false, error: "Bir takımda en çok 12 beceri." });
+assert.equal(iv.checkDraftTeams([tm("a")], {}).ok, true);
+assert.equal(iv.checkDraftTeams([], {}).ok, true);
+assert.deepEqual(iv.conflictingTeams({ a: {}, x: {} }, [tm("a"), tm("b")], []), ["a"]);
+assert.deepEqual(iv.conflictingTeams({ a: {} }, [tm("a")], ["a"]), []);
+// catalog
+assert.equal(iv.skillCatalog({ b: { name: "b", description: "x".repeat(150) }, a: { name: "a" } }), "a\nb — " + "x".repeat(100));
+// prompt: ready wording in question turns, catalog only in draft turns, larger cap
+const pq = interviewPrompt({ name: "p", path: fdir, git: false }, ivState, { language: "tr" } as never, false, undefined, "CATALOG-LINE");
+assert.match(pq, /"kind":"ready"/); assert.doesNotMatch(pq, /CATALOG-LINE/);
+const pd = interviewPrompt({ name: "p", path: fdir, git: false }, ivState, { language: "tr" } as never, true, undefined, "CATALOG-LINE\n" + "z".repeat(40000));
+assert.match(pd, /CATALOG-LINE/); assert.ok(pd.length > 40000, "interview prompts are not cut at 28k");
+const pdEmpty = interviewPrompt({ name: "p", path: fdir, git: false }, ivState, { language: "tr" } as never, true, undefined, "");
+assert.match(pdEmpty, /No skills are installed; leave skills empty/);
+// spawn args: interview prompt goes over stdin, never in argv; other modes keep -p <prompt>
+const { engineArgs } = await import("../dist/dispatcher.js");
+const hugePrompt = "INTERVIEW-PROMPT-BODY-" + "z".repeat(40_000);
+const ivSpawn = engineArgs({ engine: "claude", model: "sonnet-high" }, hugePrompt, "edits", undefined, [], undefined, undefined, { schema: "{}" });
+assert.equal(ivSpawn.args[0], "-p");
+assert.equal(ivSpawn.args[1], "--model");
+assert.ok(!ivSpawn.args.some(a => a.includes("INTERVIEW-PROMPT-BODY-")), "interview prompt must not appear in spawn argv");
+assert.equal(ivSpawn.stdin, hugePrompt, "interview prompt is delivered via stdin");
+const workerSpawn = engineArgs({ engine: "claude", model: "sonnet" }, "WORKER-PROMPT", "edits");
+assert.equal(workerSpawn.args[0], "-p");
+assert.equal(workerSpawn.args[1], "WORKER-PROMPT");
+assert.equal(workerSpawn.stdin, undefined);
+// team check shared with /api/team
+const { checkTeam } = await import("../dist/teams.js");
+assert.equal(checkTeam({}, { tdd: {} }, { name: "a", startAfter: [], skills: ["tdd"] }), null);
+assert.match(String(checkTeam({}, {}, { name: "a", startAfter: ["ghost"], skills: [] })), /Bilinmeyen takım/);
+assert.match(String(checkTeam({}, {}, { name: "a/b", startAfter: [], skills: [] })), /Takım adı/);
+assert.match(String(checkTeam({}, {}, { name: "a", startAfter: [], skills: ["nope"] })), /Bilinmeyen beceri/);
+
+// project chats: addMessage, messagesFor, chatContext/setChatFrom, projectForSender, restoreProjectChat, queueAppend, projectFile
+const chat = await import("../dist/chat.js");
+const st = await import("../dist/store.js");
+const cdir = mkdtempSync(path.join(os.tmpdir(), "chat-"));
+const S = () => ({ nextMessageId: 1, messages: [], projects: { a: { name: "a", path: cdir, git: false }, b: { name: "b", path: path.join(cdir, "b"), git: false } }, tasks: [], settings: {} } as never);
+// addMessage + messagesFor
+const s1 = S();
+chat.addMessage(s1, { from: "you", to: "manager", text: "genel" });
+chat.addMessage(s1, { from: "you", to: "manager", text: "A1", project: "a" });
+chat.addMessage(s1, { from: "you", to: "manager", text: "Z", project: "yok" });
+assert.deepEqual(chat.messagesFor(s1, "a").map((m: { text: string }) => m.text), ["A1"]);
+assert.deepEqual(chat.messagesFor(s1, null).map((m: { text: string }) => m.text), ["genel", "Z"]);
+// context and chatFrom
+chat.setChatFrom(s1, "a", 99);
+assert.equal(chat.chatContext(s1, "a").messages.length, 0);
+assert.equal(chat.chatContext(s1, null).messages.length, 2);
+// sender project
+const s2 = { ...S(), tasks: [{ id: 1, assignee: "agy-3", status: "in_progress", project: "b" }] } as never;
+assert.equal(chat.projectForSender(s2, "agy-3"), "b");
+assert.equal(chat.projectForSender(s2, "agy-3", "a"), "a");
+assert.equal(chat.projectForSender(s2, "other"), undefined);
+// restore
+const s3 = S();
+const lines = [JSON.stringify({ id: 5, from: "you", to: "manager", text: "eski", at: "2026-01-01T00:00:00Z" }), "{bozuk", ...Array.from({ length: 250 }, (_, i) => JSON.stringify({ id: 10 + i, from: "manager", to: "all", text: "m" + i, at: "2026-01-01T00:00:00Z" }))];
+assert.equal(chat.restoreProjectChat(s3, (s3 as never as { projects: Record<string, unknown> }).projects.a as never, lines), 200);
+assert.equal(chat.messagesFor(s3, "a").at(-1).text, "m249");
+assert.equal(chat.restoreProjectChat(s3, (s3 as never as { projects: Record<string, unknown> }).projects.a as never, lines), 0, "no double restore");
+// files: append after a successful withState only (uses the smoke's temp COLLAB_DIR)
+const before = existsSync(chat.chatFile(cdir)) ? readFileSync(chat.chatFile(cdir), "utf8") : "";
+await assert.rejects(st.withState("t", "human", () => { st.queueAppend(chat.chatFile(cdir), "X\n"); throw new Error("boom"); }));
+assert.equal(existsSync(chat.chatFile(cdir)) ? readFileSync(chat.chatFile(cdir), "utf8") : "", before, "nothing appended on failure");
+await st.withState("t", "human", () => { st.queueAppend(chat.chatFile(cdir), "Y\n"); });
+assert.ok(readFileSync(chat.chatFile(cdir), "utf8").endsWith("Y\n"));
+// legacy folder fallback
+mkdirSync(path.join(cdir, ".collab"), { recursive: true }); writeFileSync(path.join(cdir, ".collab", "ROADMAP.md"), "old");
+assert.equal(await chat.projectFile(cdir, "ROADMAP.md"), path.join(cdir, ".collab", "ROADMAP.md"));
+mkdirSync(path.join(cdir, ".agentcommander"), { recursive: true }); writeFileSync(path.join(cdir, ".agentcommander", "ROADMAP.md"), "new");
+assert.equal(await chat.projectFile(cdir, "ROADMAP.md"), path.join(cdir, ".agentcommander", "ROADMAP.md"));
+// memoryKey: spaces sanitized to valid collab_write_note key, null → general
+assert.equal(chat.memoryKey("My App"), "manager/hafiza/My_App");
+assert.equal(chat.memoryKey(null), "manager/hafiza");
+// restore respects project.chatFrom across remapped ids
+const s4 = { ...S(), nextMessageId: 50 } as never;
+const p4 = (s4 as never as { projects: Record<string, { name: string; path: string; git: boolean; chatFrom?: number }> }).projects.a!;
+p4.chatFrom = 4;
+const lines5 = [1, 2, 3, 4, 5].map(id => JSON.stringify({ id, from: "you", to: "manager", text: `m${id}`, at: "2026-01-01T00:00:00Z" }));
+assert.equal(chat.restoreProjectChat(s4, p4 as never, lines5), 5);
+assert.deepEqual(chat.chatContext(s4, "a").messages.map((m: { text: string }) => m.text), ["m4", "m5"]);
+const s5 = { ...S(), nextMessageId: 50 } as never;
+const p5 = (s5 as never as { projects: Record<string, { name: string; path: string; git: boolean; chatFrom?: number }> }).projects.a!;
+p5.chatFrom = 99;
+assert.equal(chat.restoreProjectChat(s5, p5 as never, lines5), 5);
+assert.equal(p5.chatFrom, (s5 as never as { nextMessageId: number }).nextMessageId);
+assert.equal(chat.chatContext(s5, "a").messages.length, 0);
+// visibleTo
+assert.equal(chat.visibleTo(undefined, { project: "a" }), true);
+assert.equal(chat.visibleTo(undefined, {}), true);
+assert.equal(chat.visibleTo("a", {}), true);
+assert.equal(chat.visibleTo("a", { project: "a" }), true);
+assert.equal(chat.visibleTo("a", { project: "b" }), false);
+// MCP tool scoping when COLLAB_PROJECT is set
+const pdirA = path.join(cdir, "mcp-a"), pdirB = path.join(cdir, "mcp-b");
+mkdirSync(pdirA, { recursive: true }); mkdirSync(pdirB, { recursive: true });
+await ws("smoke", undefined, s0 => {
+  s0.projects["mcpA"] = { name: "mcpA", path: pdirA, git: false };
+  s0.projects["mcpB"] = { name: "mcpB", path: pdirB, git: false };
+  chat.addMessage(s0, { from: "you", to: "all", text: "MSG-GEN-SCOPE" });
+  chat.addMessage(s0, { from: "you", to: "all", text: "MSG-A-SCOPE", project: "mcpA" });
+  chat.addMessage(s0, { from: "you", to: "all", text: "MSG-B-SCOPE", project: "mcpB" });
+});
+const scoped = await connect("scoped-mgr", "manager", { COLLAB_PROJECT: "mcpA" });
+r = await call(scoped, "collab_create_task", { title: "Scoped task A" });
+assert.ok(!r.isError, "scoped create task: " + r.t);
+await ws("smoke", undefined, s0 => {
+  const now = new Date().toISOString();
+  s0.tasks.push({ id: s0.nextTaskId++, title: "Other task B", description: "", status: "todo", project: "mcpB", assignee: null, createdBy: "smoke", createdAt: now, updatedAt: now, log: [] });
+});
+assert.equal((await readState()).tasks.find(t => t.title === "Scoped task A")?.project, "mcpA", "collab_create_task defaults project to COLLAB_PROJECT");
+r = await call(scoped, "collab_list_tasks");
+assert.ok(r.t.includes("Scoped task A") && !r.t.includes("Other task B") && !r.t.includes("Build UI"), "collab_list_tasks returns only tasks of COLLAB_PROJECT: " + r.t);
+r = await call(scoped, "collab_read_messages", { unread_only: false, limit: 100 });
+assert.ok(r.t.includes("MSG-A-SCOPE") && r.t.includes("MSG-GEN-SCOPE") && !r.t.includes("MSG-B-SCOPE"), "collab_read_messages returns project + general only: " + r.t);
+await scoped.close();
+
 console.error("Smoke test passed");

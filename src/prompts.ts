@@ -1,7 +1,8 @@
 /** Prompt builders for the manager (Claude, headless) and the workers. Pure functions: no I/O. */
-import { COLLAB_DIR, LEVELS, LEVEL_LABELS, type Note, type Project, type Settings, type Task, type Team } from "./store.js";
+import { COLLAB_DIR, LEVELS, LEVEL_LABELS, type Interview, type Note, type Project, type Settings, type Task, type Team } from "./store.js";
 
 import { CONTEXT7_PROMPT } from "./context7.js";
+import { transcript } from "./interview.js";
 import type { SkillIndexEntry } from "./skills.js";
 
 type SkillText = { name: string; content: string };
@@ -61,6 +62,8 @@ function skillIndexBlock(tc: WorkerTeamCtx): string {
 
 const PROMPT_CAP = 28_000; // Windows command lines max out near 32K characters
 const cap = (s: string) => (s.length > PROMPT_CAP ? s.slice(0, PROMPT_CAP) + "\n…[prompt truncated at the command-line limit]" : s);
+const INTERVIEW_PROMPT_CAP = 120_000; // interview runs send the prompt via stdin, bypassing the command-line limit
+const capInterview = (s: string) => (s.length > INTERVIEW_PROMPT_CAP ? s.slice(0, INTERVIEW_PROMPT_CAP) + "\n…[prompt truncated at the interview limit]" : s);
 
 export function teamTable(s: Settings): string {
   return LEVELS.map(l => {
@@ -118,7 +121,7 @@ export const LEVEL_GUIDE = `Difficulty levels (rate every task; always pick the 
 Split big work into many small tasks so most land on levels 1–3.`;
 
 export function planPrompt(project: Project, files: { path: string; kind: string }[], s: Settings, skillCount = 0, userNotes: string[] = [], skills: SkillText[] = [], teams: Record<string, Team> = {}, memory = ""): string {
-  const roadmap = ".collab/ROADMAP.md"; // relative to the working directory: mixed-slash absolute paths are treated as outside the project and need manual approval
+  const roadmap = ".agentcommander/ROADMAP.md"; // relative to the working directory: mixed-slash absolute paths are treated as outside the project and need manual approval
   return cap([
     `You are the MANAGER (top agent) of a team of cheaper worker agents. Plan the project "${project.name}" and hand the work to the team. You do NOT implement the code yourself.`,
     `Project folder (your working directory): ${project.path}${project.git ? " (git repository)" : ""}`,
@@ -170,7 +173,7 @@ export function reviewPrompt(tasks: Task[], s: Settings, projects: Record<string
     `3. If it is correct: for a git project merge the branch into the project's main branch (git merge --no-ff <branch>); if the merge conflicts or fails, abort it and send the task back instead. Then collab_update_task status="done" with a note of what you verified.`,
     `4. If it is wrong or incomplete: collab_update_task status="todo" with a note saying exactly what to fix. If the worker clearly lacked capability, also raise its level by one (collab_update_task level=N+1, max 6) so a stronger model retries it.`,
     `5. Never mark done something you did not inspect. You may fix a tiny issue yourself if faster than sending it back, but say so in the note.`,
-    `6. When ALL tasks of a project are done, write its .collab/REPORT.md (what was built, how to run it, open issues; use a path relative to that project's folder when it is your working directory, otherwise the absolute path with backslashes only) and send a short collab_send_message to "all".`,
+    `6. When ALL tasks of a project are done, write its .agentcommander/REPORT.md (what was built, how to run it, open issues; use a path relative to that project's folder when it is your working directory, otherwise the absolute path with backslashes only) and send a short collab_send_message to "all".`,
     `Be concise. Do not create new tasks unless a review finds missing work.`
   ].join("\n"));
 }
@@ -279,4 +282,69 @@ export function triagePrompt(items: { task: Task; lastOut: string }[], s: Settin
     "\n## Team\n" + teamTable(s),
     blocks
   ].join("\n"));
+}
+
+/** Discovery interview with the user for a new project: produces questions, a ready signal, or the final draft with teams. */
+export function interviewPrompt(p: Project, iv: Interview, s: Settings, mustDraft: boolean, retryNote?: string, catalog = ""): string {
+  const lang = langName(s);
+  const brief = p.brief?.trim() ? p.brief.trim().slice(0, 8000) : "";
+  const tx = transcript(iv);
+  const trimmedCatalog = catalog.trim();
+  const teamRules = mustDraft
+    ? [
+      `- teams (1 to 6 teams): split the project into 1–6 teams, each owning one responsibility area (e.g. backend/sunucu, frontend/arayuz, data, test/security). A single team is enough for a small project.`,
+      `  - name: short, lowercase, may be in ${lang} (e.g. sunucu, arayuz); max 40 characters, only letters, digits, spaces, _ . -; unique within the draft.`,
+      `  - description (max 300 characters): short summary of what the team owns, in ${lang}.`,
+      `  - instructions (max 4000 characters): binding rules for this team's agents (tech stack, folders, tests, quality) without repeating the project-wide conventions, in ${lang}.`,
+      `  - startAfter: names of other draft teams that must finish before this team starts (no cycles). talksTo: draft teams sharing an API or data contract; set ownsApi: true only on the team that owns the shared API.`,
+      `  - skills: at most 12 entries from the skill library below, each { name, why } with a one-sentence why in ${lang} (max 200 characters). Choose only exact names from the catalog; do not add anything you are unsure about.`
+    ]
+    : [];
+  const catalogSection = mustDraft
+    ? (trimmedCatalog
+      ? `\n## Skill library (choose only from these names)\n${trimmedCatalog}`
+      : `\n## Skill library\nNo skills are installed; leave skills empty.`)
+    : "";
+  // Instructions come before brief, transcript and catalog: capInterview() trims the END of the prompt, so long transcripts never drop the schema rules, next step or retry note.
+  return capInterview([
+    `You are the MANAGER (top agent) interviewing the user to clarify a new project before planning begins.`,
+    `Project "${p.name}" (${p.path}) is starting from an empty folder with no existing codebase. Do not run tools or inspect files; rely only on the brief and answers below.`,
+    `Write all user-facing content (question headers, question text, option labels and descriptions, draft fields, and team descriptions/instructions/skill reasons) in ${lang}. Keep JSON property names and "kind" values in English.`,
+    `\n## Areas to cover`,
+    `- Purpose, problem being solved and target users`,
+    `- First-version (MVP) scope and what is explicitly out of scope`,
+    `- Core user flows, features and interface/UX expectations`,
+    `- Platform, architecture, tech stack, storage and external integrations`,
+    `- Non-functional requirements (auth/security, performance, local vs. cloud, deployment)`,
+    `- Coding conventions, testing expectations and acceptance criteria`,
+    `\n## Question rules`,
+    `- Ask 2 to 4 questions per turn, ordered with the most important decisions first.`,
+    `- Give each question 2 to 4 concrete, distinct options (unique labels within the question).`,
+    `- Mark at most one option per question with recommended: true. On technology or architecture questions, recommend the best fit and briefly explain why in its description.`,
+    `- Set multi: true only when multiple options can apply together; otherwise multi: false.`,
+    `- Keep each header short (at most 12 characters) and each question id unique within the turn.`,
+    `- Never re-ask something already answered in the brief or earlier turns; build on prior answers and skip irrelevant areas.`,
+    ...(mustDraft
+      ? [
+        `\n## Draft format (when kind is "draft")`,
+        `All four text fields must be non-empty strings written in ${lang}:`,
+        `- brief (max 8000 characters): written from the user's perspective, clearly summarizing what they want, who uses it, core workflows and scope.`,
+        `- conventions (max 4000 characters): short, binding bullet points for every agent (naming, language, architecture/style, testing and verification rules).`,
+        `- requirements (saved as GEREKSINIMLER.md): structured Markdown with sections for purpose, target users, first-version scope, out of scope, numbered functional requirements, non-functional requirements, acceptance criteria, and open questions & assumptions.`,
+        `- agents (saved as AGENTS.md): structured Markdown guide with project summary, tech stack, proposed folder structure, setup/run/test commands, code conventions, and working style.`,
+        ...teamRules,
+        `Do not mention CLAUDE.md; it is written for you.`
+      ]
+      : []),
+    `\n## Next step`,
+    mustDraft
+      ? `Now produce the draft (kind: draft). Make reasonable assumptions for any remaining minor details and record them under open questions & assumptions.`
+      : `Ask the next questions, or reply {"kind":"ready"} when you know enough to write the full draft. Do not write the draft in this turn.`,
+    retryNote ? `\nYour previous reply was invalid: ${retryNote}. Follow the schema exactly.` : "",
+    `\nReply only with the JSON object.`,
+    brief || tx ? `\n## Context (brief and interview so far)` : "",
+    brief ? `\n### What the user wrote so far\n${brief}` : "",
+    tx ? `\n### Interview transcript\n${tx}` : "",
+    catalogSection
+  ].filter(Boolean).join("\n"));
 }

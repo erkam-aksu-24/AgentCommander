@@ -66,6 +66,7 @@ export function nextLevels(levels: number[] | undefined, level: number, on: bool
 
 export function runLabel(s: ApiState, run: Run): string {
   if (run.kind === "plan") return "Plan: " + (run.project ?? "");
+  if (run.kind === "interview") return "Tanımlama: " + (run.project ?? "");
   if (run.kind === "chat") return "Mesaja yanıt";
   if (run.kind === "review") return "İnceleme";
   const t = s.tasks.find(x => x.id === run.taskId);
@@ -73,7 +74,7 @@ export function runLabel(s: ApiState, run: Run): string {
 }
 
 export function runKindTag(kind: Run["kind"]): string {
-  return kind === "plan" ? "PLAN" : kind === "review" ? "İNCELEME" : kind === "chat" ? "SOHBET" : kind === "triage" ? "TRİYAJ" : "İŞÇİ";
+  return kind === "plan" ? "PLAN" : kind === "review" ? "İNCELEME" : kind === "chat" ? "SOHBET" : kind === "triage" ? "TRİYAJ" : kind === "interview" ? "TANIMLAMA" : "İŞÇİ";
 }
 
 export function splitList(text: string, by: "lines" | "commas"): string[] {

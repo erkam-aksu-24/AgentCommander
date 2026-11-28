@@ -14,7 +14,7 @@ const LOCK_DIR = path.join(COLLAB_DIR, "state.lock");
 const MAX_MESSAGES_KEPT = 1000;
 const MAX_RUNS_KEPT = 200;
 
-export interface Message { id: number; from: string; to: string; text: string; at: string }
+export interface Message { id: number; from: string; to: string; text: string; at: string; project?: string; kind?: "chat" }
 export type TaskStatus = "todo" | "in_progress" | "review" | "blocked" | "done";
 export const TASK_STATUSES = ["todo", "in_progress", "review", "blocked", "done"] as const;
 /** Task difficulty 1 (trivial) … 6 (hardest). The manager rates each task; settings.team maps a level to an engine + model. */
@@ -40,6 +40,8 @@ export interface Settings {
   context7: boolean;
   /** Chat messages with an id below this are not shown to the manager (set by /temizle and after /compact). */
   chatContextFrom?: number;
+  /** Set once the pre-existing manager messages were marked as chat replies (Message.kind), so old questions are not answered again. */
+  chatKindMigrated?: boolean;
   /** Extra Antigravity sandbox allow rules, one per entry: read_url(host), read_file(path), write_file(path), command(...). Added to the built-in package-manager defaults (see sandbox.ts). */
   sandboxAllow?: string[];
   /** Give the manager (headless Claude) the Figma MCP server, and only that one. Uses the Figma login Claude Code already has. */
@@ -105,6 +107,17 @@ export interface Team {
   ownsApi?: boolean;
   createdAt: string;
 }
+export interface InterviewOption { label: string; description?: string; recommended?: boolean }
+export interface InterviewQuestion { id: string; header: string; text: string; multi: boolean; options: InterviewOption[] }
+export interface InterviewAnswer { questionId: string; selected: string[]; other?: string }
+export interface DraftTeam { name: string; description: string; instructions: string; startAfter: string[]; talksTo: string[]; ownsApi: boolean; skills: { name: string; why: string }[] }
+export interface InterviewDraft { brief: string; conventions: string; requirements: string; agents: string; teams?: DraftTeam[] }
+export interface Interview {
+  status: "thinking" | "asking" | "draft" | "error";
+  turns: { questions: InterviewQuestion[]; answers?: InterviewAnswer[] }[];
+  draft?: InterviewDraft; error?: string; runId?: number; finishRequested?: boolean;
+  startedAt: string; updatedAt: string;
+}
 export interface Project {
   name: string; path: string; git: boolean;
   /** What the user wants, in their own words; given to the manager when planning. */
@@ -112,12 +125,15 @@ export interface Project {
   /** Binding rules for every agent on this project (naming, language, style…). Injected into plan, review and worker prompts. */
   conventions?: string;
   planStatus?: "idle" | "planning" | "ready" | "error"; plannedAt?: string; planNote?: string;
+  /** Chat messages with an id below this are not shown to the manager in this project's chat (set by /temizle and after /compact). */
+  chatFrom?: number;
+  interview?: Interview;
 }
 export interface Run {
   id: number; taskId: number; agent: string; model: string; startedAt: string; endedAt?: string;
   status: "running" | "ok" | "error"; workdir: string; branch?: string; output: string; pid?: number;
   /** worker = task execution; plan / review = a manager (Claude) run. */
-  kind?: "worker" | "plan" | "review" | "chat" | "triage"; engine?: Engine; project?: string;
+  kind?: "worker" | "plan" | "review" | "chat" | "triage" | "interview"; engine?: Engine; project?: string;
   /** Stopped by the user (Durdur / pause-now): does not count as a failed attempt. */
   stopped?: boolean;
   /** The commit the run's git worktree was created from: lets the dashboard show exactly what this run changed, even after a merge. */
@@ -242,21 +258,44 @@ export async function readState(): Promise<State> {
   return s;
 }
 
+type AppendItem = { file: string; line: string };
+let currentQueue: AppendItem[] | null = null;
+/** Queues a line to be appended to a file right after the current `withState` successfully commits `state.json`. */
+export function queueAppend(file: string, line: string): void {
+  currentQueue?.push({ file, line });
+}
+
 /** Run `fn` on the freshest state under the cross-process lock, then persist. Marks `actor` as seen. */
 export async function withState<T>(actor: string, role: string | undefined, fn: (s: State) => T): Promise<T> {
   await fs.mkdir(COLLAB_DIR, { recursive: true });
   await acquireLock();
+  const myQueue: AppendItem[] = [];
   try {
     const state = await load();
     const now = Date.now();
     for (const [p, l] of Object.entries(state.locks)) if (l.expiresAt <= now) delete state.locks[p];
     state.agents[actor] = { lastSeen: new Date().toISOString(), ...(role ? { role } : {}) };
-    const result = fn(state);
+    const prevQueue = currentQueue;
+    currentQueue = myQueue;
+    let result: T;
+    try {
+      result = fn(state);
+    } finally {
+      currentQueue = prevQueue;
+    }
     if (state.messages.length > MAX_MESSAGES_KEPT) state.messages = state.messages.slice(-MAX_MESSAGES_KEPT);
     if (state.runs.length > MAX_RUNS_KEPT) state.runs = state.runs.slice(-MAX_RUNS_KEPT);
     const tmp = `${STATE_FILE}.${process.pid}.tmp`;
     await fs.writeFile(tmp, JSON.stringify(state, null, 2));
     await retryFs(() => fs.rename(tmp, STATE_FILE));
+    for (const { file, line } of myQueue) {
+      try {
+        await fs.mkdir(path.dirname(file), { recursive: true });
+        await retryFs(() => fs.appendFile(file, line, "utf8"));
+      } catch (e) {
+        console.error(`append failed (${file}): ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
     return result;
   } finally {
     await fs.rmdir(LOCK_DIR).catch(() => undefined);

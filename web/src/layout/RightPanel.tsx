@@ -2,18 +2,22 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useApp } from "../api/AppState";
 import { Dialog } from "../components/Dialog";
 import { hm, hms, paletteIndex } from "../lib/format";
-import { splitCode } from "../lib/message";
+import { emptyFeedText, feedFor, feedTitle, splitCode } from "../lib/message";
 import { Composer } from "./Composer";
 
 const Body = ({ text }: { text: string }): ReactNode =>
   splitCode(text).map((p, i) => (p.code ? <code key={i}>{p.text}</code> : p.text));
 
-export function RightPanel() {
+export function RightPanel({ projFilter }: { projFilter: string }) {
   const { state: s } = useApp();
   const [noteName, setNoteName] = useState<string | null>(null);
   const feedRef = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
-  const messages = s?.messages.slice(-200) ?? [];
+  const messages = s ? feedFor(s.messages, projFilter) : [];
+
+  useLayoutEffect(() => {
+    atBottom.current = true;
+  }, [projFilter]);
 
   useLayoutEffect(() => {
     const f = feedRef.current;
@@ -31,9 +35,9 @@ export function RightPanel() {
 
   return (
     <aside className="right">
-      <div className="rh"><div className="l"><img src="/assets/chat.svg" alt="" width={14.17} height={14.17} />Mesaj Akışı</div><div className="live"><span className="dot g" />CANLI</div></div>
+      <div className="rh"><div className="l"><img src="/assets/chat.svg" alt="" width={14.17} height={14.17} />{feedTitle(projFilter)}</div><div className="live"><span className="dot g" />CANLI</div></div>
       <div className="feed" ref={feedRef} onScroll={onScroll}>
-        {s && !messages.length && <div className="empty">Henüz mesaj yok. Üst ajan plan ve inceleme sonuçlarını buraya yazar.</div>}
+        {s && !messages.length && <div className="empty">{emptyFeedText(projFilter)}</div>}
         {s && messages.map(m => {
           const mine = m.from === s.me;
           return (
@@ -51,7 +55,7 @@ export function RightPanel() {
           );
         })}
       </div>
-      <Composer />
+      <Composer project={projFilter} />
       <div className="locks">
         <div className="lh"><div className="l"><img src="/assets/locks-header.svg" alt="" width={11.875} height={13.75} />Kilitler ve Notlar</div><span className="badge">{locks.length + " Aktif"}</span></div>
         <div className="lrows">

@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useApp } from "../api/AppState";
 import { postJson } from "../api/client";
-import { agentNames, isOnline, navCounts, runsActive, validProjectFilter } from "../lib/derive";
+import { navCounts, runsActive, validProjectFilter } from "../lib/derive";
 import { VIEWS, type ViewId } from "../lib/views";
 
 type Props = {
@@ -70,7 +70,7 @@ export function Sidebar({ view, onView, projFilter, onProjFilter, onStopped }: P
               <div className="agrow">
                 <div className="nm"><span className={"dot " + (mgr ? "a" : "g")}></span><span>Üst ajan</span></div>
                 <div className="md" title={"Claude " + s.settings.manager.model}>
-                  {mgr ? (mgr.kind === "plan" ? "planlıyor" : "inceliyor") : "claude-" + s.settings.manager.model}
+                  {mgr ? (mgr.kind === "plan" ? "planlıyor" : mgr.kind === "interview" ? "soru hazırlıyor" : "inceliyor") : "claude-" + s.settings.manager.model}
                 </div>
               </div>
               {workers.map(r => (
@@ -79,15 +79,6 @@ export function Sidebar({ view, onView, projFilter, onProjFilter, onStopped }: P
                   <div className="md" title={r.model}>{r.engine === "claude" ? "claude" : "agy"}</div>
                 </div>
               ))}
-              {agentNames(s).map(n => {
-                const a = s.agents[n], p = s.profiles[n], on = !!a && isOnline(s, a);
-                return (
-                  <div className={"agrow" + (on ? "" : " off")} key={n}>
-                    <div className="nm"><span className={"dot" + (on ? " g" : "")}></span><span>{n}</span></div>
-                    <div className="md" title={p ? p.model : ""}>{p ? p.model : "IDE"}</div>
-                  </div>
-                );
-              })}
               {!active.length && <div className="empty">Şu an çalışan işçi yok.</div>}
             </div>
           )}

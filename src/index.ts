@@ -17,10 +17,13 @@ import * as z from "zod/v4";
 import { COLLAB_DIR, readState, withState as withStateRaw, depsCreateCycle, TASK_STATUSES, LEVELS, LEVEL_LABELS, type Message, type Task, type TaskStatus } from "./store.js";
 import { refreshModels, allQualified, parseQualified, validModel } from "./models.js";
 import { readSkillContent, MAX_SKILLS_PER_TASK } from "./skills.js";
+import { addMessage, inboxFor, projectForSender, unreadFor } from "./chat.js";
 
 const AGENT_NAME = (process.env.AGENT_NAME ?? `agent-${process.pid}`).trim();
 /** manager: may mark tasks done; worker: must hand finished work to review; peer (default): no restriction. */
 const ROLE = (process.env.ROLE ?? "peer").trim().toLowerCase();
+const COLLAB_PROJECT = process.env.COLLAB_PROJECT?.trim() || undefined;
+const COLLAB_CHAT = process.env.COLLAB_CHAT === "1";
 const withState = <T>(fn: Parameters<typeof withStateRaw<T>>[2]) => withStateRaw(AGENT_NAME, ROLE, fn);
 const CHARACTER_LIMIT = 25_000;
 const ONLINE_WINDOW_MS = 5 * 60_000;
@@ -55,7 +58,7 @@ Call this at the beginning of a session and whenever you resume work, so you do 
     const out = await withState(s => {
       const now = Date.now();
       const cursor = s.cursors[AGENT_NAME] ?? 0;
-      const unread = s.messages.filter(m => m.id > cursor && m.from !== AGENT_NAME && (m.to === "all" || m.to === AGENT_NAME)).length;
+      const unread = unreadFor(s, AGENT_NAME, cursor, COLLAB_PROJECT).length;
       const agents = Object.entries(s.agents).map(([n, a]) => {
         const online = now - Date.parse(a.lastSeen) < ONLINE_WINDOW_MS;
         return `- ${n}${n === AGENT_NAME ? " (you)" : ""}: ${online ? "online" : "idle"} (last seen ${a.lastSeen})`;
@@ -85,11 +88,7 @@ Examples: to="antigravity", text="API layer is done, please write the UI"; to="a
     }),
     annotations: RW
   }, async ({ text: body, to }) => {
-    const m = await withState(s => {
-      const msg: Message = { id: s.nextMessageId++, from: AGENT_NAME, to, text: body, at: new Date().toISOString() };
-      s.messages.push(msg);
-      return msg;
-    });
+    const m = await withState(s => addMessage(s, { from: AGENT_NAME, to, text: body, project: projectForSender(s, AGENT_NAME, COLLAB_PROJECT), ...(COLLAB_CHAT ? { kind: "chat" } : {}) }));
     return text(`Sent message #${m.id} to ${m.to}.`);
   });
 
@@ -106,9 +105,10 @@ Set unread_only=false to review recent history (does not move your read cursor).
   }, async ({ unread_only, limit }) => {
     const out = await withState(s => {
       const cursor = s.cursors[AGENT_NAME] ?? 0;
-      let msgs = s.messages.filter(m => (m.to === "all" || m.to === AGENT_NAME || m.from === AGENT_NAME));
-      if (unread_only) msgs = msgs.filter(m => m.id > cursor && m.from !== AGENT_NAME);
-      msgs = msgs.slice(-limit);
+      const msgs = (unread_only
+        ? unreadFor(s, AGENT_NAME, cursor, COLLAB_PROJECT)
+        : inboxFor(s, AGENT_NAME, COLLAB_PROJECT)
+      ).slice(-limit);
       if (unread_only && msgs.length) s.cursors[AGENT_NAME] = Math.max(cursor, ...msgs.map(m => m.id));
       return msgs.length ? msgs.map(fmtMsg).join("\n") : unread_only ? "No unread messages." : "No messages yet.";
     });
@@ -139,6 +139,7 @@ Set unread_only=false to review recent history (does not move your read cursor).
       if (!tm) return fail(`Unknown team "${team}". Existing teams: ${Object.keys(st1.teams).join(", ") || "none"}.`);
       if (!project && tm.project) project = tm.project;
     }
+    if (!project && COLLAB_PROJECT) project = COLLAB_PROJECT;
     if (skills?.length) {
       const st0 = await readState();
       const unknown = skills.filter(n => !st0.skills[n]);
@@ -178,7 +179,7 @@ Set unread_only=false to review recent history (does not move your read cursor).
     annotations: RO
   }, async ({ status, assignee, include_done }) => {
     const out = await withState(s => {
-      let ts = s.tasks;
+      let ts = COLLAB_PROJECT ? s.tasks.filter(t => t.project === COLLAB_PROJECT) : s.tasks;
       if (status) ts = ts.filter(t => t.status === status);
       else if (!include_done) ts = ts.filter(t => t.status !== "done");
       if (assignee) {
@@ -338,7 +339,7 @@ If it returns "Nothing new", simply call it again.`,
     for (;;) {
       const s = await readState();
       const cursor = s.cursors[AGENT_NAME] ?? 0;
-      const unread = s.messages.filter(m => m.id > cursor && m.from !== AGENT_NAME && (m.to === "all" || m.to === AGENT_NAME));
+      const unread = unreadFor(s, AGENT_NAME, cursor, COLLAB_PROJECT);
       const mine = s.tasks.filter(t => t.assignee === AGENT_NAME && (t.status === "todo" || (ROLE === "manager" && t.status === "review")));
       const pool = ROLE === "worker" ? s.tasks.filter(t => t.assignee === null && t.status === "todo") : [];
       const review = ROLE === "manager" ? s.tasks.filter(t => t.status === "review") : [];

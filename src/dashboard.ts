@@ -12,8 +12,9 @@ import os from "node:os";
 import { promises as fs, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { COLLAB_DIR, longPath, readState, withState, depsCreateCycle, removeTask, TASK_STATUSES, LEVELS, type Engine, type Profile, type TaskStatus } from "./store.js";
-import { startDispatcher, stopRun, abandonTaskRuns, stopAll, isRunning, managerActive, startPlan, listRequirementFiles, inboxDir, activeRunCount, setHoldNewWork } from "./dispatcher.js";
+import { COLLAB_DIR, longPath, readState, withState, depsCreateCycle, removeTask, TASK_STATUSES, LEVELS, type DraftTeam, type Engine, type InterviewDraft, type Profile, type TaskStatus } from "./store.js";
+import { startDispatcher, stopRun, abandonTaskRuns, stopAll, isRunning, managerActive, startPlan, startInterviewTurn, listRequirementFiles, inboxDir, activeRunCount, setHoldNewWork } from "./dispatcher.js";
+import { INTERVIEW_FILES, checkDraftTeams, checkInterviewFiles, conflictingTeams, validateAnswers, writeInterviewFiles } from "./interview.js";
 import { refreshModels, allQualified, parseQualified, validModel, CLAUDE_ALIASES } from "./models.js";
 import { resolveWebFile } from "./webstatic.js";
 import { pickFolder } from "./folderpick.js";
@@ -21,8 +22,9 @@ import { sttStatus, sttStart, sttStop, transcribe } from "./stt.js";
 import { ensureAgyContext7 } from "./context7.js";
 import { syncClaudeSkills, autoSyncClaudeSkills } from "./skillsync.js";
 import { resolveSource, listChanges, fileDiff, staticFile, previewInfo } from "./changes.js";
-import { TEAM_NAME_RE, startCycle, readBridge, appendChannel, ensureBridge, peersOf, bridgeOwner } from "./teams.js";
+import { checkTeam, readBridge, appendChannel, ensureBridge, peersOf, bridgeOwner } from "./teams.js";
 import { saveSkill, deleteSkill, readSkillContent, SKILL_NAME_RE, MAX_SKILLS_PER_TASK } from "./skills.js";
+import { addMessage, hasMessages, memoryKey, projectFile, readChatLines, restoreProjectChat, setChatFrom } from "./chat.js";
 
 const PORT = Number(process.env.PORT ?? 4777);
 const HUMAN = (process.env.HUMAN_NAME ?? "you").trim();
@@ -132,7 +134,7 @@ const COMMAND_HELP = [
 const fold = (v: string) => v.toLowerCase().replace(/ı/g, "i").replace(/ö/g, "o").replace(/ü/g, "u").replace(/ş/g, "s").replace(/ç/g, "c").replace(/ğ/g, "g");
 
 /** Dashboard slash commands: handled here, never sent to a model. `clear` resets the manager's chat context; `toManager` is a message for the manager. */
-async function runCommand(text: string): Promise<{ text: string; clear?: boolean; toManager?: string; skill?: string }> {
+async function runCommand(text: string, project?: string): Promise<{ text: string; clear?: boolean; toManager?: string; skill?: string }> {
   const m = /^\/(\S+)\s*([\s\S]*)$/.exec(text.trim());
   const cmd = fold(m?.[1] ?? ""), arg = (m?.[2] ?? "").trim();
   const s = await readState();
@@ -206,9 +208,11 @@ async function runCommand(text: string): Promise<{ text: string; clear?: boolean
     }
     case "temizle": case "clear":
       return { text: "Üst ajanın konuşma bağlamı sıfırlandı: eski mesajlar ona bir daha gösterilmez. Hafıza notu (varsa) korunur.", clear: true };
-    case "compact": case "ozet": case "ozetle":
+    case "compact": case "ozet": case "ozetle": {
+      const memKey = memoryKey(project ?? null);
       return { text: "Üst ajan durumu ve kararları özetleyip hafıza notuna yazacak; bitince konuşma bağlamı temizlenir.",
-        toManager: "[/compact] Şu ana kadarki konuşmamızı, projenin durumunu, aldığımız kararları ve açık işleri özetle. Özeti collab_write_note ile key=\"manager/hafiza\" (append=false) olarak yaz: kısa, maddeli, en fazla 3000 karakter. Sonra bana tek cümlelik bir yanıt ver." };
+        toManager: `[/compact] Şu ana kadarki konuşmamızı, projenin durumunu, aldığımız kararları ve açık işleri özetle. Özeti collab_write_note ile key="${memKey}" (append=false) olarak yaz: kısa, maddeli, en fazla 3000 karakter. Sonra bana tek cümlelik bir yanıt ver.` };
+    }
     default: {
       const real = Object.keys(s.skills).find(n => n.toLowerCase() === (m?.[1] ?? "").toLowerCase());
       if (real) return { text: "", skill: real, toManager: text.trim() }; // a library skill: the message goes to the manager
@@ -332,7 +336,7 @@ const server = http.createServer(async (req, res) => {
         }
         const which = url.searchParams.get("which") === "report" ? "REPORT.md" : "ROADMAP.md";
         try {
-          const txt = await fs.readFile(path.join(p.path, ".collab", which), "utf8");
+          const txt = await fs.readFile(await projectFile(p.path, which), "utf8");
           return json(res, 200, { file: which, content: txt.replace(/^\uFEFF/, "").slice(0, 200_000) });
         } catch { return json(res, 404, { error: `${which} henüz yok` }); }
       }
@@ -377,7 +381,7 @@ const server = http.createServer(async (req, res) => {
         await act(s => {
           s.settings.paused = pausing;
           if (pausing) s.settings.pausedAt = new Date().toISOString(); else delete s.settings.pausedAt;
-          s.messages.push({ id: s.nextMessageId++, from: "dispatcher", to: "all", at: new Date().toISOString(),
+          addMessage(s, { from: "dispatcher", to: "all",
             text: pausing ? (now ? "Duraklatıldı: çalışan işler durduruldu, yapılacaklara döndü." : "Duraklatıldı: yeni iş başlamayacak; çalışanlar bitince duracak.") : "Devam edildi: kaldığı yerden sürüyor." });
         });
         if (pausing && now) { const s = await readState(); for (const r of s.runs) if (r.status === "running" && isRunning(r.id)) stopRun(r.id); }
@@ -391,17 +395,19 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === "/api/command") {
         const text = str(b.text, 2000);
         if (!text.startsWith("/")) return bad(res, "Komut / ile başlamalı.");
-        const reply = await runCommand(text);
+        const project = str(b.project, 60) || undefined;
+        if (project && !Object.hasOwn((await readState()).projects, project)) return bad(res, `Bilinmeyen proje: ${project}`);
+        const reply = await runCommand(text, project);
+        const scope = project ? { project } : {};
         if (reply.skill) { // /<skill-name> ...: the user's own message goes to the manager, which applies the skill
-          await act(s => { s.messages.push({ id: s.nextMessageId++, from: HUMAN, to: "manager", at: new Date().toISOString(), text: reply.toManager! }); });
+          await act(s => { addMessage(s, { from: HUMAN, to: "manager", text: reply.toManager!, ...scope }); });
           return json(res, 200, { ok: true, skill: reply.skill });
         }
         await act(s => {
-          const at = () => new Date().toISOString();
-          s.messages.push({ id: s.nextMessageId++, from: HUMAN, to: "dispatcher", at: at(), text });
-          s.messages.push({ id: s.nextMessageId++, from: "dispatcher", to: "all", at: at(), text: reply.text });
-          if (reply.toManager) s.messages.push({ id: s.nextMessageId++, from: HUMAN, to: "manager", at: at(), text: reply.toManager });
-          if (reply.clear) s.settings.chatContextFrom = s.nextMessageId;
+          addMessage(s, { from: HUMAN, to: "dispatcher", text, ...scope });
+          addMessage(s, { from: "dispatcher", to: "all", text: reply.text, ...scope });
+          if (reply.toManager) addMessage(s, { from: HUMAN, to: "manager", text: reply.toManager, ...scope });
+          if (reply.clear) setChatFrom(s, project ?? null, s.nextMessageId);
         });
         return json(res, 200, { ok: true });
       }
@@ -425,25 +431,19 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === "/api/message") {
         const text = str(b.text, 8000), to = str(b.to, 64) || "all";
         if (!text) return bad(res, "text required");
-        const id = await act(s => {
-          const m = { id: s.nextMessageId++, from: HUMAN, to, text, at: new Date().toISOString() };
-          s.messages.push(m);
-          return m.id;
-        });
+        const project = str(b.project, 60) || undefined;
+        if (project && !Object.hasOwn((await readState()).projects, project)) return bad(res, `Bilinmeyen proje: ${project}`);
+        const id = await act(s => addMessage(s, { from: HUMAN, to, text, ...(project ? { project } : {}) }).id);
         return json(res, 200, { ok: true, id });
       }
 
       if (url.pathname === "/api/team") {
         const name = str(b.name, 40);
-        if (!TEAM_NAME_RE.test(name)) return bad(res, "Takım adı: en fazla 40 karakter (harf, rakam, boşluk, . _ -).");
         const s0 = await readState();
         const list = (v: unknown) => [...new Set((Array.isArray(v) ? v : []).filter((x): x is string => typeof x === "string").map(x => x.trim()).filter(Boolean))];
         const skills = list(b.skills), startAfter = list(b.startAfter).filter(n => n !== name), talksTo = list(b.talksTo).filter(n => n !== name);
-        const unknownSkill = skills.filter(n => !s0.skills[n]);
-        if (unknownSkill.length) return bad(res, "Bilinmeyen beceri: " + unknownSkill.slice(0, 5).join(", "));
-        const unknownTeam = startAfter.filter(n => !s0.teams[n]); // talksTo may name a team that is created next (links are mutual)
-        if (unknownTeam.length) return bad(res, "Bilinmeyen takım: " + unknownTeam.join(", "));
-        if (startCycle(s0.teams, name, startAfter)) return bad(res, "Başlama sırası döngü oluşturuyor (A, B'yi; B de A'yı bekliyor).");
+        const err = checkTeam(s0.teams, s0.skills, { name, startAfter, skills });
+        if (err) return bad(res, err);
         const project = str(b.project, 60);
         if (project && !s0.projects[project]) return bad(res, "Bilinmeyen proje: " + project);
         await act(s => {
@@ -676,7 +676,13 @@ const server = http.createServer(async (req, res) => {
         if (!st.isDirectory()) return bad(res, "Bu bir klasör değil.");
         const git = await isGitRepo(dir);
         const brief = str(b.brief, 8000);
-        await act(s => { s.projects[name] = { ...(s.projects[name] ?? {}), name, path: longPath(path.resolve(dir)), git, ...(brief ? { brief } : {}) }; });
+        const fullPath = longPath(path.resolve(dir));
+        const lines = await readChatLines(fullPath);
+        await act(s => {
+          const proj = { ...(s.projects[name] ?? {}), name, path: fullPath, git, ...(brief ? { brief } : {}) };
+          s.projects[name] = proj;
+          restoreProjectChat(s, proj, lines);
+        });
         return json(res, 200, { ok: true, git });
       }
       if (url.pathname === "/api/project/brief") {
@@ -689,6 +695,169 @@ const server = http.createServer(async (req, res) => {
           return true;
         });
         return ok ? json(res, 200, { ok: true }) : json(res, 404, { error: "project not found" });
+      }
+      if (url.pathname === "/api/project/interview/start") {
+        const name = str(b.name, 60);
+        const now = new Date().toISOString();
+        const prep = await act(s => {
+          const p = s.projects[name];
+          if (!p) return { ok: false as const, err: 404 as const, msg: "project not found" };
+          if (p.interview?.status === "thinking" || p.interview?.status === "asking") return { ok: false as const, err: 400 as const, msg: "Konuşma zaten sürüyor." };
+          const prev = p.interview;
+          p.interview = { status: "thinking", turns: [], startedAt: now, updatedAt: now };
+          return { ok: true as const, prev };
+        });
+        if (!prep.ok) return json(res, prep.err, { error: prep.msg });
+        const r = await startInterviewTurn(name);
+        if (!r.ok) {
+          await act(s => {
+            const p = s.projects[name];
+            if (!p || p.interview?.startedAt !== now || p.interview.runId !== undefined) return;
+            if (prep.prev) p.interview = prep.prev; else delete p.interview;
+          });
+          return bad(res, r.error ?? "Konuşma başlatılamadı.");
+        }
+        return json(res, 200, { ok: true });
+      }
+      if (url.pathname === "/api/project/interview/answer") {
+        const name = str(b.name, 60);
+        const finish = b.finish === true;
+        const prep = await act(s => {
+          const p = s.projects[name];
+          if (!p) return { ok: false as const, err: 404 as const, msg: "project not found" };
+          const iv = p.interview;
+          if (!iv || iv.status !== "asking" || !iv.turns.length) return { ok: false as const, err: 400 as const, msg: "Şu an cevap beklenmiyor." };
+          const idx = iv.turns.length - 1;
+          const last = iv.turns[idx]!;
+          const checked = validateAnswers(last.questions, b.answers, finish);
+          if (!checked.ok) return { ok: false as const, err: 400 as const, msg: checked.error };
+          const prevAnswers = last.answers;
+          const prevFinish = iv.finishRequested;
+          const prevUpdatedAt = iv.updatedAt;
+          last.answers = checked.value;
+          if (finish) iv.finishRequested = true;
+          iv.status = "thinking";
+          iv.updatedAt = new Date().toISOString();
+          return { ok: true as const, idx, prevAnswers, prevFinish, prevUpdatedAt };
+        });
+        if (!prep.ok) return json(res, prep.err, { error: prep.msg });
+        const r = await startInterviewTurn(name);
+        if (!r.ok) {
+          await act(s => {
+            const iv = s.projects[name]?.interview;
+            if (!iv || iv.turns.length - 1 !== prep.idx || iv.runId !== undefined) return;
+            const last = iv.turns[prep.idx]!;
+            if (prep.prevAnswers === undefined) delete last.answers; else last.answers = prep.prevAnswers;
+            if (prep.prevFinish === undefined) delete iv.finishRequested; else iv.finishRequested = prep.prevFinish;
+            iv.status = "asking";
+            iv.updatedAt = prep.prevUpdatedAt;
+          });
+          return bad(res, r.error ?? "Konuşma turu başlatılamadı.");
+        }
+        return json(res, 200, { ok: true });
+      }
+      if (url.pathname === "/api/project/interview/retry") {
+        const name = str(b.name, 60);
+        const s = await readState();
+        const p = s.projects[name];
+        if (!p) return json(res, 404, { error: "project not found" });
+        const iv = p.interview;
+        const stuckThinking = iv?.status === "thinking" && (iv.runId === undefined || !isRunning(iv.runId));
+        if (iv?.status !== "error" && !stuckThinking) return bad(res, "Tekrar denenecek bir hata yok.");
+        const r = await startInterviewTurn(name);
+        return r.ok ? json(res, 200, { ok: true }) : bad(res, r.error ?? "Tekrar deneme başlatılamadı.");
+      }
+      if (url.pathname === "/api/project/interview/apply") {
+        const name = str(b.name, 60);
+        const s0 = await readState();
+        const proj = s0.projects[name];
+        if (!proj) return json(res, 404, { error: "project not found" });
+        if (proj.interview?.status !== "draft") return bad(res, "Uygulanacak bir taslak yok.");
+        if (typeof b.draft !== "object" || b.draft === null || Array.isArray(b.draft)) return bad(res, "Taslak eksik.");
+        const d = b.draft as Record<string, unknown>;
+        const draft: InterviewDraft = {
+          brief: str(d.brief, 8000),
+          conventions: str(d.conventions, 4000),
+          requirements: str(d.requirements, 60_000),
+          agents: str(d.agents, 60_000)
+        };
+        const rawTeams = b.teams !== undefined ? b.teams : d.teams;
+        let teams: DraftTeam[] = [];
+        if (rawTeams !== undefined) {
+          const checked = checkDraftTeams(rawTeams, s0.skills);
+          if (!checked.ok) return bad(res, checked.error);
+          teams = checked.teams;
+        }
+        const allowed: readonly string[] = INTERVIEW_FILES;
+        const overwrite = Array.isArray(b.overwrite)
+          ? [...new Set((b.overwrite as unknown[]).filter((x): x is string => typeof x === "string" && allowed.includes(x)))]
+          : [];
+        const overwriteTeams = Array.isArray(b.overwriteTeams)
+          ? [...new Set((b.overwriteTeams as unknown[]).filter((x): x is string => typeof x === "string").map(x => x.trim()).filter(Boolean))]
+          : [];
+        const fc = await checkInterviewFiles(proj.path, overwrite);
+        if (!fc.ok && "missing" in fc) return bad(res, `Proje klasörü bulunamadı: ${proj.path}`);
+        const exists = !fc.ok ? fc.exists : [];
+        const existsTeams = conflictingTeams(s0.teams, teams, overwriteTeams);
+        if (exists.length || existsTeams.length) {
+          return json(res, 409, { error: `Şu dosyalar/takımlar zaten var: ${[...exists, ...existsTeams].join(", ")}`, exists, existsTeams });
+        }
+        const wr = await writeInterviewFiles(proj.path, draft, overwrite);
+        if (!wr.ok) {
+          if ("missing" in wr) return bad(res, `Proje klasörü bulunamadı: ${proj.path}`);
+          return json(res, 409, { error: `Şu dosyalar/takımlar zaten var: ${wr.exists.join(", ")}`, exists: wr.exists, existsTeams: [] });
+        }
+        const wrote = await act(s => {
+          const p = s.projects[name];
+          if (!p) return false;
+          if (draft.brief) p.brief = draft.brief; else delete p.brief;
+          if (draft.conventions) p.conventions = draft.conventions; else delete p.conventions;
+          const now = new Date().toISOString();
+          for (const t of teams) {
+            const prev = s.teams[t.name];
+            s.teams[t.name] = {
+              name: t.name,
+              ...(t.description ? { description: t.description } : {}),
+              ...(t.instructions ? { instructions: t.instructions } : {}),
+              project: name,
+              skills: t.skills.map(k => k.name),
+              startAfter: t.startAfter,
+              talksTo: t.talksTo,
+              ...(t.ownsApi ? { ownsApi: true } : {}),
+              createdAt: prev?.createdAt ?? now
+            };
+          }
+          delete p.interview;
+          return true;
+        });
+        if (!wrote) return json(res, 404, { error: "project not found" });
+        const bridged = new Set<string>();
+        for (const t of teams) {
+          for (const peer of t.talksTo) {
+            const key = [t.name, peer].sort().join("\0");
+            if (bridged.has(key)) continue;
+            bridged.add(key);
+            try {
+              await ensureBridge(t.name, peer);
+            } catch (e) {
+              console.error(`ensureBridge(${t.name}, ${peer}): ${e instanceof Error ? e.message : String(e)}`);
+            }
+          }
+        }
+        return json(res, 200, { ok: true });
+      }
+      if (url.pathname === "/api/project/interview/cancel") {
+        const name = str(b.name, 60);
+        const canceled = await act(s => {
+          const p = s.projects[name];
+          if (!p) return null;
+          const runId = p.interview?.runId;
+          delete p.interview;
+          return { runId };
+        });
+        if (!canceled) return json(res, 404, { error: "project not found" });
+        if (canceled.runId !== undefined) stopRun(canceled.runId);
+        return json(res, 200, { ok: true });
       }
       if (url.pathname === "/api/project/delete") {
         const name = str(b.name, 60);
@@ -726,8 +895,26 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+async function restoreAllProjectChats(): Promise<void> {
+  const s0 = await readState();
+  const entries = await Promise.all(
+    Object.values(s0.projects)
+      .filter(p => !hasMessages(s0, p.name))
+      .map(async p => ({ name: p.name, lines: await readChatLines(p.path) }))
+  );
+  const nonEmpty = entries.filter(e => e.lines.length > 0);
+  if (!nonEmpty.length) return;
+  await withState("dispatcher", "system", s => {
+    for (const { name, lines } of nonEmpty) {
+      const p = s.projects[name];
+      if (p) restoreProjectChat(s, p, lines);
+    }
+  });
+}
+
 server.listen(PORT, "127.0.0.1", () => {
   console.error(`Dashboard: http://127.0.0.1:${PORT}  (state dir: ${COLLAB_DIR})`);
+  void restoreAllProjectChats().catch(() => undefined);
   startDispatcher(m => console.error(m));
 });
 server.on("error", e => { console.error("Dashboard server error:", (e as Error).message); process.exit(1); });
