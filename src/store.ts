@@ -14,7 +14,7 @@ const LOCK_DIR = path.join(COLLAB_DIR, "state.lock");
 const MAX_MESSAGES_KEPT = 1000;
 const MAX_RUNS_KEPT = 200;
 
-export interface Message { id: number; from: string; to: string; text: string; at: string }
+export interface Message { id: number; from: string; to: string; text: string; at: string; project?: string }
 export type TaskStatus = "todo" | "in_progress" | "review" | "blocked" | "done";
 export const TASK_STATUSES = ["todo", "in_progress", "review", "blocked", "done"] as const;
 /** Task difficulty 1 (trivial) … 6 (hardest). The manager rates each task; settings.team maps a level to an engine + model. */
@@ -123,6 +123,8 @@ export interface Project {
   /** Binding rules for every agent on this project (naming, language, style…). Injected into plan, review and worker prompts. */
   conventions?: string;
   planStatus?: "idle" | "planning" | "ready" | "error"; plannedAt?: string; planNote?: string;
+  /** Chat messages with an id below this are not shown to the manager in this project's chat (set by /temizle and after /compact). */
+  chatFrom?: number;
   interview?: Interview;
 }
 export interface Run {
@@ -254,6 +256,12 @@ export async function readState(): Promise<State> {
   return s;
 }
 
+const appendQueue: { file: string; line: string }[] = [];
+/** Queues a line to be appended to a file right after the current `withState` successfully commits `state.json`. */
+export function queueAppend(file: string, line: string): void {
+  appendQueue.push({ file, line });
+}
+
 /** Run `fn` on the freshest state under the cross-process lock, then persist. Marks `actor` as seen. */
 export async function withState<T>(actor: string, role: string | undefined, fn: (s: State) => T): Promise<T> {
   await fs.mkdir(COLLAB_DIR, { recursive: true });
@@ -263,14 +271,23 @@ export async function withState<T>(actor: string, role: string | undefined, fn: 
     const now = Date.now();
     for (const [p, l] of Object.entries(state.locks)) if (l.expiresAt <= now) delete state.locks[p];
     state.agents[actor] = { lastSeen: new Date().toISOString(), ...(role ? { role } : {}) };
+    appendQueue.length = 0;
     const result = fn(state);
     if (state.messages.length > MAX_MESSAGES_KEPT) state.messages = state.messages.slice(-MAX_MESSAGES_KEPT);
     if (state.runs.length > MAX_RUNS_KEPT) state.runs = state.runs.slice(-MAX_RUNS_KEPT);
     const tmp = `${STATE_FILE}.${process.pid}.tmp`;
     await fs.writeFile(tmp, JSON.stringify(state, null, 2));
     await retryFs(() => fs.rename(tmp, STATE_FILE));
+    const queued = appendQueue.splice(0);
+    for (const { file, line } of queued) {
+      try {
+        await fs.mkdir(path.dirname(file), { recursive: true });
+        await retryFs(() => fs.appendFile(file, line, "utf8"));
+      } catch { /* swallow append errors so state updates never fail */ }
+    }
     return result;
   } finally {
+    appendQueue.length = 0;
     await fs.rmdir(LOCK_DIR).catch(() => undefined);
   }
 }

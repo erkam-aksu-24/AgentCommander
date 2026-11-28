@@ -17,6 +17,7 @@ import * as z from "zod/v4";
 import { COLLAB_DIR, readState, withState as withStateRaw, depsCreateCycle, TASK_STATUSES, LEVELS, LEVEL_LABELS, type Message, type Task, type TaskStatus } from "./store.js";
 import { refreshModels, allQualified, parseQualified, validModel } from "./models.js";
 import { readSkillContent, MAX_SKILLS_PER_TASK } from "./skills.js";
+import { addMessage, projectForSender } from "./chat.js";
 
 const AGENT_NAME = (process.env.AGENT_NAME ?? `agent-${process.pid}`).trim();
 /** manager: may mark tasks done; worker: must hand finished work to review; peer (default): no restriction. */
@@ -85,11 +86,7 @@ Examples: to="antigravity", text="API layer is done, please write the UI"; to="a
     }),
     annotations: RW
   }, async ({ text: body, to }) => {
-    const m = await withState(s => {
-      const msg: Message = { id: s.nextMessageId++, from: AGENT_NAME, to, text: body, at: new Date().toISOString() };
-      s.messages.push(msg);
-      return msg;
-    });
+    const m = await withState(s => addMessage(s, { from: AGENT_NAME, to, text: body, project: projectForSender(s, AGENT_NAME, process.env.COLLAB_PROJECT) }));
     return text(`Sent message #${m.id} to ${m.to}.`);
   });
 

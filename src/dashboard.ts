@@ -24,6 +24,7 @@ import { syncClaudeSkills, autoSyncClaudeSkills } from "./skillsync.js";
 import { resolveSource, listChanges, fileDiff, staticFile, previewInfo } from "./changes.js";
 import { checkTeam, readBridge, appendChannel, ensureBridge, peersOf, bridgeOwner } from "./teams.js";
 import { saveSkill, deleteSkill, readSkillContent, SKILL_NAME_RE, MAX_SKILLS_PER_TASK } from "./skills.js";
+import { addMessage, projectFile, readChatLines, restoreProjectChat, setChatFrom } from "./chat.js";
 
 const PORT = Number(process.env.PORT ?? 4777);
 const HUMAN = (process.env.HUMAN_NAME ?? "you").trim();
@@ -133,7 +134,7 @@ const COMMAND_HELP = [
 const fold = (v: string) => v.toLowerCase().replace(/ı/g, "i").replace(/ö/g, "o").replace(/ü/g, "u").replace(/ş/g, "s").replace(/ç/g, "c").replace(/ğ/g, "g");
 
 /** Dashboard slash commands: handled here, never sent to a model. `clear` resets the manager's chat context; `toManager` is a message for the manager. */
-async function runCommand(text: string): Promise<{ text: string; clear?: boolean; toManager?: string; skill?: string }> {
+async function runCommand(text: string, project?: string): Promise<{ text: string; clear?: boolean; toManager?: string; skill?: string }> {
   const m = /^\/(\S+)\s*([\s\S]*)$/.exec(text.trim());
   const cmd = fold(m?.[1] ?? ""), arg = (m?.[2] ?? "").trim();
   const s = await readState();
@@ -207,9 +208,11 @@ async function runCommand(text: string): Promise<{ text: string; clear?: boolean
     }
     case "temizle": case "clear":
       return { text: "Üst ajanın konuşma bağlamı sıfırlandı: eski mesajlar ona bir daha gösterilmez. Hafıza notu (varsa) korunur.", clear: true };
-    case "compact": case "ozet": case "ozetle":
+    case "compact": case "ozet": case "ozetle": {
+      const memKey = project ? `manager/hafiza/${project}` : "manager/hafiza";
       return { text: "Üst ajan durumu ve kararları özetleyip hafıza notuna yazacak; bitince konuşma bağlamı temizlenir.",
-        toManager: "[/compact] Şu ana kadarki konuşmamızı, projenin durumunu, aldığımız kararları ve açık işleri özetle. Özeti collab_write_note ile key=\"manager/hafiza\" (append=false) olarak yaz: kısa, maddeli, en fazla 3000 karakter. Sonra bana tek cümlelik bir yanıt ver." };
+        toManager: `[/compact] Şu ana kadarki konuşmamızı, projenin durumunu, aldığımız kararları ve açık işleri özetle. Özeti collab_write_note ile key="${memKey}" (append=false) olarak yaz: kısa, maddeli, en fazla 3000 karakter. Sonra bana tek cümlelik bir yanıt ver.` };
+    }
     default: {
       const real = Object.keys(s.skills).find(n => n.toLowerCase() === (m?.[1] ?? "").toLowerCase());
       if (real) return { text: "", skill: real, toManager: text.trim() }; // a library skill: the message goes to the manager
@@ -333,7 +336,7 @@ const server = http.createServer(async (req, res) => {
         }
         const which = url.searchParams.get("which") === "report" ? "REPORT.md" : "ROADMAP.md";
         try {
-          const txt = await fs.readFile(path.join(p.path, ".collab", which), "utf8");
+          const txt = await fs.readFile(await projectFile(p.path, which), "utf8");
           return json(res, 200, { file: which, content: txt.replace(/^\uFEFF/, "").slice(0, 200_000) });
         } catch { return json(res, 404, { error: `${which} henüz yok` }); }
       }
@@ -378,7 +381,7 @@ const server = http.createServer(async (req, res) => {
         await act(s => {
           s.settings.paused = pausing;
           if (pausing) s.settings.pausedAt = new Date().toISOString(); else delete s.settings.pausedAt;
-          s.messages.push({ id: s.nextMessageId++, from: "dispatcher", to: "all", at: new Date().toISOString(),
+          addMessage(s, { from: "dispatcher", to: "all",
             text: pausing ? (now ? "Duraklatıldı: çalışan işler durduruldu, yapılacaklara döndü." : "Duraklatıldı: yeni iş başlamayacak; çalışanlar bitince duracak.") : "Devam edildi: kaldığı yerden sürüyor." });
         });
         if (pausing && now) { const s = await readState(); for (const r of s.runs) if (r.status === "running" && isRunning(r.id)) stopRun(r.id); }
@@ -392,17 +395,19 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === "/api/command") {
         const text = str(b.text, 2000);
         if (!text.startsWith("/")) return bad(res, "Komut / ile başlamalı.");
-        const reply = await runCommand(text);
+        const project = str(b.project, 60) || undefined;
+        if (project && !Object.hasOwn((await readState()).projects, project)) return bad(res, `Bilinmeyen proje: ${project}`);
+        const reply = await runCommand(text, project);
+        const scope = project ? { project } : {};
         if (reply.skill) { // /<skill-name> ...: the user's own message goes to the manager, which applies the skill
-          await act(s => { s.messages.push({ id: s.nextMessageId++, from: HUMAN, to: "manager", at: new Date().toISOString(), text: reply.toManager! }); });
+          await act(s => { addMessage(s, { from: HUMAN, to: "manager", text: reply.toManager!, ...scope }); });
           return json(res, 200, { ok: true, skill: reply.skill });
         }
         await act(s => {
-          const at = () => new Date().toISOString();
-          s.messages.push({ id: s.nextMessageId++, from: HUMAN, to: "dispatcher", at: at(), text });
-          s.messages.push({ id: s.nextMessageId++, from: "dispatcher", to: "all", at: at(), text: reply.text });
-          if (reply.toManager) s.messages.push({ id: s.nextMessageId++, from: HUMAN, to: "manager", at: at(), text: reply.toManager });
-          if (reply.clear) s.settings.chatContextFrom = s.nextMessageId;
+          addMessage(s, { from: HUMAN, to: "dispatcher", text, ...scope });
+          addMessage(s, { from: "dispatcher", to: "all", text: reply.text, ...scope });
+          if (reply.toManager) addMessage(s, { from: HUMAN, to: "manager", text: reply.toManager, ...scope });
+          if (reply.clear) setChatFrom(s, project ?? null, s.nextMessageId);
         });
         return json(res, 200, { ok: true });
       }
@@ -426,11 +431,9 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === "/api/message") {
         const text = str(b.text, 8000), to = str(b.to, 64) || "all";
         if (!text) return bad(res, "text required");
-        const id = await act(s => {
-          const m = { id: s.nextMessageId++, from: HUMAN, to, text, at: new Date().toISOString() };
-          s.messages.push(m);
-          return m.id;
-        });
+        const project = str(b.project, 60) || undefined;
+        if (project && !Object.hasOwn((await readState()).projects, project)) return bad(res, `Bilinmeyen proje: ${project}`);
+        const id = await act(s => addMessage(s, { from: HUMAN, to, text, ...(project ? { project } : {}) }).id);
         return json(res, 200, { ok: true, id });
       }
 
@@ -673,7 +676,13 @@ const server = http.createServer(async (req, res) => {
         if (!st.isDirectory()) return bad(res, "Bu bir klasör değil.");
         const git = await isGitRepo(dir);
         const brief = str(b.brief, 8000);
-        await act(s => { s.projects[name] = { ...(s.projects[name] ?? {}), name, path: longPath(path.resolve(dir)), git, ...(brief ? { brief } : {}) }; });
+        const fullPath = longPath(path.resolve(dir));
+        const lines = await readChatLines(fullPath);
+        await act(s => {
+          const proj = { ...(s.projects[name] ?? {}), name, path: fullPath, git, ...(brief ? { brief } : {}) };
+          s.projects[name] = proj;
+          restoreProjectChat(s, proj, lines);
+        });
         return json(res, 200, { ok: true, git });
       }
       if (url.pathname === "/api/project/brief") {
@@ -886,8 +895,26 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+async function restoreAllProjectChats(): Promise<void> {
+  const s0 = await readState();
+  const entries = await Promise.all(
+    Object.values(s0.projects)
+      .filter(p => !s0.messages.some(m => m.project === p.name))
+      .map(async p => ({ name: p.name, lines: await readChatLines(p.path) }))
+  );
+  const nonEmpty = entries.filter(e => e.lines.length > 0);
+  if (!nonEmpty.length) return;
+  await withState("dispatcher", "system", s => {
+    for (const { name, lines } of nonEmpty) {
+      const p = s.projects[name];
+      if (p) restoreProjectChat(s, p, lines);
+    }
+  });
+}
+
 server.listen(PORT, "127.0.0.1", () => {
   console.error(`Dashboard: http://127.0.0.1:${PORT}  (state dir: ${COLLAB_DIR})`);
+  void restoreAllProjectChats().catch(() => undefined);
   startDispatcher(m => console.error(m));
 });
 server.on("error", e => { console.error("Dashboard server error:", (e as Error).message); process.exit(1); });

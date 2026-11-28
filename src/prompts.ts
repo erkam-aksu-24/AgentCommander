@@ -121,7 +121,7 @@ export const LEVEL_GUIDE = `Difficulty levels (rate every task; always pick the 
 Split big work into many small tasks so most land on levels 1–3.`;
 
 export function planPrompt(project: Project, files: { path: string; kind: string }[], s: Settings, skillCount = 0, userNotes: string[] = [], skills: SkillText[] = [], teams: Record<string, Team> = {}, memory = ""): string {
-  const roadmap = ".collab/ROADMAP.md"; // relative to the working directory: mixed-slash absolute paths are treated as outside the project and need manual approval
+  const roadmap = ".agentcommander/ROADMAP.md"; // relative to the working directory: mixed-slash absolute paths are treated as outside the project and need manual approval
   return cap([
     `You are the MANAGER (top agent) of a team of cheaper worker agents. Plan the project "${project.name}" and hand the work to the team. You do NOT implement the code yourself.`,
     `Project folder (your working directory): ${project.path}${project.git ? " (git repository)" : ""}`,
@@ -173,7 +173,7 @@ export function reviewPrompt(tasks: Task[], s: Settings, projects: Record<string
     `3. If it is correct: for a git project merge the branch into the project's main branch (git merge --no-ff <branch>); if the merge conflicts or fails, abort it and send the task back instead. Then collab_update_task status="done" with a note of what you verified.`,
     `4. If it is wrong or incomplete: collab_update_task status="todo" with a note saying exactly what to fix. If the worker clearly lacked capability, also raise its level by one (collab_update_task level=N+1, max 6) so a stronger model retries it.`,
     `5. Never mark done something you did not inspect. You may fix a tiny issue yourself if faster than sending it back, but say so in the note.`,
-    `6. When ALL tasks of a project are done, write its .collab/REPORT.md (what was built, how to run it, open issues; use a path relative to that project's folder when it is your working directory, otherwise the absolute path with backslashes only) and send a short collab_send_message to "all".`,
+    `6. When ALL tasks of a project are done, write its .agentcommander/REPORT.md (what was built, how to run it, open issues; use a path relative to that project's folder when it is your working directory, otherwise the absolute path with backslashes only) and send a short collab_send_message to "all".`,
     `Be concise. Do not create new tasks unless a review finds missing work.`
   ].join("\n"));
 }

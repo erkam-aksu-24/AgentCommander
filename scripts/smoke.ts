@@ -3,7 +3,7 @@
  * and verifies they really share state. Run: npm run build && npm run smoke
  */
 import { strict as assert } from "node:assert";
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/client";
@@ -271,7 +271,6 @@ await mgr.close();
 // live changes: git change list + diff, and the static preview's path safety
 const { resolveSource, listChanges, fileDiff, staticFile } = await import("../dist/changes.js");
 const { execFileSync } = await import("node:child_process");
-const { mkdirSync, writeFileSync } = await import("node:fs");
 const repo = path.join(dir, "chg-repo");
 mkdirSync(repo, { recursive: true });
 const g = (...a: string[]) => execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd: repo, stdio: "pipe" });
@@ -501,5 +500,44 @@ assert.equal(checkTeam({}, { tdd: {} }, { name: "a", startAfter: [], skills: ["t
 assert.match(String(checkTeam({}, {}, { name: "a", startAfter: ["ghost"], skills: [] })), /Bilinmeyen takım/);
 assert.match(String(checkTeam({}, {}, { name: "a/b", startAfter: [], skills: [] })), /Takım adı/);
 assert.match(String(checkTeam({}, {}, { name: "a", startAfter: [], skills: ["nope"] })), /Bilinmeyen beceri/);
+
+// project chats: addMessage, messagesFor, chatContext/setChatFrom, projectForSender, restoreProjectChat, queueAppend, projectFile
+const chat = await import("../dist/chat.js");
+const st = await import("../dist/store.js");
+const cdir = mkdtempSync(path.join(os.tmpdir(), "chat-"));
+const S = () => ({ nextMessageId: 1, messages: [], projects: { a: { name: "a", path: cdir, git: false }, b: { name: "b", path: path.join(cdir, "b"), git: false } }, tasks: [], settings: {} } as never);
+// addMessage + messagesFor
+const s1 = S();
+chat.addMessage(s1, { from: "you", to: "manager", text: "genel" });
+chat.addMessage(s1, { from: "you", to: "manager", text: "A1", project: "a" });
+chat.addMessage(s1, { from: "you", to: "manager", text: "Z", project: "yok" });
+assert.deepEqual(chat.messagesFor(s1, "a").map((m: { text: string }) => m.text), ["A1"]);
+assert.deepEqual(chat.messagesFor(s1, null).map((m: { text: string }) => m.text), ["genel", "Z"]);
+// context and chatFrom
+chat.setChatFrom(s1, "a", 99);
+assert.equal(chat.chatContext(s1, "a").messages.length, 0);
+assert.equal(chat.chatContext(s1, null).messages.length, 2);
+// sender project
+const s2 = { ...S(), tasks: [{ id: 1, assignee: "agy-3", status: "in_progress", project: "b" }] } as never;
+assert.equal(chat.projectForSender(s2, "agy-3"), "b");
+assert.equal(chat.projectForSender(s2, "agy-3", "a"), "a");
+assert.equal(chat.projectForSender(s2, "other"), undefined);
+// restore
+const s3 = S();
+const lines = [JSON.stringify({ id: 5, from: "you", to: "manager", text: "eski", at: "2026-01-01T00:00:00Z" }), "{bozuk", ...Array.from({ length: 250 }, (_, i) => JSON.stringify({ id: 10 + i, from: "manager", to: "all", text: "m" + i, at: "2026-01-01T00:00:00Z" }))];
+assert.equal(chat.restoreProjectChat(s3, (s3 as never as { projects: Record<string, unknown> }).projects.a as never, lines), 200);
+assert.equal(chat.messagesFor(s3, "a").at(-1).text, "m249");
+assert.equal(chat.restoreProjectChat(s3, (s3 as never as { projects: Record<string, unknown> }).projects.a as never, lines), 0, "no double restore");
+// files: append after a successful withState only (uses the smoke's temp COLLAB_DIR)
+const before = existsSync(chat.chatFile(cdir)) ? readFileSync(chat.chatFile(cdir), "utf8") : "";
+await assert.rejects(st.withState("t", "human", () => { st.queueAppend(chat.chatFile(cdir), "X\n"); throw new Error("boom"); }));
+assert.equal(existsSync(chat.chatFile(cdir)) ? readFileSync(chat.chatFile(cdir), "utf8") : "", before, "nothing appended on failure");
+await st.withState("t", "human", () => { st.queueAppend(chat.chatFile(cdir), "Y\n"); });
+assert.ok(readFileSync(chat.chatFile(cdir), "utf8").endsWith("Y\n"));
+// legacy folder fallback
+mkdirSync(path.join(cdir, ".collab"), { recursive: true }); writeFileSync(path.join(cdir, ".collab", "ROADMAP.md"), "old");
+assert.equal(await chat.projectFile(cdir, "ROADMAP.md"), path.join(cdir, ".collab", "ROADMAP.md"));
+mkdirSync(path.join(cdir, ".agentcommander"), { recursive: true }); writeFileSync(path.join(cdir, ".agentcommander", "ROADMAP.md"), "new");
+assert.equal(await chat.projectFile(cdir, "ROADMAP.md"), path.join(cdir, ".agentcommander", "ROADMAP.md"));
 
 console.error("Smoke test passed");

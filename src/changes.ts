@@ -120,7 +120,7 @@ const TYPES: Record<string, string> = {
   ".txt": "text/plain; charset=utf-8", ".map": "application/json", ".wasm": "application/wasm", ".md": "text/plain; charset=utf-8"
 };
 
-const SKIP_DIRS = new Set(["node_modules", "bin", "obj", ".git", ".vs", ".idea", "packages", ".collab"]);
+const SKIP_DIRS = new Set(["node_modules", "bin", "obj", ".git", ".vs", ".idea", "packages", ".collab", ".agentcommander"]);
 const WEB_ROOT_NAMES = ["wwwroot", "public", "dist", "build", "static", "docs"];
 
 /** Breadth-first search for directories (depth ≤ 4, at most 3000 entries) whose name satisfies `want`. */
