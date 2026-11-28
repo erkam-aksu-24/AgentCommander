@@ -1,0 +1,1013 @@
+/**
+ * End-to-end characterization tests for the dashboard HTTP API (dist/dashboard.js).
+ * Starts an isolated server with a temp COLLAB_DIR and free ports, pauses the dispatcher
+ * immediately, exercises every endpoint's safe paths and validation errors, then shuts it down.
+ *
+ * Run: npm run build && npm run test:api
+ */
+import { strict as assert } from "node:assert";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import http, { type IncomingHttpHeaders } from "node:http";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const DASHBOARD_JS = path.join(ROOT, "dist", "dashboard.js");
+const WEB_DIR = path.join(ROOT, "dist", "web");
+
+interface ServerHandle {
+  port: number;
+  previewPort: number;
+  dir: string;
+  proc: ChildProcess;
+  stderr: () => string;
+}
+
+interface ReqOpts {
+  headers?: Record<string, string>;
+  body?: string | Buffer;
+  json?: unknown;
+  noHost?: boolean;
+}
+
+interface Resp {
+  status: number;
+  headers: IncomingHttpHeaders;
+  text: string;
+  json: any;
+}
+
+function normPath(p: string): string {
+  try { p = realpathSync.native(p); } catch { /* keep original if missing */ }
+  return path.resolve(p.replace(/^\\\\\?\\/, ""));
+}
+
+/** Reserves two distinct free ephemeral ports on 127.0.0.1 and releases them for the child process. */
+async function findTwoFreePorts(): Promise<[number, number]> {
+  const bind = (): Promise<net.Server> => new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.unref();
+    s.once("error", reject);
+    s.listen(0, "127.0.0.1", () => resolve(s));
+  });
+  const close = (s: net.Server): Promise<void> => new Promise(resolve => s.close(() => resolve()));
+  const s1 = await bind();
+  const s2 = await bind();
+  const p1 = (s1.address() as net.AddressInfo).port;
+  const p2 = (s2.address() as net.AddressInfo).port;
+  await Promise.all([close(s1), close(s2)]);
+  return [p1, p2];
+}
+
+function hasHeader(headers: Record<string, string>, name: string): boolean {
+  const low = name.toLowerCase();
+  return Object.keys(headers).some(k => k.toLowerCase() === low);
+}
+
+const RESET_CODES = new Set(["ECONNRESET", "EPIPE", "ECONNABORTED"]);
+
+function reqOnce(port: number, method: string, rawPath: string, opts: ReqOpts | undefined, pauseFirstMs: number): Promise<Resp> {
+  return new Promise((resolve, reject) => {
+    const headers: Record<string, string> = { ...(opts?.headers ?? {}) };
+    if (!opts?.noHost && !hasHeader(headers, "host")) headers.Host = `127.0.0.1:${port}`;
+
+    let buf: Buffer | undefined;
+    if (opts?.json !== undefined) {
+      if (!hasHeader(headers, "content-type")) headers["Content-Type"] = "application/json";
+      buf = Buffer.from(JSON.stringify(opts.json), "utf8");
+    } else if (opts?.body !== undefined) {
+      buf = Buffer.isBuffer(opts.body) ? opts.body : Buffer.from(opts.body, "utf8");
+    }
+    if (buf !== undefined && !hasHeader(headers, "content-length") && !hasHeader(headers, "transfer-encoding")) {
+      headers["Content-Length"] = String(buf.length);
+    }
+
+    let done = false;
+    let gotResponse = false;
+    let writeErr: Error | null = null;
+    const finish = (v: Resp) => { if (!done) { done = true; resolve(v); } };
+    const fail = (e: Error) => { if (!done) { done = true; reject(e); } };
+
+    const r = http.request({
+      host: "127.0.0.1",
+      port,
+      method,
+      path: rawPath,
+      headers,
+      agent: false,
+      ...(opts?.noHost ? { setHost: false } : {})
+    });
+    r.setTimeout(45_000, () => r.destroy(new Error(`Request timed out: ${method} ${rawPath}`)));
+
+    r.on("response", res => {
+      gotResponse = true;
+      const chunks: Buffer[] = [];
+      const complete = () => {
+        const text = Buffer.concat(chunks).toString("utf8");
+        let parsed: any = undefined;
+        if (text) { try { parsed = JSON.parse(text); } catch { /* non-JSON body */ } }
+        finish({ status: res.statusCode ?? 0, headers: res.headers, text, json: parsed });
+      };
+      res.on("data", (c: Buffer) => chunks.push(c));
+      res.on("end", complete);
+      res.on("close", () => {
+        if (done) return;
+        if (res.complete) return complete();
+        const total = chunks.reduce((n, c) => n + c.length, 0);
+        const expected = Number(res.headers["content-length"]);
+        if (writeErr && res.statusCode && total > 0 && (!Number.isFinite(expected) || total >= expected)) return complete();
+        fail(writeErr ?? new Error(`Response closed early: ${method} ${rawPath}`));
+      });
+      res.on("error", err => {
+        const code = (err as NodeJS.ErrnoException).code ?? "";
+        if (RESET_CODES.has(code) && res.statusCode && chunks.length > 0) return complete();
+        fail(err);
+      });
+    });
+
+    r.on("error", err => {
+      writeErr = err;
+      const code = (err as NodeJS.ErrnoException).code ?? "";
+      // Server may reply and close early on oversized payloads while the client is still writing.
+      if (gotResponse && RESET_CODES.has(code)) return;
+      fail(err);
+    });
+
+    if (!buf || buf.length === 0) {
+      r.end();
+      return;
+    }
+    if (buf.length <= 65_536) {
+      r.end(buf);
+      return;
+    }
+
+    // Stream large payloads in slices so an early 413/500 response can be read before the socket resets.
+    const firstSize = pauseFirstMs > 0 ? 4096 : 65_536;
+    const chunkSize = buf.length >= 4_000_000 ? 256 * 1024 : 65_536;
+    void (async () => {
+      try {
+        let off = 0;
+        let first = true;
+        while (off < buf.length) {
+          if (done || gotResponse || writeErr || r.destroyed) return;
+          const size = first ? firstSize : chunkSize;
+          const slice = buf.subarray(off, Math.min(off + size, buf.length));
+          off += slice.length;
+          const ok = r.write(slice);
+          if (!ok) {
+            await new Promise<void>(res => {
+              const wake = () => { r.off("drain", wake); r.off("close", wake); r.off("error", wake); r.off("response", wake); res(); };
+              r.once("drain", wake);
+              r.once("close", wake);
+              r.once("error", wake);
+              r.once("response", wake);
+            });
+          } else if (first && pauseFirstMs > 0) {
+            await new Promise(res => setTimeout(res, pauseFirstMs));
+          } else {
+            await new Promise(res => setImmediate(res));
+          }
+          first = false;
+        }
+        if (!done && !gotResponse && !writeErr && !r.destroyed) r.end();
+      } catch { /* handled via request error listener */ }
+    })();
+  });
+}
+
+let activePort = 0;
+
+async function req(method: string, rawPath: string, opts?: ReqOpts): Promise<Resp> {
+  const bodyLen = opts?.json !== undefined
+    ? Buffer.byteLength(JSON.stringify(opts.json))
+    : opts?.body !== undefined
+      ? (Buffer.isBuffer(opts.body) ? opts.body.length : Buffer.byteLength(opts.body))
+      : 0;
+  try {
+    return await reqOnce(activePort, method, rawPath, opts, 0);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code ?? "";
+    if (bodyLen > 65_536 && RESET_CODES.has(code)) {
+      // Retry with a small initial slice + pause so an immediate server rejection arrives cleanly on Windows TCP.
+      return await reqOnce(activePort, method, rawPath, opts, 25);
+    }
+    throw err;
+  }
+}
+
+function assertJsonHeaders(r: Resp, label: string) {
+  assert.equal(r.headers["content-type"], "application/json; charset=utf-8", `${label}: content-type`);
+  assert.equal(r.headers["cache-control"], "no-store", `${label}: cache-control`);
+  assert.equal(r.headers["x-content-type-options"], "nosniff", `${label}: x-content-type-options`);
+}
+
+function assertHtml404(r: Resp, label: string) {
+  assert.equal(r.status, 404, `${label}: status`);
+  assert.equal(r.headers["content-type"], "text/html; charset=utf-8", `${label}: content-type`);
+  assert.equal(r.headers["cache-control"], "no-store", `${label}: cache-control`);
+  assert.equal(r.headers["x-content-type-options"], "nosniff", `${label}: x-content-type-options`);
+  assert.ok(r.text.includes("Sayfa bulunamadı"), `${label}: body should contain Sayfa bulunamadı`);
+}
+
+function assertPlain(r: Resp, status: number, body: string, label: string) {
+  assert.equal(r.status, status, `${label}: status`);
+  assert.equal(r.headers["content-type"], "text/plain", `${label}: content-type`);
+  assert.equal(r.headers["cache-control"], "no-store", `${label}: cache-control`);
+  assert.equal(r.headers["x-content-type-options"], "nosniff", `${label}: x-content-type-options`);
+  assert.equal(r.text, body, `${label}: body`);
+}
+
+async function get(rawPath: string): Promise<Resp> {
+  const r = await req("GET", rawPath);
+  assertJsonHeaders(r, `GET ${rawPath}`);
+  return r;
+}
+
+async function post(rawPath: string, body: unknown): Promise<Resp> {
+  const r = await req("POST", rawPath, { json: body });
+  assertJsonHeaders(r, `POST ${rawPath}`);
+  return r;
+}
+
+async function startServer(): Promise<ServerHandle> {
+  const [port, previewPort] = await findTwoFreePorts();
+  const dir = mkdtempSync(path.join(os.tmpdir(), "api-"));
+  let errBuf = "";
+  const proc = spawn("node", [DASHBOARD_JS], {
+    cwd: ROOT,
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, PORT: String(port), PREVIEW_PORT: String(previewPort), COLLAB_DIR: dir, HUMAN_NAME: "you" }
+  });
+  proc.stdout?.on("data", (d: Buffer) => { errBuf = (errBuf + d.toString("utf8")).slice(-8000); });
+  proc.stderr?.on("data", (d: Buffer) => { errBuf = (errBuf + d.toString("utf8")).slice(-8000); });
+
+  activePort = port;
+  const deadline = Date.now() + 15_000;
+  let stateReady = false;
+  while (Date.now() < deadline) {
+    if (proc.exitCode !== null) {
+      rmSync(dir, { recursive: true, force: true });
+      throw new Error(`Dashboard exited early with code ${proc.exitCode}\n${errBuf}`);
+    }
+    try {
+      if (!stateReady) {
+        const st = await reqOnce(port, "GET", "/api/state", undefined, 0);
+        if (st.status === 200) stateReady = true;
+      }
+      if (stateReady) {
+        const pv = await reqOnce(port, "GET", "/api/preview", undefined, 0);
+        if (pv.status === 200 && pv.json?.up === true) {
+          return { port, previewPort, dir, proc, stderr: () => errBuf };
+        }
+      }
+    } catch { /* server still starting */ }
+    await new Promise(r => setTimeout(r, 100));
+  }
+  proc.kill();
+  rmSync(dir, { recursive: true, force: true });
+  throw new Error(`Dashboard did not become ready within 15s\n${errBuf}`);
+}
+
+function waitForExit(proc: ChildProcess, timeoutMs: number): Promise<number | null> {
+  if (proc.exitCode !== null) return Promise.resolve(proc.exitCode);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { proc.off("exit", onExit); reject(new Error(`Server did not exit within ${timeoutMs}ms`)); }, timeoutMs);
+    const onExit = (code: number | null) => { clearTimeout(timer); resolve(code); };
+    proc.once("exit", onExit);
+  });
+}
+
+const passed: string[] = [];
+async function test(id: string, fn: () => Promise<void>) {
+  try {
+    await fn();
+    passed.push(id);
+  } catch (err) {
+    console.error(`FAIL [${id}]:`, err);
+    throw err;
+  }
+}
+
+const srv = await startServer();
+
+try {
+  // S1: MUST be the very first request — pauses the dispatcher so nothing ever starts.
+  await test("S1", async () => {
+    const r = await post("/api/pause", { mode: "now" });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json, { ok: true });
+    const st = await get("/api/state");
+    assert.equal(st.status, 200);
+    assert.equal(st.json.settings.paused, true);
+  });
+
+  // Guards (G1–G11)
+  await test("G1", async () => {
+    const r = await req("GET", "/api/state", { headers: { Host: "evil:1" } });
+    assertPlain(r, 403, "bad host", "G1");
+  });
+
+  await test("G2", async () => {
+    const r = await req("PUT", "/api/state");
+    assertHtml404(r, "G2");
+  });
+
+  await test("G3", async () => {
+    const r = await req("POST", "/api/task", { headers: { Origin: "http://evil.example" }, json: { title: "x" } });
+    assertPlain(r, 403, "bad origin", "G3");
+  });
+
+  await test("G4", async () => {
+    const r = await req("POST", "/api/task", { headers: { Origin: "::bad" }, json: { title: "x" } });
+    assertPlain(r, 403, "bad origin", "G4");
+  });
+
+  await test("G5", async () => {
+    const r = await req("POST", "/api/task", { headers: { "Content-Type": "text/plain" }, body: "hi" });
+    assertPlain(r, 415, "json only", "G5");
+  });
+
+  await test("G6", async () => {
+    const r = await req("POST", "/api/task", { headers: { "Content-Type": "application/json" }, body: "{bozuk" });
+    assert.equal(r.status, 400);
+    assertJsonHeaders(r, "G6");
+    assert.equal(typeof r.json?.error, "string");
+    assert.ok(r.json.error.length > 0);
+  });
+
+  await test("G7", async () => {
+    const r = await req("POST", "/api/task", { headers: { "Content-Type": "application/json" }, body: "[1]" });
+    assert.equal(r.status, 400);
+    assertJsonHeaders(r, "G7");
+    assert.deepEqual(r.json, { error: "expected a JSON object" });
+  });
+
+  await test("G8", async () => {
+    const body = `{"title":"${"x".repeat(400_001)}"}`;
+    const r = await req("POST", "/api/task", { headers: { "Content-Type": "application/json" }, body });
+    assert.equal(r.status, 413);
+    assertJsonHeaders(r, "G8");
+    assert.deepEqual(r.json, { error: "body too large" });
+  });
+
+  await test("G9", async () => {
+    const r1 = await req("POST", "/api/nope", { json: {} });
+    assertHtml404(r1, "G9 json");
+    const r2 = await req("POST", "/api/nope", { headers: { "Content-Type": "text/plain" }, body: "{}" });
+    assertPlain(r2, 415, "json only", "G9 text/plain");
+  });
+
+  await test("G10", async () => {
+    const r1 = await req("GET", "/api/task");
+    assertHtml404(r1, "G10 GET /api/task");
+    const r2 = await req("POST", "/api/state", { json: {} });
+    assertHtml404(r2, "G10 POST /api/state");
+  });
+
+  await test("G11", async () => {
+    const r = await req("GET", "/api/state", { noHost: true });
+    assertPlain(r, 403, "bad host", "G11");
+  });
+
+  // Web routes (W1–W6)
+  await test("W1", async () => {
+    const expected = readFileSync(path.join(WEB_DIR, "index.html"), "utf8");
+    const r = await req("GET", "/");
+    assert.equal(r.status, 200);
+    assert.equal(r.headers["content-type"], "text/html; charset=utf-8");
+    assert.equal(r.headers["cache-control"], "no-store");
+    assert.equal(r.headers["x-content-type-options"], "nosniff");
+    assert.equal(r.text, expected);
+  });
+
+  await test("W2", async () => {
+    const firstJs = readdirSync(path.join(WEB_DIR, "app")).sort().find(f => f.endsWith(".js"));
+    assert.ok(firstJs, "expected at least one .js file in dist/web/app");
+    const r = await req("GET", `/app/${firstJs}`);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers["content-type"], "text/javascript; charset=utf-8");
+    assert.equal(r.headers["cache-control"], "public, max-age=31536000, immutable");
+    assert.equal(r.headers["x-content-type-options"], "nosniff");
+    assert.ok(r.text.length > 0);
+  });
+
+  await test("W3", async () => {
+    const r1 = await req("GET", "/app/..%2fpackage.json");
+    assertPlain(r1, 404, "not found", "W3 traversal");
+    const r2 = await req("GET", "/app/x");
+    assertPlain(r2, 404, "not found", "W3 missing");
+  });
+
+  await test("W4", async () => {
+    for (const p of ["/yeni", "/yeni/x"]) {
+      const r = await req("GET", p);
+      assert.equal(r.status, 302, `W4 ${p}: status`);
+      assert.equal(r.headers.location, "/", `W4 ${p}: location`);
+      assert.equal(r.headers["cache-control"], "no-store", `W4 ${p}: cache-control`);
+    }
+  });
+
+  await test("W5", async () => {
+    const r1 = await req("GET", "/assets/chat.svg");
+    assert.equal(r1.status, 200);
+    assert.equal(r1.headers["content-type"], "image/svg+xml");
+    assert.equal(r1.headers["cache-control"], "public, max-age=3600");
+    assert.equal(r1.headers["x-content-type-options"], "nosniff");
+    assert.ok(r1.text.includes("<svg"));
+
+    const r2 = await req("GET", "/assets/x.exe");
+    assertPlain(r2, 404, "not found", "W5 bad ext");
+  });
+
+  await test("W6", async () => {
+    const r = await req("GET", "/bilinmeyen");
+    assertHtml404(r, "W6");
+  });
+
+  // System endpoints (S2–S11)
+  await test("S2", async () => {
+    const r = await get("/api/state");
+    assert.equal(r.status, 200);
+    assert.equal(r.json.me, "you");
+    assert.equal(normPath(r.json.dir), normPath(srv.dir));
+    assert.deepEqual(r.json.running, []);
+    assert.equal(r.json.managerBusy, false);
+    assert.ok(Array.isArray(r.json.tasks));
+  });
+
+  await test("S3", async () => {
+    const r = await get("/api/stt");
+    assert.equal(r.status, 200);
+    assert.equal(typeof r.json.available, "boolean");
+    assert.equal(typeof r.json.state, "string");
+    assert.ok(r.json.state.length > 0);
+  });
+
+  await test("S4", async () => {
+    const r = await get("/api/models");
+    assert.equal(r.status, 200);
+    assert.ok(Array.isArray(r.json.agy));
+    assert.ok(Array.isArray(r.json.all));
+    assert.ok(Array.isArray(r.json.claude));
+    assert.ok(r.json.claude.includes("sonnet"));
+  });
+
+  await test("S5", async () => {
+    const r = await get("/api/preview");
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json, {
+      up: true,
+      port: srv.previewPort,
+      url: `http://127.0.0.1:${srv.previewPort}/`,
+      src: ""
+    });
+  });
+
+  await test("S6", async () => {
+    const r = await req("POST", "/api/viewer/bye", { headers: { "Content-Type": "text/plain" }, body: "x" });
+    assert.equal(r.status, 204);
+    assert.equal(r.text, "");
+    assert.equal(r.headers["cache-control"], "no-store");
+    assert.equal(r.headers["x-content-type-options"], "nosniff");
+  });
+
+  await test("S7", async () => {
+    const r1 = await req("POST", "/api/transcribe", { headers: { "Content-Type": "application/json" }, body: "{}" });
+    assertPlain(r1, 415, "audio only", "S7 json");
+
+    const r2 = await req("POST", "/api/transcribe", {
+      headers: { "Content-Type": "audio/webm" },
+      body: Buffer.alloc(25_000_001)
+    });
+    assert.equal(r2.status, 413);
+    assertJsonHeaders(r2, "S7 too large");
+    assert.deepEqual(r2.json, { error: "kayıt çok uzun" });
+  });
+
+  await test("S8", async () => {
+    const r1 = await post("/api/command", { text: "durum" });
+    assert.equal(r1.status, 400);
+    assert.deepEqual(r1.json, { error: "Komut / ile başlamalı." });
+
+    const r2 = await post("/api/command", { text: "/durum", project: "yok" });
+    assert.equal(r2.status, 400);
+    assert.deepEqual(r2.json, { error: "Bilinmeyen proje: yok" });
+
+    const r3 = await post("/api/command", { text: "/yardim" });
+    assert.equal(r3.status, 200);
+    assert.deepEqual(r3.json, { ok: true });
+    const st3 = await get("/api/state");
+    assert.ok(String(st3.json.messages.at(-1)?.text ?? "").startsWith("Komutlar"));
+
+    const r4 = await post("/api/command", { text: "/xyz" });
+    assert.equal(r4.status, 200);
+    assert.deepEqual(r4.json, { ok: true });
+    const st4 = await get("/api/state");
+    assert.ok(String(st4.json.messages.at(-1)?.text ?? "").startsWith("Bilinmeyen komut: /xyz"));
+
+    const r5 = await post("/api/command", { text: "/duraklat" });
+    assert.equal(r5.status, 200);
+    assert.deepEqual(r5.json, { ok: true });
+
+    const r6 = await post("/api/command", { text: "/senkronla liste" });
+    assert.equal(r6.status, 200);
+    assert.deepEqual(r6.json, { ok: true });
+  });
+
+  await test("S9", async () => {
+    const r1 = await post("/api/message", { text: "" });
+    assert.equal(r1.status, 400);
+    assert.deepEqual(r1.json, { error: "text required" });
+
+    const r2 = await post("/api/message", { text: 5 });
+    assert.equal(r2.status, 400);
+    assert.deepEqual(r2.json, { error: "text required" });
+
+    const r3 = await post("/api/message", { text: "x", project: "yok" });
+    assert.equal(r3.status, 400);
+    assert.deepEqual(r3.json, { error: "Bilinmeyen proje: yok" });
+  });
+
+  await test("S10", async () => {
+    const badCases: [unknown, string][] = [
+      [{ parallel: 9 }, "Paralel işçi sayısı 0–6 olmalı (0 = duraklat)."],
+      [{ manager: { model: "gpt" } }, "Üst ajan modeli: haiku, sonnet veya opus olmalı (isteğe bağlı efor eki: -low, -medium, -high, -xhigh, -max)."],
+      [{ permission: "x" }, "İzin modu: edits, sandbox veya full."],
+      [{ sandboxAllow: ["bad"] }, "Geçersiz kural: bad — biçim: read_url(adres), read_file(yol), write_file(yol), command(komut)"],
+      [{ managerCommands: ["a b"] }, "Komutlar: en fazla 20 adet, yalnızca harf/rakam/. _ - (örn. dotnet, npm)."],
+      [{ team: { "1": { engine: "claude", model: "nope" } } }, 'Seviye 1: bilinmeyen model "nope"']
+    ];
+    for (const [payload, expectedErr] of badCases) {
+      const r = await post("/api/settings", payload);
+      assert.equal(r.status, 400, `S10 expected 400 for ${JSON.stringify(payload)}`);
+      assert.deepEqual(r.json, { error: expectedErr });
+    }
+
+    const ok = await post("/api/settings", {
+      parallel: 1,
+      language: "en",
+      team: { "1": { engine: "claude", model: "haiku-high" } }
+    });
+    assert.equal(ok.status, 200);
+    assert.deepEqual(ok.json, { ok: true });
+    const st = await get("/api/state");
+    assert.equal(st.json.settings.parallel, 1);
+    assert.equal(st.json.settings.language, "en");
+    assert.equal(st.json.settings.team["1"].engine, "claude");
+    assert.equal(st.json.settings.team["1"].model, "haiku-high");
+    assert.equal(st.json.settings.paused, true);
+  });
+
+  await test("S11", async () => {
+    const r1 = await post("/api/run/stop", { id: 999 });
+    assert.equal(r1.status, 200);
+    assert.deepEqual(r1.json, { ok: false });
+
+    const r2 = await post("/api/skills/sync", { dry: true });
+    assert.equal(r2.status, 200);
+    assert.equal(r2.json.ok, true);
+    assert.ok(Array.isArray(r2.json.added));
+  });
+
+  // Tasks (T1–T3)
+  await test("T1", async () => {
+    const r1 = await post("/api/task", { title: "" });
+    assert.equal(r1.status, 400);
+    assert.deepEqual(r1.json, { error: "title required" });
+
+    const r1b = await post("/api/task", { title: 5 });
+    assert.equal(r1b.status, 400);
+    assert.deepEqual(r1b.json, { error: "title required" });
+
+    const r2 = await post("/api/task", { title: "A", team: "yok" });
+    assert.equal(r2.status, 400);
+    assert.deepEqual(r2.json, { error: "Bilinmeyen takım: yok" });
+
+    const r3 = await post("/api/task", { title: "A", model: "claude:nope" });
+    assert.equal(r3.status, 400);
+    assert.deepEqual(r3.json, { error: "Bilinmeyen model: claude:nope" });
+
+    const r4 = await post("/api/task", { title: "A", priority: "high", level: 3, model: "claude:sonnet" });
+    assert.equal(r4.status, 200);
+    assert.deepEqual(r4.json, { ok: true, id: 1 });
+
+    const r5 = await post("/api/task", { title: "x".repeat(250) });
+    assert.equal(r5.status, 200);
+    assert.deepEqual(r5.json, { ok: true, id: 2 });
+
+    const st = await get("/api/state");
+    const t1 = st.json.tasks.find((t: { id: number }) => t.id === 1);
+    const t2 = st.json.tasks.find((t: { id: number }) => t.id === 2);
+    assert.equal(t1.priority, "high");
+    assert.equal(t1.level, 3);
+    assert.equal(t1.model, "claude:sonnet");
+    assert.equal(t2.title.length, 200);
+    assert.equal(t2.title, "x".repeat(200));
+  });
+
+  await test("T2", async () => {
+    const badCases: [unknown, string][] = [
+      [{ status: "bogus" }, "bad status"],
+      [{ priority: "x" }, "bad priority"],
+      [{ level: 9 }, "bad level"],
+      [{ dependsOn: [1] }, "Bir görev kendine bağlı olamaz."],
+      [{ dependsOn: [99] }, "Bilinmeyen görev: #99"],
+      [{ skills: ["yok"] }, "Bilinmeyen beceri: yok"]
+    ];
+    for (const [payload, expectedErr] of badCases) {
+      const r = await post("/api/task/1", payload);
+      assert.equal(r.status, 400, `T2 expected 400 for ${JSON.stringify(payload)}`);
+      assert.deepEqual(r.json, { error: expectedErr });
+    }
+
+    const rEdit = await post("/api/task/1", { note: "n", level: "" });
+    assert.equal(rEdit.status, 200);
+    assert.deepEqual(rEdit.json, { ok: true });
+    const st = await get("/api/state");
+    const t1 = st.json.tasks.find((t: { id: number }) => t.id === 1);
+    assert.equal(t1.level, undefined);
+    assert.ok(t1.log.some((e: { note: string }) => e.note === "n"));
+
+    const rMiss = await post("/api/task/999", { note: "x" });
+    assert.equal(rMiss.status, 404);
+    assert.deepEqual(rMiss.json, { error: "task not found" });
+
+    const rDep = await post("/api/task/2", { dependsOn: [1] });
+    assert.equal(rDep.status, 200);
+    assert.deepEqual(rDep.json, { ok: true });
+
+    const rCyc = await post("/api/task/1", { dependsOn: [2] });
+    assert.equal(rCyc.status, 400);
+    assert.ok(String(rCyc.json.error).startsWith("Bu bağımlılık döngü oluşturur (#"));
+  });
+
+  await test("T3", async () => {
+    const r1 = await post("/api/task/delete", { id: 2 });
+    assert.equal(r1.status, 200);
+    assert.deepEqual(r1.json, { ok: true });
+
+    const r2 = await post("/api/task/delete", { id: 2 });
+    assert.equal(r2.status, 404);
+    assert.deepEqual(r2.json, { error: "task not found" });
+  });
+
+  // Teams & bridges (M1–M2)
+  await test("M1", async () => {
+    const r1 = await post("/api/team", { name: "" });
+    assert.equal(r1.status, 400);
+    assert.deepEqual(r1.json, { error: "Takım adı: en fazla 40 karakter (harf, rakam, boşluk, . _ -)." });
+
+    const r2 = await post("/api/team", { name: "A", project: "yok" });
+    assert.equal(r2.status, 400);
+    assert.deepEqual(r2.json, { error: "Bilinmeyen proje: yok" });
+
+    const r3 = await post("/api/team", { name: "A" });
+    assert.equal(r3.status, 200);
+    assert.deepEqual(r3.json, { ok: true });
+
+    const r4 = await post("/api/team", { name: "B", talksTo: ["A"], startAfter: ["A", " A ", 5] });
+    assert.equal(r4.status, 200);
+    assert.deepEqual(r4.json, { ok: true });
+
+    const st = await get("/api/state");
+    assert.deepEqual(st.json.teams.B.startAfter, ["A"]);
+  });
+
+  await test("M2", async () => {
+    const r1 = await get("/api/bridge?a=A&b=B");
+    assert.equal(r1.status, 200);
+    assert.ok(Object.hasOwn(r1.json, "owner"));
+    assert.equal(r1.json.owner, "A");
+
+    const r2 = await get("/api/bridge?a=A&b=A");
+    assert.equal(r2.status, 404);
+    assert.deepEqual(r2.json, { error: "team not found" });
+
+    const r3 = await post("/api/bridge/say", { a: "A", b: "B", text: "" });
+    assert.equal(r3.status, 400);
+    assert.deepEqual(r3.json, { error: "Takımlar veya mesaj eksik." });
+
+    const r4 = await post("/api/bridge/say", { a: "A", b: "B", text: "selam" });
+    assert.equal(r4.status, 200);
+    assert.deepEqual(r4.json, { ok: true });
+
+    const r5 = await post("/api/team/delete", { name: "B" });
+    assert.equal(r5.status, 200);
+    assert.deepEqual(r5.json, { ok: true });
+    const st = await get("/api/state");
+    assert.equal(st.json.teams.B, undefined);
+  });
+
+  // Skills (K1–K2) — verified in src/skills.ts to write only under COLLAB_DIR/skills and state.json
+  await test("K1", async () => {
+    const r1 = await post("/api/skill", { name: "!!", content: "x" });
+    assert.equal(r1.status, 400);
+    assert.deepEqual(r1.json, { error: "Beceri adı: harf, rakam, boşluk, . _ -" });
+
+    const r2 = await post("/api/skill", { name: "s1", content: "  " });
+    assert.equal(r2.status, 400);
+    assert.deepEqual(r2.json, { error: "İçerik boş." });
+
+    const r3 = await post("/api/skill", { name: "s1", content: "# hi", description: "d" });
+    assert.equal(r3.status, 200);
+    assert.deepEqual(r3.json, { ok: true });
+
+    const r4 = await get("/api/skill?name=s1");
+    assert.equal(r4.status, 200);
+    assert.ok(String(r4.json.content).includes("# hi"));
+
+    const r5 = await get("/api/skill?name=yok");
+    assert.equal(r5.status, 404);
+    assert.deepEqual(r5.json, { error: "skill not found" });
+  });
+
+  await test("K2", async () => {
+    const r1 = await post("/api/skill/targets", { name: "s1", levels: [3, 1, 9], manager: true });
+    assert.equal(r1.status, 200);
+    assert.deepEqual(r1.json, { ok: true });
+    const st1 = await get("/api/state");
+    assert.deepEqual(st1.json.skills.s1.levels, [1, 3]);
+    assert.equal(st1.json.skills.s1.manager, true);
+
+    const r2 = await post("/api/skill/targets", { name: "yok" });
+    assert.equal(r2.status, 404);
+    assert.deepEqual(r2.json, { error: "skill not found" });
+
+    const r3 = await post("/api/skill/global", { name: "s1", global: true });
+    assert.equal(r3.status, 200);
+    assert.deepEqual(r3.json, { ok: true });
+    const stG = await get("/api/state");
+    assert.equal(stG.json.skills.s1.global, true);
+
+    const r4 = await post("/api/skill/global", { name: "yok" });
+    assert.equal(r4.status, 404);
+    assert.deepEqual(r4.json, { error: "skill not found" });
+
+    const r5 = await post("/api/skill/delete", { name: "s1" });
+    assert.equal(r5.status, 200);
+    assert.deepEqual(r5.json, { ok: true });
+    const st2 = await get("/api/state");
+    assert.equal(st2.json.skills.s1, undefined);
+  });
+
+  // Profiles (P1–P2)
+  await test("P1", async () => {
+    const r1 = await post("/api/profile", { name: "a" });
+    assert.equal(r1.status, 400);
+    assert.deepEqual(r1.json, { error: "Ad: 2-31 karakter, harf/rakam/_/- (boşluksuz)." });
+
+    const r2 = await post("/api/profile", { name: "manager", model: "x" });
+    assert.equal(r2.status, 400);
+    assert.deepEqual(r2.json, { error: '"manager" ayrılmış bir ad.' });
+
+    const r3 = await post("/api/profile", { name: "ide1" });
+    assert.equal(r3.status, 400);
+    assert.deepEqual(r3.json, { error: "Model adı gerekli (harf, rakam, . _ : / - ve boşluk)." });
+
+    const r4 = await post("/api/profile", { name: "ide1", model: "Orchestrator (Argon)" });
+    assert.equal(r4.status, 200);
+    assert.equal(r4.json.ok, true);
+    assert.equal(r4.json.profile.mode, "manual");
+  });
+
+  await test("P2", async () => {
+    const r1 = await get("/api/profile/setup?name=ide1");
+    assert.equal(r1.status, 200);
+    assert.equal(r1.json.server, "collab-ide1");
+    assert.equal(r1.json.mcp.mcpServers["collab-ide1"].env.AGENT_NAME, "ide1");
+
+    const r2 = await get("/api/profile/setup?name=yok");
+    assert.equal(r2.status, 404);
+    assert.deepEqual(r2.json, { error: "profile not found" });
+
+    const r3 = await post("/api/profile/delete", { name: "ide1" });
+    assert.equal(r3.status, 200);
+    assert.deepEqual(r3.json, { ok: true });
+  });
+
+  // Projects (J1–J7) — strictly uses a temp folder under srv.dir
+  const projDir = path.join(srv.dir, "proj-empty");
+  mkdirSync(projDir, { recursive: true });
+
+  await test("J1", async () => {
+    const r1 = await post("/api/project", { name: "/", path: projDir });
+    assert.equal(r1.status, 400);
+    assert.deepEqual(r1.json, { error: "Proje adı: harf, rakam, boşluk, . _ -" });
+
+    const r2 = await post("/api/project", { name: "p1", path: path.join(projDir, "yok") });
+    assert.equal(r2.status, 400);
+    assert.ok(String(r2.json.error).startsWith("Klasör bulunamadı: "));
+
+    const fileInD = path.join(projDir, "not-a-dir.tmp");
+    writeFileSync(fileInD, "x");
+    const r3 = await post("/api/project", { name: "p1", path: fileInD });
+    assert.equal(r3.status, 400);
+    assert.deepEqual(r3.json, { error: "Bu bir klasör değil." });
+    unlinkSync(fileInD);
+
+    const r4 = await post("/api/project", { name: "p1", path: projDir });
+    assert.equal(r4.status, 200);
+    assert.deepEqual(r4.json, { ok: true, git: false });
+  });
+
+  await test("J2", async () => {
+    const r1 = await post("/api/project/brief", { name: "p1", brief: "B", conventions: "C" });
+    assert.equal(r1.status, 200);
+    assert.deepEqual(r1.json, { ok: true });
+
+    const r2 = await post("/api/project/brief", { name: "yok" });
+    assert.equal(r2.status, 404);
+    assert.deepEqual(r2.json, { error: "project not found" });
+
+    const r3 = await get("/api/project/files?name=p1");
+    assert.equal(r3.status, 200);
+    assert.deepEqual(r3.json, { files: [] });
+
+    const r4 = await get("/api/project/files?name=yok");
+    assert.equal(r4.status, 404);
+    assert.deepEqual(r4.json, { error: "project not found" });
+  });
+
+  await test("J3", async () => {
+    const r1 = await get("/api/project/roadmap?name=p1");
+    assert.equal(r1.status, 404);
+    assert.deepEqual(r1.json, { error: "ROADMAP.md henüz yok" });
+
+    const appDir = path.join(projDir, ".agentcommander");
+    mkdirSync(appDir, { recursive: true });
+    writeFileSync(path.join(appDir, "ROADMAP.md"), "\uFEFF# R", "utf8");
+
+    const r2 = await get("/api/project/roadmap?name=p1");
+    assert.equal(r2.status, 200);
+    assert.deepEqual(r2.json, { file: "ROADMAP.md", content: "# R" });
+
+    const r3 = await get("/api/project/roadmap?name=p1&which=report");
+    assert.equal(r3.status, 404);
+    assert.deepEqual(r3.json, { error: "REPORT.md henüz yok" });
+  });
+
+  await test("J4", async () => {
+    const r1 = await post("/api/project/upload", { name: "p1", filename: "a.exe", data: "aGk=" });
+    assert.equal(r1.status, 400);
+    assert.ok(String(r1.json.error).startsWith("Desteklenen dosyalar"));
+
+    const r2 = await post("/api/project/upload", { name: "yok", filename: "a.md", data: "aGk=" });
+    assert.equal(r2.status, 404);
+    assert.deepEqual(r2.json, { error: "project not found" });
+
+    const r3 = await post("/api/project/upload", { name: "p1", filename: "a.md", data: "" });
+    assert.equal(r3.status, 400);
+    assert.deepEqual(r3.json, { error: "Dosya boş." });
+
+    const r4 = await post("/api/project/upload", { name: "p1", filename: "a.md", data: "aGk=" });
+    assert.equal(r4.status, 200);
+    assert.deepEqual(r4.json, { ok: true, bytes: 2 });
+    const files = await get("/api/project/files?name=p1");
+    assert.equal(files.status, 200);
+    assert.ok(files.json.files.some((f: { name: string }) => f.name === "a.md"));
+
+    // 1 MB payload exceeds the default 400 KB limit, verifying the upload-specific body cap.
+    const oneMb = Buffer.alloc(1024 * 1024, 65).toString("base64");
+    const r5 = await post("/api/project/upload", { name: "p1", filename: "b.md", data: oneMb });
+    assert.equal(r5.status, 200);
+    assert.deepEqual(r5.json, { ok: true, bytes: 1024 * 1024 });
+  });
+
+  await test("J5", async () => {
+    const r1 = await post("/api/project/file/delete", { name: "p1", filename: "a.md" });
+    assert.equal(r1.status, 200);
+    assert.deepEqual(r1.json, { ok: true });
+
+    const r2 = await post("/api/project/file/delete", { name: "yok", filename: "a.md" });
+    assert.equal(r2.status, 400);
+    assert.deepEqual(r2.json, { error: "bad request" });
+
+    const r3 = await post("/api/project/plan", { name: "p1" });
+    assert.equal(r3.status, 400);
+    assert.deepEqual(r3.json, { error: 'Duraklatıldı. Önce üstteki "Devam et"e basın.' });
+  });
+
+  await test("J6", async () => {
+    const r1 = await post("/api/project/interview/start", { name: "yok" });
+    assert.equal(r1.status, 404);
+    assert.deepEqual(r1.json, { error: "project not found" });
+
+    const r2 = await post("/api/project/interview/answer", { name: "p1" });
+    assert.equal(r2.status, 400);
+    assert.deepEqual(r2.json, { error: "Şu an cevap beklenmiyor." });
+
+    const r3 = await post("/api/project/interview/answer", { name: "yok" });
+    assert.equal(r3.status, 404);
+    assert.deepEqual(r3.json, { error: "project not found" });
+
+    const r4 = await post("/api/project/interview/retry", { name: "p1" });
+    assert.equal(r4.status, 400);
+    assert.deepEqual(r4.json, { error: "Tekrar denenecek bir hata yok." });
+
+    const r5 = await post("/api/project/interview/apply", { name: "p1" });
+    assert.equal(r5.status, 400);
+    assert.deepEqual(r5.json, { error: "Uygulanacak bir taslak yok." });
+
+    const r6 = await post("/api/project/interview/cancel", { name: "p1" });
+    assert.equal(r6.status, 200);
+    assert.deepEqual(r6.json, { ok: true });
+
+    const r7 = await post("/api/project/interview/cancel", { name: "yok" });
+    assert.equal(r7.status, 404);
+    assert.deepEqual(r7.json, { error: "project not found" });
+  });
+
+  await test("J7", async () => {
+    const r1 = await post("/api/project/delete", { name: "p1" });
+    assert.equal(r1.status, 200);
+    assert.deepEqual(r1.json, { ok: true });
+
+    const r2 = await get("/api/project/files?name=p1");
+    assert.equal(r2.status, 404);
+    assert.deepEqual(r2.json, { error: "project not found" });
+  });
+
+  // Live changes & preview selection (L1) — including git-backed success paths via proj:<name>
+  await test("L1", async () => {
+    const r1 = await get("/api/changes?src=yok");
+    assert.equal(r1.status, 404);
+    assert.deepEqual(r1.json, { error: "Geçersiz kaynak." });
+
+    const r2 = await get("/api/changes/diff?src=yok");
+    assert.equal(r2.status, 404);
+    assert.deepEqual(r2.json, { error: "Geçersiz kaynak." });
+
+    const r3 = await post("/api/preview/select", { src: "yok" });
+    assert.equal(r3.status, 400);
+    assert.deepEqual(r3.json, { error: "Geçersiz kaynak." });
+
+    // Optional success paths: initialize a temp git repo in projDir and resolve via proj:p1.
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...args], {
+        cwd: projDir,
+        stdio: "pipe",
+        windowsHide: true
+      });
+    git("init", "-q", ".");
+    writeFileSync(path.join(projDir, "a.txt"), "one\n", "utf8");
+    writeFileSync(path.join(projDir, "index.html"), "<h1>ok</h1>\n", "utf8");
+    git("add", "-A");
+    git("commit", "-q", "-m", "init");
+    writeFileSync(path.join(projDir, "a.txt"), "one\ntwo\n", "utf8");
+
+    const add = await post("/api/project", { name: "p1", path: projDir });
+    assert.equal(add.status, 200);
+    assert.deepEqual(add.json, { ok: true, git: true });
+
+    const ch = await get("/api/changes?src=proj:p1");
+    assert.equal(ch.status, 200);
+    assert.equal(ch.json.source.label, "p1");
+    assert.equal(ch.json.source.git, true);
+    assert.equal(ch.json.source.live, true);
+    assert.ok(ch.json.files.some((f: { path: string; status: string }) => f.path === "a.txt" && f.status === "M"));
+
+    const diff = await get("/api/changes/diff?src=proj:p1&file=a.txt");
+    assert.equal(diff.status, 200);
+    assert.ok(String(diff.json.diff).includes("+two"));
+    assert.equal(diff.json.truncated, false);
+
+    const sel = await post("/api/preview/select", { src: "proj:p1" });
+    assert.equal(sel.status, 200);
+    assert.deepEqual(sel.json, {
+      ok: true,
+      url: `http://127.0.0.1:${srv.previewPort}/`,
+      label: "p1",
+      hasIndex: true
+    });
+
+    await post("/api/project/delete", { name: "p1" });
+  });
+
+  // Z: MUST be last — shuts down the temporary server cleanly.
+  await test("Z", async () => {
+    const st = await get("/api/state");
+    assert.deepEqual(st.json.runs, [], "safety: the tests must never start a worker or manager run");
+    const r = await post("/api/shutdown", {});
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json, { ok: true });
+    const code = await waitForExit(srv.proc, 3000);
+    assert.equal(code, 0);
+  });
+
+  console.log(`api-test: ${passed.length} groups passed (${passed.join(", ")})`);
+} catch (err) {
+  const log = srv.stderr().trim();
+  if (log) console.error("Server stderr:\n" + log);
+  throw err;
+} finally {
+  if (srv.proc.exitCode === null && !srv.proc.killed) {
+    srv.proc.kill();
+    await waitForExit(srv.proc, 3000).catch(() => undefined);
+  }
+  rmSync(srv.dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 });
+}

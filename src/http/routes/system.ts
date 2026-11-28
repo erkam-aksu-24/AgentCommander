@@ -1,0 +1,332 @@
+import { Hono } from "hono";
+import * as z from "zod/v4";
+import { bad, f, json, readJson, text, trimText, type Env } from "../body.js";
+import { BUILD_ID, DISPLAY_NAME, HUMAN, VERSION, act, cpuPct, viewer } from "../runtime.js";
+import { COLLAB_DIR, LEVELS, readState, type Engine } from "../../store.js";
+import { abandonTaskRuns, isRunning, managerActive, startPlan, stopAll, stopRun } from "../../dispatcher.js";
+import { CLAUDE_ALIASES, allQualified, refreshModels, validModel } from "../../models.js";
+import { pickFolder } from "../../folderpick.js";
+import { sttStart, sttStatus, sttStop, transcribe } from "../../stt.js";
+import { ensureAgyContext7 } from "../../context7.js";
+import { syncClaudeSkills } from "../../skillsync.js";
+import { addMessage, memoryKey, setChatFrom } from "../../chat.js";
+
+const PauseBody = z.object({
+  mode: f.any()
+});
+
+const ResumeBody = z.object({});
+
+const CommandBody = z.object({
+  text: f.text(2000),
+  project: f.text(60)
+});
+
+const ShutdownBody = z.object({});
+
+const MessageBody = z.object({
+  text: f.text(8000),
+  to: f.text(64),
+  project: f.text(60)
+});
+
+const SettingsBody = z.object({
+  sandboxAllow: f.list(),
+  team: f.any(),
+  manager: f.any(),
+  parallel: f.any(),
+  language: f.any(),
+  managerCommands: f.any(),
+  permission: f.text(10),
+  autoReview: f.bool(),
+  worktrees: f.bool(),
+  context7: f.bool(),
+  managerFigma: f.bool()
+});
+
+const RunStopBody = z.object({
+  id: f.any()
+});
+
+const PickFolderBody = z.object({
+  start: f.text(500)
+});
+
+const COMMAND_HELP = [
+  "Komutlar (üst ajana gitmez, panel anında işler):",
+  "/durum — panonun özeti",
+  "/duraklat [simdi] — yeni iş başlatmayı durdurur; 'simdi' çalışanları da durdurur",
+  "/devam — devam ettirir",
+  "/planla <proje> — projeyi üst ajana planlatır",
+  "/triyaj — engelli görevleri üst ajana yeniden inceletir",
+  "/yeniden <görev no> — görevi yeniden açar (deneme sayacı sıfırlanır)",
+  "/not <görev no> <metin> — göreve not ekler",
+  "/model <haiku|sonnet|opus>[-low|-medium|-high|-xhigh|-max] — üst ajanın modeli ve eforu (ör. opus-high)",
+  "/dil <tr|en> — çıktı dili",
+  "/temizle — üst ajanın konuşma bağlamını sıfırlar (hafıza notu korunur)",
+  "/compact — üst ajan durumu özetleyip hafıza notuna yazar, sonra bağlam temizlenir",
+  "/senkronla [liste] — Claude Code'daki becerileri (Figma gibi eklentiler dahil) kütüphaneye ekler; 'liste' yalnızca eklenecekleri gösterir",
+  "/<beceri adı> <istek> — kütüphanedeki bir beceriyi üst ajana uygulatır (örn. /awwwards portfolyo sitesi yap). / yazınca beceriler listelenir."
+].join("\n");
+
+const fold = (v: string) => v.toLowerCase().replace(/ı/g, "i").replace(/ö/g, "o").replace(/ü/g, "u").replace(/ş/g, "s").replace(/ç/g, "c").replace(/ğ/g, "g");
+
+/** Dashboard slash commands: handled here, never sent to a model. `clear` resets the manager's chat context; `toManager` is a message for the manager. */
+async function runCommand(cmdText: string, project?: string): Promise<{ text: string; clear?: boolean; toManager?: string; skill?: string }> {
+  const m = /^\/(\S+)\s*([\s\S]*)$/.exec(cmdText.trim());
+  const cmd = fold(m?.[1] ?? ""), arg = (m?.[2] ?? "").trim();
+  const s = await readState();
+  switch (cmd) {
+    case "yardim": case "help": case "?": return { text: COMMAND_HELP };
+    case "durum": case "status": {
+      const by = (st: string) => s.tasks.filter(t => t.status === st).length;
+      const running = s.runs.filter(r => r.kind === "worker" && r.status === "running" && isRunning(r.id));
+      const blocked = s.tasks.filter(t => t.status === "blocked").slice(0, 6).map(t => `#${t.id} ${t.title.slice(0, 50)}`);
+      return { text: [
+        `Durum: ${s.settings.paused ? "DURAKLATILMIŞ" : "çalışıyor"} · üst ajan ${s.settings.manager.model} · paralel ${s.settings.parallel}`,
+        `Görevler: yapılacak ${by("todo")}, devam ${by("in_progress")}, inceleme ${by("review")}, engelli ${by("blocked")}, bitti ${by("done")}`,
+        `Çalışan işçi: ${running.length}${running.length ? " (" + running.map(r => "#" + r.taskId).join(", ") + ")" : ""}`,
+        ...(blocked.length ? ["Engelli: " + blocked.join(" · ")] : [])
+      ].join("\n") };
+    }
+    case "duraklat": case "pause": {
+      const now = ["simdi", "now"].includes(fold(arg));
+      await act(st => { st.settings.paused = true; st.settings.pausedAt = new Date().toISOString(); });
+      let stopped = 0;
+      if (now) for (const r of s.runs) if (r.status === "running" && isRunning(r.id)) { stopRun(r.id); stopped++; }
+      return { text: now ? `Duraklatıldı; ${stopped} çalışma durduruldu, görevler yapılacaklara döndü.` : "Duraklatıldı: yeni iş başlamayacak; çalışanlar bitince duracak." };
+    }
+    case "devam": case "resume": {
+      await act(st => { st.settings.paused = false; delete st.settings.pausedAt; });
+      return { text: "Devam edildi: kaldığı yerden sürüyor." };
+    }
+    case "planla": case "plan": {
+      if (!arg) return { text: "Kullanım: /planla <proje>. Projeler: " + (Object.keys(s.projects).join(", ") || "yok") };
+      const r = await startPlan(arg);
+      return { text: r.ok ? `"${arg}" için plan başlatıldı.` : "Plan başlatılamadı: " + r.error };
+    }
+    case "triyaj": case "triage": {
+      const n = await act(st => { let c = 0; for (const t of st.tasks) if (t.status === "blocked") { t.triages = 0; delete t.triagedLog; c++; } return c; });
+      return { text: n ? `${n} engelli görev üst ajana yeniden inceletilecek (duraklatılmış değilse birkaç saniye içinde).` : "Engelli görev yok." };
+    }
+    case "yeniden": case "reopen": {
+      const id = Number(arg);
+      if (!Number.isInteger(id) || !s.tasks.some(t => t.id === id)) return { text: "Kullanım: /yeniden <görev no>" };
+      abandonTaskRuns(id);
+      await act(st => { const t = st.tasks.find(x => x.id === id)!; t.status = "todo"; t.assignee = null; t.attemptsSince = st.nextRunId; t.updatedAt = new Date().toISOString(); t.log.push({ by: HUMAN, at: new Date().toISOString(), note: "Komutla yeniden açıldı." }); });
+      return { text: `#${id} yeniden açıldı.` };
+    }
+    case "not": case "note": {
+      const nm = /^(\d+)\s+([\s\S]+)$/.exec(arg);
+      if (!nm || !s.tasks.some(t => t.id === Number(nm[1]))) return { text: "Kullanım: /not <görev no> <metin>" };
+      const id = Number(nm[1]), note = nm[2]!.slice(0, 2000);
+      await act(st => { const t = st.tasks.find(x => x.id === id)!; t.log.push({ by: HUMAN, at: new Date().toISOString(), note }); t.updatedAt = new Date().toISOString(); });
+      return { text: `#${id} görevine not eklendi.` };
+    }
+    case "model": {
+      const a = fold(arg);
+      if (!CLAUDE_ALIASES.includes(a)) return { text: "Kullanım: /model <haiku|sonnet|opus>[-low|-medium|-high|-xhigh|-max] (ör. opus-high). Şu an: " + s.settings.manager.model };
+      await act(st => { st.settings.manager.model = a; });
+      return { text: `Üst ajan modeli: ${a}` };
+    }
+    case "dil": case "lang": {
+      const a = fold(arg);
+      if (a !== "tr" && a !== "en") return { text: "Kullanım: /dil <tr|en>. Şu an: " + s.settings.language };
+      await act(st => { st.settings.language = a as "tr" | "en"; });
+      return { text: a === "tr" ? "Çıktı dili: Türkçe" : "Output language: English" };
+    }
+    case "senkronla": case "sync": case "esitle": {
+      const dry = ["liste", "list", "dry"].includes(fold(arg));
+      const r = await syncClaudeSkills(HUMAN, { dry });
+      const names = r.added.slice(0, 12).join(", ") + (r.added.length > 12 ? ` … (+${r.added.length - 12})` : "");
+      return { text: r.added.length
+        ? `${dry ? "Eklenecek" : "Eklendi"}: ${r.added.length} beceri${!dry && r.refs ? " ve " + r.refs + " referans dosyası" : ""}. Kütüphanede zaten olan: ${r.present}.\n${names}`
+        : `Yeni beceri yok: Claude Code'daki ${r.present} becerinin hepsi kütüphanede.` };
+    }
+    case "temizle": case "clear":
+      return { text: "Üst ajanın konuşma bağlamı sıfırlandı: eski mesajlar ona bir daha gösterilmez. Hafıza notu (varsa) korunur.", clear: true };
+    case "compact": case "ozet": case "ozetle": {
+      const memKey = memoryKey(project ?? null);
+      return { text: "Üst ajan durumu ve kararları özetleyip hafıza notuna yazacak; bitince konuşma bağlamı temizlenir.",
+        toManager: `[/compact] Şu ana kadarki konuşmamızı, projenin durumunu, aldığımız kararları ve açık işleri özetle. Özeti collab_write_note ile key="${memKey}" (append=false) olarak yaz: kısa, maddeli, en fazla 3000 karakter. Sonra bana tek cümlelik bir yanıt ver.` };
+    }
+    default: {
+      const real = Object.keys(s.skills).find(n => n.toLowerCase() === (m?.[1] ?? "").toLowerCase());
+      if (real) return { text: "", skill: real, toManager: cmdText.trim() }; // a library skill: the message goes to the manager
+      return { text: `Bilinmeyen komut: /${cmd || "?"}. Komutlar için /yardim yazın; beceriler için / yazınca listelenir.` };
+    }
+  }
+}
+
+export const systemRoutes = new Hono<Env>();
+
+systemRoutes.get("/api/state", async c => {
+  if (c.req.query("panel") !== undefined) viewer.polled(); // only the open panel counts (the launcher's own checks do not)
+  const s = await readState();
+  const running = s.runs.filter(r => r.status === "running" && isRunning(r.id)).map(r => r.id);
+  return json(c, 200, { dir: COLLAB_DIR, me: HUMAN, displayName: DISPLAY_NAME, version: VERSION, buildId: BUILD_ID, cpu: cpuPct(), now: Date.now(), running, managerBusy: managerActive(), ...s });
+});
+
+systemRoutes.get("/api/stt", c => { // microphone: is local Whisper available? (?warm=1 loads the model in the background)
+  if (c.req.query("warm") === "1") void sttStart();
+  return json(c, 200, sttStatus());
+});
+
+systemRoutes.get("/api/models", async c => {
+  const agy = await refreshModels(HUMAN, c.req.query("refresh") === "1");
+  return json(c, 200, { agy, all: allQualified(agy), claude: CLAUDE_ALIASES });
+});
+
+systemRoutes.post("/api/viewer/bye", c => { // sent by the page on pagehide (sendBeacon)
+  viewer.bye();
+  return text(c, 204, "", "text/plain");
+});
+
+systemRoutes.post("/api/transcribe", async c => { // raw recorded audio from the microphone -> text (local Whisper)
+  const ct = c.req.header("content-type") ?? "";
+  if (!/^audio\/(webm|ogg|wav|mp4)/.test(ct)) return text(c, 415, "audio only");
+  const cl = Number(c.req.header("content-length"));
+  if (Number.isFinite(cl) && cl > 25_000_000) return json(c, 413, { error: "kayıt çok uzun" });
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of c.env.incoming.iterator({ destroyOnReturn: false })) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buf.length;
+    if (size > 25_000_000) return json(c, 413, { error: "kayıt çok uzun" });
+    chunks.push(buf);
+  }
+  try {
+    return json(c, 200, { text: await transcribe(Buffer.concat(chunks, size), /^audio\/(\w+)/.exec(ct)![1]!, c.req.query("interim") === "1") });
+  } catch (e) {
+    return json(c, 503, { error: (e as Error).message });
+  }
+});
+
+systemRoutes.post("/api/pause", async c => {
+  const b = await readJson(c, PauseBody);
+  const now = b.mode === "now";
+  await act(s => {
+    s.settings.paused = true;
+    s.settings.pausedAt = new Date().toISOString();
+    addMessage(s, {
+      from: "dispatcher",
+      to: "all",
+      text: now ? "Duraklatıldı: çalışan işler durduruldu, yapılacaklara döndü." : "Duraklatıldı: yeni iş başlamayacak; çalışanlar bitince duracak."
+    });
+  });
+  if (now) {
+    const s = await readState();
+    for (const r of s.runs) if (r.status === "running" && isRunning(r.id)) stopRun(r.id);
+  }
+  return json(c, 200, { ok: true });
+});
+
+systemRoutes.post("/api/resume", async c => {
+  await readJson(c, ResumeBody);
+  await act(s => {
+    s.settings.paused = false;
+    delete s.settings.pausedAt;
+    addMessage(s, { from: "dispatcher", to: "all", text: "Devam edildi: kaldığı yerden sürüyor." });
+  });
+  return json(c, 200, { ok: true });
+});
+
+systemRoutes.post("/api/command", async c => {
+  const b = await readJson(c, CommandBody);
+  if (!b.text.startsWith("/")) return bad(c, "Komut / ile başlamalı.");
+  const project = b.project || undefined;
+  if (project && !Object.hasOwn((await readState()).projects, project)) return bad(c, `Bilinmeyen proje: ${project}`);
+  const reply = await runCommand(b.text, project);
+  const scope = project ? { project } : {};
+  if (reply.skill) { // /<skill-name> ...: the user's own message goes to the manager, which applies the skill
+    await act(s => { addMessage(s, { from: HUMAN, to: "manager", text: reply.toManager!, ...scope }); });
+    return json(c, 200, { ok: true, skill: reply.skill });
+  }
+  await act(s => {
+    addMessage(s, { from: HUMAN, to: "dispatcher", text: b.text, ...scope });
+    addMessage(s, { from: "dispatcher", to: "all", text: reply.text, ...scope });
+    if (reply.toManager) addMessage(s, { from: HUMAN, to: "manager", text: reply.toManager, ...scope });
+    if (reply.clear) setChatFrom(s, project ?? null, s.nextMessageId);
+  });
+  return json(c, 200, { ok: true });
+});
+
+systemRoutes.post("/api/shutdown", async c => {
+  await readJson(c, ShutdownBody);
+  setTimeout(() => { stopAll(); sttStop(); process.exit(0); }, 250);
+  return json(c, 200, { ok: true });
+});
+
+systemRoutes.post("/api/message", async c => {
+  const b = await readJson(c, MessageBody);
+  const to = b.to || "all";
+  if (!b.text) return bad(c, "text required");
+  const project = b.project || undefined;
+  if (project && !Object.hasOwn((await readState()).projects, project)) return bad(c, `Bilinmeyen proje: ${project}`);
+  const id = await act(s => addMessage(s, { from: HUMAN, to, text: b.text, ...(project ? { project } : {}) }).id);
+  return json(c, 200, { ok: true, id });
+});
+
+systemRoutes.post("/api/settings", async c => {
+  const b = await readJson(c, SettingsBody);
+  const sbxAllow = b.sandboxAllow;
+  if (sbxAllow) { // extra Antigravity sandbox rules: read_url(host), read_file(path), write_file(path), command(...)
+    if (sbxAllow.length > 60) return bad(c, "En fazla 60 kural.");
+    const badRule = sbxAllow.find(x => x.length > 300 || !/^(read_url|read_file|write_file|command|mcp)\(.+\)$/.test(x));
+    if (badRule) return bad(c, "Geçersiz kural: " + badRule.slice(0, 80) + " — biçim: read_url(adres), read_file(yol), write_file(yol), command(komut)");
+  }
+  const agy = await refreshModels(HUMAN);
+  const team = (typeof b.team === "object" && b.team !== null ? b.team : {}) as Record<string, { engine?: unknown; model?: unknown }>;
+  const nextTeam: Record<string, { engine: Engine; model: string }> = {};
+  for (const l of LEVELS) {
+    const slot = team[String(l)];
+    if (!slot) continue;
+    const engine = slot.engine === "claude" ? "claude" : "agy", model = trimText(slot.model, 80);
+    if (!validModel(engine, model, agy)) return bad(c, `Seviye ${l}: bilinmeyen model "${model}"`);
+    nextTeam[String(l)] = { engine, model };
+  }
+  const mgr = b.manager as { model?: unknown } | undefined;
+  const mgrModel = trimText(mgr?.model, 40);
+  if (mgrModel && !CLAUDE_ALIASES.includes(mgrModel)) return bad(c, "Üst ajan modeli: haiku, sonnet veya opus olmalı (isteğe bağlı efor eki: -low, -medium, -high, -xhigh, -max).");
+  const par = Number(b.parallel);
+  if (b.parallel !== undefined && !(Number.isInteger(par) && par >= 0 && par <= 6)) return bad(c, "Paralel işçi sayısı 0–6 olmalı (0 = duraklat).");
+  const lang = b.language === "en" ? "en" : b.language === "tr" ? "tr" : undefined;
+  let cmds: string[] | undefined;
+  if (Array.isArray(b.managerCommands)) {
+    cmds = (b.managerCommands as unknown[]).filter((x): x is string => typeof x === "string").map(x => x.trim()).filter(Boolean);
+    if (cmds.length > 20 || cmds.some(x => !/^[\w.-]{1,20}$/.test(x))) return bad(c, "Komutlar: en fazla 20 adet, yalnızca harf/rakam/. _ - (örn. dotnet, npm).");
+  }
+  const permRaw = b.permission, perm = (permRaw === "edits" || permRaw === "sandbox" || permRaw === "full") ? permRaw : undefined;
+  if (permRaw && !perm) return bad(c, "İzin modu: edits, sandbox veya full.");
+  await act(s => {
+    Object.assign(s.settings.team, nextTeam);
+    if (mgrModel) s.settings.manager.model = mgrModel;
+    if (b.parallel !== undefined) s.settings.parallel = par;
+    if (b.autoReview !== undefined) s.settings.autoReview = b.autoReview;
+    if (b.worktrees !== undefined) s.settings.worktrees = b.worktrees;
+    if (perm) s.settings.permission = perm;
+    if (lang) s.settings.language = lang;
+    if (b.context7 !== undefined) s.settings.context7 = b.context7;
+    if (b.managerFigma !== undefined) { if (b.managerFigma) s.settings.managerFigma = true; else delete s.settings.managerFigma; }
+    if (sbxAllow) { if (sbxAllow.length) s.settings.sandboxAllow = sbxAllow; else delete s.settings.sandboxAllow; }
+    if (cmds) s.settings.managerCommands = cmds;
+  });
+  if (b.context7 !== undefined) { // keep the Antigravity CLI's own MCP list in step with the switch
+    const r = await ensureAgyContext7(b.context7);
+    if (!r.ok) return json(c, 200, { ok: true, warning: "Context7 Claude ajanlarında etkin; Antigravity tarafı: " + r.error });
+  }
+  return json(c, 200, { ok: true });
+});
+
+systemRoutes.post("/api/run/stop", async c => {
+  const b = await readJson(c, RunStopBody);
+  return json(c, 200, { ok: stopRun(Number(b.id)) });
+});
+
+systemRoutes.post("/api/pick-folder", async c => {
+  const b = await readJson(c, PickFolderBody);
+  let r: string | null | "busy";
+  try { r = await pickFolder(b.start); } catch (e) { return bad(c, (e as Error).message); }
+  if (r === "busy") return json(c, 409, { error: "Klasör seçici zaten açık." });
+  return json(c, 200, { path: r });
+});
