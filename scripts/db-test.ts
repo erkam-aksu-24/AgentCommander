@@ -3,10 +3,13 @@
  * Run: npm run test:db  (uses temp folders only; never touches the real COLLAB_DIR)
  */
 import type { Backend } from "../src/db/api.js";
+import { openJson } from "../src/db/json/store.js";
 import { contract } from "./db-contract.js";
 
 /** Every backend under test. Each entry opens a backend on an empty folder. */
-const backends: { name: string; open: (dir: string) => Backend }[] = [];
+const backends: { name: string; open: (dir: string) => Backend }[] = [
+  { name: "json", open: openJson }
+];
 
 let failed = 0;
 if (!backends.length) { console.error("no backends registered"); failed = 1; }

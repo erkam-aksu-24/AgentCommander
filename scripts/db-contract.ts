@@ -142,10 +142,11 @@ it("a throwing write commits nothing and consumes no id", async b => {
 });
 
 it("a write or read started inside another write or read is rejected", async b => {
-  const inner: Promise<unknown>[] = [];
-  await w(b, st => { inner.push(b.write("t", undefined, () => 1), b.read(() => 1)); st.tasks.insert(newTask("A")); });
-  await b.read(() => { inner.push(b.write("t", undefined, () => 1), b.read(() => 1)); });
-  for (const p of inner) await assert.rejects(p);
+  const inner: Promise<void>[] = []; // assert.rejects attaches a handler at once, so no rejection goes unhandled
+  const nest = () => { inner.push(assert.rejects(b.write("t", undefined, () => 1)), assert.rejects(b.read(() => 1))); };
+  await w(b, st => { nest(); st.tasks.insert(newTask("A")); });
+  await b.read(() => { nest(); });
+  await Promise.all(inner);
   await b.read(st => assert.equal(st.tasks.list().length, 1, "the outer write still committed"));
   assert.equal(await b.read(() => 2), 2, "backend still usable");
 });
