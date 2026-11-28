@@ -16,7 +16,8 @@
     "smoke": "tsx scripts/smoke.ts",
     "test:api": "tsx scripts/api-test.ts",
     "dev:web": "vite --config web/vite.config.ts",
-    "test": "vitest run --config web/vite.config.ts"
+    "test": "vitest run --config web/vite.config.ts",
+    "test:db": "tsx scripts/db-test.ts"
   },
   "engines": {
     "node": ">=22.12"
