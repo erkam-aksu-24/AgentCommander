@@ -59,7 +59,7 @@ export async function migrateLegacySkills(actor: string): Promise<number> {
   return legacy.length;
 }
 
-async function collect(s: State, names: string[], budget: number): Promise<{ name: string; content: string }[]> {
+async function collect(s: Pick<State, "skills">, names: string[], budget: number): Promise<{ name: string; content: string }[]> {
   const out: { name: string; content: string }[] = [];
   let left = budget;
   for (const name of [...new Set(names)].filter(n => s.skills[n])) {
@@ -80,7 +80,7 @@ export interface SkillIndexEntry { name: string; file: string; description: stri
  * Everything else the worker is entitled to — the team's skills (any number) and task skills that did not fit — goes into an index
  * (name + one line); the worker reads the relevant files itself from the skills folder.
  */
-export async function loadWorkerSkills(s: State, t: Task, level = t.level ?? 3, budget = SKILL_PROMPT_BUDGET): Promise<{ inline: { name: string; content: string }[]; index: SkillIndexEntry[] }> {
+export async function loadWorkerSkills(s: Pick<State, "skills" | "teams">, t: Task, level = t.level ?? 3, budget = SKILL_PROMPT_BUDGET): Promise<{ inline: { name: string; content: string }[]; index: SkillIndexEntry[] }> {
   const byLevel = Object.values(s.skills).filter(k => k.levels?.includes(level)).map(k => k.name);
   const globals = Object.values(s.skills).filter(k => k.global).map(k => k.name);
   const inline = await collect(s, [...(t.skills ?? []), ...byLevel, ...globals], budget);
@@ -93,13 +93,13 @@ export async function loadWorkerSkills(s: State, t: Task, level = t.level ?? 3, 
 }
 
 /** Skill texts for a manager run (plan / review): skills assigned to the manager, then global ones. */
-export async function loadSkillsForManager(s: State, budget = 8_000): Promise<{ name: string; content: string }[]> {
+export async function loadSkillsForManager(s: Pick<State, "skills">, budget = 8_000): Promise<{ name: string; content: string }[]> {
   const mine = Object.values(s.skills).filter(k => k.manager).map(k => k.name);
   const globals = Object.values(s.skills).filter(k => k.global).map(k => k.name);
   return collect(s, [...mine, ...globals], budget);
 }
 
 /** Total size (KB) of the skills a level's workers always get (level-assigned + global), to warn about the prompt budget. */
-export function levelSkillBytes(s: State, level: number): number {
+export function levelSkillBytes(s: Pick<State, "skills">, level: number): number {
   return Object.values(s.skills).filter(k => k.global || k.levels?.includes(level)).reduce((n, k) => n + (k.size ?? 0), 0);
 }

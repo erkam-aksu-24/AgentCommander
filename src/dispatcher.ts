@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { COLLAB_DIR, readState, withState, type Message, type Permission, type Project, type Run, type State, type Task } from "./store.js";
 import { APP_DIR, addMessage, chatContext, memoryKey, messagesFor, setChatFrom } from "./chat.js";
 import { storeOf } from "./db/json/store.js";
+import { read, write } from "./db/tx.js";
 import { agyPath, claudePath, refreshModels, resolveRoute, splitClaude, type Route } from "./models.js";
 import { planPrompt, reviewPrompt, workerPrompt, chatPrompt, triagePrompt, interviewPrompt, invokedSkillsBlock, figmaBlock, type BridgeCtx, type WorkerTeamCtx } from "./prompts.js";
 import { INTERVIEW_SCHEMA, MAX_TURNS, readManagerJson, skillCatalog, validateTurn } from "./interview.js";
@@ -156,7 +157,7 @@ function liveFlush(actor: string, runId: number, sp: Spawned): NodeJS.Timeout {
     const out = sp.read();
     if (out === last) return;
     last = out;
-    void withState(actor, "worker", s => { const r = s.runs.find(x => x.id === runId); if (r) { r.output = out; r.pid = sp.child.pid; } }).catch(() => undefined);
+    void write(actor, "worker", st => { st.runs.update(runId, { output: out, pid: sp.child.pid }); }).catch(() => undefined);
   }, 4000);
 }
 
@@ -177,7 +178,7 @@ async function writeManagerMcpConfig(withContext7: boolean, withFigma = false, p
 
 // ------------------------------------------------------------------ workers ----
 
-async function prepareWorkdir(s: State, task: Task, runId: number, label: string): Promise<{ workdir: string; branch?: string; base?: string }> {
+async function prepareWorkdir(s: Pick<State, "projects" | "settings">, task: Task, runId: number, label: string): Promise<{ workdir: string; branch?: string; base?: string }> {
   const proj = s.projects[task.project ?? ""];
   if (!proj) {
     const dir = path.join(COLLAB_DIR, "work", "scratch");
@@ -197,8 +198,15 @@ async function prepareWorkdir(s: State, task: Task, runId: number, label: string
 }
 
 async function executeWorker(taskId: number, runId: number, route: Route, label: string) {
-  const s0 = await readState();
-  const task = s0.tasks.find(t => t.id === taskId)!;
+  const s0 = await read(st => ({
+    task: st.tasks.get(taskId)!,
+    settings: st.settings.get(),
+    projects: st.projects.all(),
+    teams: st.teams.all(),
+    skills: st.skills.all(),
+    notes: st.notes.all()
+  }));
+  const task = s0.task;
   let finished = false;
   let flush: NodeJS.Timeout | undefined;
   let sp: Spawned | undefined;
@@ -212,22 +220,20 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
     const out = sp?.read() ?? "";
     for (const c of chanBefore) { // team messages the worker appended → show them in the dashboard feed
       const added = await channelSince(task.team ?? "", c.peer, c.size).catch(() => "");
-      if (added) await withState("dispatcher", "system", s => { addMessage(storeOf(s), { from: "dispatcher", to: "all", text: `Takım yazışması (${task.team} ↔ ${c.peer}):\n${added.slice(0, 700)}`, ...(task.project ? { project: task.project } : {}) }); }).catch(() => undefined);
+      if (added) await write("dispatcher", "system", st => { addMessage(st, { from: "dispatcher", to: "all", text: `Takım yazışması (${task.team} ↔ ${c.peer}):\n${added.slice(0, 700)}`, ...(task.project ? { project: task.project } : {}) }); }).catch(() => undefined);
     }
-    await withState(label, "worker", s => {
-      const run = s.runs.find(r => r.id === runId);
-      if (run) { run.status = status; run.endedAt = new Date().toISOString(); run.output = out; delete run.pid; if (stopped) run.stopped = true; }
-      const t = s.tasks.find(x => x.id === taskId);
-      if (t && !orphan) {
-        t.status = taskStatus; t.updatedAt = new Date().toISOString();
-        if (taskStatus === "todo") t.assignee = null;
-        t.log.push({ by: label, at: new Date().toISOString(), note: note + (branch ? `\n(git dalı: ${branch})` : "") });
+    await write(label, "worker", st => {
+      const now = new Date().toISOString();
+      st.runs.update(runId, { status, endedAt: now, output: out, pid: undefined, ...(stopped ? { stopped: true } : {}) });
+      if (!orphan) {
+        st.tasks.update(taskId, { status: taskStatus, updatedAt: now, ...(taskStatus === "todo" ? { assignee: null } : {}) });
+        st.tasks.addLog(taskId, { by: label, at: now, note: note + (branch ? `\n(git dalı: ${branch})` : "") });
       }
     });
   };
   try {
     const { workdir, branch, base } = await prepareWorkdir(s0, task, runId, label);
-    await withState(label, "worker", s => { const run = s.runs.find(r => r.id === runId); if (run) { run.workdir = workdir; if (branch) run.branch = branch; if (base) run.baseCommit = base; } });
+    await write(label, "worker", st => { st.runs.update(runId, { workdir, ...(branch ? { branch } : {}), ...(base ? { baseCommit: base } : {}) }); });
     const { inline: skills, index } = await loadWorkerSkills(s0, task, route.level);
     const proj = s0.projects[task.project ?? ""];
     const ctx7 = s0.settings.context7 ? await prepareContext7Files() : undefined;
@@ -279,32 +285,38 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
   }
 }
 
-const depsDone = (s: State, t: Task) => (t.dependsOn ?? []).every(id => { const d = s.tasks.find(x => x.id === id); return !d || d.status === "done"; });
+const depsDone = (s: Pick<State, "tasks">, t: Task) => (t.dependsOn ?? []).every(id => { const d = s.tasks.find(x => x.id === id); return !d || d.status === "done"; });
 
 /** Claim up to `slots` eligible tasks atomically and start them. */
 async function startWorkers(slots: number) {
   const known = await refreshModels("dispatcher");
   for (let i = 0; i < slots; i++) {
-    const claimed = await withState("dispatcher", "system", s => {
-      const manual = new Set(Object.keys(s.profiles));
-      const attempts = (t: Task) => s.runs.filter(r => r.kind === "worker" && r.taskId === t.id && !r.stopped && r.id >= (t.attemptsSince ?? 0)).length;
-      for (const t of s.tasks) { // a task that failed review/ran 3 times stops here instead of burning more quota
+    const claimed = await write("dispatcher", "system", st => {
+      const tasks = st.tasks.list();
+      const manual = new Set(Object.keys(st.profiles.all()));
+      const attempts = (t: Task) => st.runs.attempts(t.id, t.attemptsSince ?? 0);
+      for (const t of tasks) { // a task that failed review/ran 3 times stops here instead of burning more quota
         if (t.status === "todo" && attempts(t) >= MAX_ATTEMPTS && (t.assignee === null || !manual.has(t.assignee))) {
-          t.status = "blocked"; t.updatedAt = new Date().toISOString();
-          t.log.push({ by: "dispatcher", at: new Date().toISOString(), note: `${MAX_ATTEMPTS} deneme sonuçsuz kaldı; otomatik çalıştırma durdu. Görevi/açıklamayı elle gözden geçirin.` });
+          const now = new Date().toISOString();
+          st.tasks.update(t.id, { status: "blocked", updatedAt: now });
+          st.tasks.addLog(t.id, { by: "dispatcher", at: now, note: `${MAX_ATTEMPTS} deneme sonuçsuz kaldı; otomatik çalıştırma durdu. Görevi/açıklamayı elle gözden geçirin.` });
+          t.status = "blocked";
         }
       }
-      const pick = s.tasks
-        .filter(t => t.status === "todo" && (t.assignee === null || !manual.has(t.assignee)) && depsDone(s, t) && teamWaiting(s, t).length === 0)
+      const view = { tasks, teams: st.teams.all() };
+      const pick = tasks
+        .filter(t => t.status === "todo" && (t.assignee === null || !manual.has(t.assignee)) && depsDone(view, t) && teamWaiting(view, t).length === 0)
         .sort((a, b) => (PRIORITY_RANK[a.priority ?? "medium"]! - PRIORITY_RANK[b.priority ?? "medium"]!) || a.id - b.id)[0];
       if (!pick) return null;
-      const route = resolveRoute(pick, s.settings, known);
+      const route = resolveRoute(pick, st.settings.get(), known);
       const label = workerLabel(route);
-      pick.assignee = label; pick.status = "in_progress"; pick.updatedAt = new Date().toISOString();
-      pick.log.push({ by: label, at: new Date().toISOString(), note: `Başladı (seviye ${route.level} → ${route.engine}: ${route.model} — ${route.why})` });
-      const run: Run = { id: s.nextRunId++, taskId: pick.id, agent: label, model: `${route.engine}:${route.model}`, engine: route.engine, kind: "worker",
-        project: pick.project, startedAt: new Date().toISOString(), status: "running", workdir: "", output: "" };
-      s.runs.push(run);
+      const now = new Date().toISOString();
+      st.tasks.update(pick.id, { assignee: label, status: "in_progress", updatedAt: now });
+      st.tasks.addLog(pick.id, { by: label, at: now, note: `Başladı (seviye ${route.level} → ${route.engine}: ${route.model} — ${route.why})` });
+      const run = st.runs.insert({
+        taskId: pick.id, agent: label, model: `${route.engine}:${route.model}`, engine: route.engine, kind: "worker",
+        ...(pick.project ? { project: pick.project } : {}), startedAt: now, status: "running", workdir: "", output: ""
+      });
       return { taskId: pick.id, runId: run.id, route, label };
     });
     if (!claimed) return;
@@ -681,12 +693,12 @@ export function startDispatcher(log: (m: string) => void) {
     if (busy) return;
     busy = true;
     try {
-      const s = await readState();
+      const { settings, todo } = await read(st => ({ settings: st.settings.get(), todo: st.tasks.list({ status: "todo" }).length > 0 }));
       await maybeStartChat(); // replying to the user is allowed while paused: it starts no workers
-      if (s.settings.paused || holdNewWork) return; // global pause or panel closed: start nothing (running jobs finish on their own)
+      if (settings.paused || holdNewWork) return; // global pause or panel closed: start nothing (running jobs finish on their own)
       const activeWorkers = [...handles.values()].filter(h => h.kind === "worker").length;
-      const free = Math.max(0, Math.min(6, s.settings.parallel) - activeWorkers);
-      if (free > 0 && s.tasks.some(t => t.status === "todo")) await startWorkers(free);
+      const free = Math.max(0, Math.min(6, settings.parallel) - activeWorkers);
+      if (free > 0 && todo) await startWorkers(free);
       await maybeStartReview();
       await maybeStartTriage();
     } catch (e) { log(`dispatcher: ${(e as Error).message}`); }
@@ -694,21 +706,39 @@ export function startDispatcher(log: (m: string) => void) {
   };
   // Runs recorded as "running" by a previous process are dead now: mark them failed and free their tasks / projects.
   void migrateLegacySkills("dispatcher").catch(() => undefined);
-  void withState("dispatcher", "system", s => {
+  void write("dispatcher", "system", st => {
     // Manager messages written before Message.kind existed answered the chat: mark them so old questions do not look unanswered.
-    if (!s.settings.chatKindMigrated) {
-      for (const m of s.messages) if (m.from === "manager" && !m.kind) m.kind = "chat";
-      s.settings.chatKindMigrated = true;
+    const settings = st.settings.get();
+    if (!settings.chatKindMigrated) {
+      for (const m of st.messages.query({ from: "manager" })) if (!m.kind) st.messages.update(m.id, { kind: "chat" });
+      settings.chatKindMigrated = true;
+      st.settings.set(settings);
     }
-    for (const r of s.runs.filter(x => x.status === "running")) {
-      r.status = "error"; r.endedAt = new Date().toISOString(); r.output += "\n[panel yeniden başlatıldı]";
-      const t = s.tasks.find(x => x.id === r.taskId);
-      if (r.kind === "worker" && t && t.status === "in_progress") { t.status = "todo"; t.assignee = null; t.log.push({ by: "dispatcher", at: new Date().toISOString(), note: "Panel yeniden başlatıldığı için görev geri alındı." }); }
-      if (r.kind === "plan" && r.project && s.projects[r.project]?.planStatus === "planning") { s.projects[r.project]!.planStatus = "error"; s.projects[r.project]!.planNote = "Panel yeniden başlatıldı; planı tekrar başlatın."; }
+    for (const r of st.runs.list({ status: "running" })) {
+      const now = new Date().toISOString();
+      st.runs.update(r.id, { status: "error", endedAt: now, output: r.output + "\n[panel yeniden başlatıldı]" });
+      if (r.kind === "worker") {
+        const t = st.tasks.get(r.taskId);
+        if (t && t.status === "in_progress") {
+          st.tasks.update(t.id, { status: "todo", assignee: null });
+          st.tasks.addLog(t.id, { by: "dispatcher", at: now, note: "Panel yeniden başlatıldığı için görev geri alındı." });
+        }
+      }
+      if (r.kind === "plan" && r.project) {
+        const p = st.projects.get(r.project);
+        if (p?.planStatus === "planning") {
+          p.planStatus = "error";
+          p.planNote = "Panel yeniden başlatıldı; planı tekrar başlatın.";
+          st.projects.put(r.project, p);
+        }
+      }
     }
-    for (const p of Object.values(s.projects)) {
+    for (const [name, p] of Object.entries(st.projects.all())) {
       const iv = p.interview;
-      if (iv?.status === "thinking") { iv.status = "error"; iv.error = "Panel yeniden başlatıldı; Tekrar dene."; delete iv.runId; iv.updatedAt = new Date().toISOString(); }
+      if (iv?.status === "thinking") {
+        iv.status = "error"; iv.error = "Panel yeniden başlatıldı; Tekrar dene."; delete iv.runId; iv.updatedAt = new Date().toISOString();
+        st.projects.put(name, p);
+      }
     }
   }).catch(() => undefined);
   setInterval(() => void tick(), 3000).unref();

@@ -13,7 +13,7 @@ const safe = (n: string) => n.replace(/[^\w.-]/g, "_");
 export const bridgeDir = (a: string, b: string) => path.join(COLLAB_DIR, "bridges", [safe(a), safe(b)].sort().join("__"));
 
 /** Teams a team shares a bridge with (declared on either side), only those that exist. */
-export function peersOf(s: State, name: string): string[] {
+export function peersOf(s: Pick<State, "teams">, name: string): string[] {
   const mine = s.teams[name];
   const out = new Set<string>(mine?.talksTo ?? []);
   for (const t of Object.values(s.teams)) if (t.name !== name && t.talksTo.includes(name)) out.add(t.name);
@@ -22,7 +22,7 @@ export function peersOf(s: State, name: string): string[] {
 }
 
 /** Which of the two teams writes API.md: the one flagged ownsApi, else the one that starts first, else alphabetical. */
-export function bridgeOwner(s: State, a: string, b: string): string {
+export function bridgeOwner(s: Pick<State, "teams">, a: string, b: string): string {
   const ta = s.teams[a], tb = s.teams[b];
   if (ta?.ownsApi && !tb?.ownsApi) return a;
   if (tb?.ownsApi && !ta?.ownsApi) return b;
@@ -70,7 +70,7 @@ export async function channelSince(a: string, b: string, from: number): Promise<
 }
 
 /** The team's start condition: every task of each startAfter team is done. */
-export function teamWaiting(s: State, t: Task): string[] {
+export function teamWaiting(s: Pick<State, "teams" | "tasks">, t: Task): string[] {
   const team = t.team ? s.teams[t.team] : undefined;
   if (!team) return [];
   return team.startAfter.filter(n => s.tasks.some(x => x.team === n && x.status !== "done"));
