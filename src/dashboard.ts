@@ -16,21 +16,21 @@ import { createApp } from "./http/app.js";
 import { HttpError } from "./http/body.js";
 import {
   PORT, PREVIEW_PORT, HUMAN, DISPLAY_NAME, ALLOWED_HOSTS, INDEX_JS, RESERVED,
-  NAME_RE, PROJECT_RE, FILE_RE, MODEL_LABEL_RE, MAX_UPLOAD, PRIORITIES,
+  NAME_RE, PROJECT_RE, FILE_RE, MODEL_LABEL_RE, MAX_UPLOAD,
   VERSION, BUILD_ID, act, cpuPct, viewer, preview
 } from "./http/runtime.js";
-import { COLLAB_DIR, longPath, readState, withState, depsCreateCycle, removeTask, TASK_STATUSES, LEVELS, type DraftTeam, type Engine, type InterviewDraft, type Profile, type TaskStatus } from "./store.js";
+import { COLLAB_DIR, longPath, readState, withState, LEVELS, type DraftTeam, type Engine, type InterviewDraft, type Profile } from "./store.js";
 import { startDispatcher, stopRun, abandonTaskRuns, stopAll, isRunning, managerActive, startPlan, startInterviewTurn, listRequirementFiles, inboxDir, activeRunCount, setHoldNewWork } from "./dispatcher.js";
 import { INTERVIEW_FILES, checkDraftTeams, checkInterviewFiles, conflictingTeams, validateAnswers, writeInterviewFiles } from "./interview.js";
-import { refreshModels, allQualified, parseQualified, validModel, CLAUDE_ALIASES } from "./models.js";
+import { refreshModels, allQualified, validModel, CLAUDE_ALIASES } from "./models.js";
 import { resolveWebFile } from "./webstatic.js";
 import { pickFolder } from "./folderpick.js";
 import { sttStatus, sttStart, sttStop, transcribe } from "./stt.js";
 import { ensureAgyContext7 } from "./context7.js";
 import { syncClaudeSkills } from "./skillsync.js";
 import { resolveSource, listChanges, fileDiff, staticFile, previewInfo } from "./changes.js";
-import { checkTeam, readBridge, appendChannel, ensureBridge, peersOf, bridgeOwner } from "./teams.js";
-import { saveSkill, deleteSkill, readSkillContent, SKILL_NAME_RE, MAX_SKILLS_PER_TASK } from "./skills.js";
+import { ensureBridge, peersOf } from "./teams.js";
+import { saveSkill, deleteSkill, readSkillContent, SKILL_NAME_RE } from "./skills.js";
 import { addMessage, hasMessages, memoryKey, projectFile, readChatLines, restoreProjectChat, setChatFrom } from "./chat.js";
 
 const ASSET_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../public/assets");
@@ -265,13 +265,6 @@ async function legacyHandler(req: http.IncomingMessage, res: http.ServerResponse
         if (!k) return json(res, 404, { error: "skill not found" });
         return json(res, 200, { ...k, content: await readSkillContent(name, k) });
       }
-      if (url.pathname === "/api/bridge") {
-        const a = url.searchParams.get("a") ?? "", c = url.searchParams.get("b") ?? "";
-        const s = await readState();
-        if (!s.teams[a] || !s.teams[c] || a === c) return json(res, 404, { error: "team not found" });
-        const v = await readBridge(a, c, 60_000, 20_000);
-        return json(res, 200, { ...v, owner: bridgeOwner(s, a, c) });
-      }
       if (url.pathname === "/api/changes" || url.pathname === "/api/changes/diff") {
         const s = await readState();
         const src = await resolveSource(s, url.searchParams.get("src") ?? "");
@@ -400,124 +393,6 @@ async function legacyHandler(req: http.IncomingMessage, res: http.ServerResponse
         if (project && !Object.hasOwn((await readState()).projects, project)) return bad(res, `Bilinmeyen proje: ${project}`);
         const id = await act(s => addMessage(s, { from: HUMAN, to, text, ...(project ? { project } : {}) }).id);
         return json(res, 200, { ok: true, id });
-      }
-
-      if (url.pathname === "/api/team") {
-        const name = str(b.name, 40);
-        const s0 = await readState();
-        const list = (v: unknown) => [...new Set((Array.isArray(v) ? v : []).filter((x): x is string => typeof x === "string").map(x => x.trim()).filter(Boolean))];
-        const skills = list(b.skills), startAfter = list(b.startAfter).filter(n => n !== name), talksTo = list(b.talksTo).filter(n => n !== name);
-        const err = checkTeam(s0.teams, s0.skills, { name, startAfter, skills });
-        if (err) return bad(res, err);
-        const project = str(b.project, 60);
-        if (project && !s0.projects[project]) return bad(res, "Bilinmeyen proje: " + project);
-        await act(s => {
-          const prev = s.teams[name];
-          s.teams[name] = { name, skills, startAfter, talksTo, createdAt: prev?.createdAt ?? new Date().toISOString(),
-            ...(str(b.description, 300) ? { description: str(b.description, 300) } : {}), ...(project ? { project } : {}),
-            ...(str(b.instructions, 4000) ? { instructions: str(b.instructions, 4000) } : {}), ...(b.ownsApi === true ? { ownsApi: true } : {}) };
-        });
-        for (const peer of talksTo) if ((await readState()).teams[peer]) await ensureBridge(name, peer);
-        return json(res, 200, { ok: true });
-      }
-      if (url.pathname === "/api/team/delete") {
-        const name = str(b.name, 40);
-        await act(s => {
-          delete s.teams[name];
-          for (const t of Object.values(s.teams)) { t.startAfter = t.startAfter.filter(n => n !== name); t.talksTo = t.talksTo.filter(n => n !== name); }
-          for (const t of s.tasks) if (t.team === name) delete t.team;
-        });
-        return json(res, 200, { ok: true });
-      }
-      if (url.pathname === "/api/bridge/say") {
-        const a = str(b.a, 40), c = str(b.b, 40), text = str(b.text, 1500);
-        const s = await readState();
-        if (!text || !s.teams[a] || !s.teams[c] || a === c) return bad(res, "Takımlar veya mesaj eksik.");
-        await appendChannel(a, c, `${DISPLAY_NAME} (kullanıcı)`, text);
-        return json(res, 200, { ok: true });
-      }
-
-      if (url.pathname === "/api/task/delete") {
-        const id = Number(b.id);
-        abandonTaskRuns(id); // stop its worker first, so the run's end does not touch a task that is gone
-        const r = await act(s => removeTask(s, id));
-        return r ? json(res, 200, { ok: true }) : json(res, 404, { error: "task not found" });
-      }
-      if (url.pathname === "/api/task") {
-        const title = str(b.title, 200);
-        if (!title) return bad(res, "title required");
-        const assignee = str(b.assignee, 64) || null;
-        const project = str(b.project, 60) || undefined;
-        const priority = (PRIORITIES as readonly string[]).includes(str(b.priority, 10)) ? (str(b.priority, 10) as (typeof PRIORITIES)[number]) : undefined;
-        const lv = Number(b.level);
-        const level = Number.isInteger(lv) && lv >= 1 && lv <= 6 ? lv : undefined;
-        const model = str(b.model, 90);
-        const teamIn = str(b.team, 40);
-        if (teamIn && !(await readState()).teams[teamIn]) return bad(res, "Bilinmeyen takım: " + teamIn);
-        if (model) { const q = parseQualified(model); if (!q || !validModel(q.engine, q.model, await refreshModels(HUMAN))) return bad(res, "Bilinmeyen model: " + model); }
-        const id = await act(s => {
-          const now = new Date().toISOString();
-          const t = { id: s.nextTaskId++, title, description: str(b.description, 4000), status: "todo" as TaskStatus,
-            assignee, createdBy: HUMAN, createdAt: now, updatedAt: now, log: [],
-            ...(project ? { project } : {}), ...(priority ? { priority } : {}), ...(level ? { level } : {}), ...(model ? { model } : {}), ...(teamIn ? { team: teamIn } : {}) };
-          s.tasks.push(t);
-          return t.id;
-        });
-        return json(res, 200, { ok: true, id });
-      }
-
-      const m = /^\/api\/task\/(\d+)$/.exec(url.pathname);
-      if (m) {
-        const id = Number(m[1]);
-        const status = str(b.status, 20) as TaskStatus | "";
-        if (status && !(TASK_STATUSES as readonly string[]).includes(status)) return bad(res, "bad status");
-        const note = str(b.note, 2000);
-        const prio = str(b.priority, 10);
-        if (prio && !(PRIORITIES as readonly string[]).includes(prio)) return bad(res, "bad priority");
-        const hasLevel = b.level !== undefined, lvN = Number(b.level);
-        if (hasLevel && b.level !== "" && b.level !== null && !(Number.isInteger(lvN) && lvN >= 1 && lvN <= 6)) return bad(res, "bad level");
-        const hasSkills = Array.isArray(b.skills);
-        let skillNames: string[] = [];
-        if (hasSkills) {
-          skillNames = [...new Set((b.skills as unknown[]).filter((x): x is string => typeof x === "string").map(x => x.trim()).filter(Boolean))];
-          if (skillNames.length > MAX_SKILLS_PER_TASK) return bad(res, `Bir göreve en fazla ${MAX_SKILLS_PER_TASK} beceri atanır.`);
-          const known = (await readState()).skills;
-          const unknown = skillNames.filter(n => !known[n]);
-          if (unknown.length) return bad(res, "Bilinmeyen beceri: " + unknown.join(", "));
-        }
-        const hasDeps = Array.isArray(b.dependsOn);
-        let depIds: number[] = [];
-        if (hasDeps) {
-          depIds = [...new Set((b.dependsOn as unknown[]).map(Number).filter(n => Number.isInteger(n) && n > 0))];
-          const st = await readState();
-          const missing = depIds.filter(d => !st.tasks.some(x => x.id === d));
-          if (missing.length) return bad(res, "Bilinmeyen görev: #" + missing.join(", #"));
-          if (depIds.includes(id)) return bad(res, "Bir görev kendine bağlı olamaz.");
-          const cyc = depsCreateCycle(st.tasks, id, depIds);
-          if (cyc !== null) return bad(res, "Bu bağımlılık döngü oluşturur (#" + cyc + ").");
-        }
-        const hasTeam = typeof b.team === "string", teamV = str(b.team, 40);
-        if (hasTeam && teamV && !(await readState()).teams[teamV]) return bad(res, "Bilinmeyen takım: " + teamV);
-        const hasModel = typeof b.model === "string", modelV = str(b.model, 90);
-        if (hasModel && modelV) { const q = parseQualified(modelV); if (!q || !validModel(q.engine, q.model, await refreshModels(HUMAN))) return bad(res, "Bilinmeyen model: " + modelV); }
-        if (status && status !== "in_progress") abandonTaskRuns(id); // stop the old worker BEFORE the task becomes todo again, so the dispatcher cannot start a new run that this would then kill
-        const r = await act(s => {
-          const t = s.tasks.find(x => x.id === id);
-          if (!t) return false;
-          if (status === "todo" && t.status !== "todo") t.attemptsSince = s.nextRunId; // a human reopened it: fresh attempts
-          if (status) t.status = status;
-          if (prio) t.priority = prio as (typeof PRIORITIES)[number];
-          if (hasLevel) { if (b.level === "" || b.level === null) delete t.level; else t.level = lvN; }
-          if (hasModel) { if (modelV) t.model = modelV; else delete t.model; }
-          if (hasTeam) { if (teamV) t.team = teamV; else delete t.team; }
-          if (hasDeps) { if (depIds.length) t.dependsOn = depIds; else delete t.dependsOn; }
-          if (hasSkills) { if (skillNames.length) t.skills = skillNames; else delete t.skills; }
-          if (typeof b.assignee === "string") t.assignee = str(b.assignee, 64) || null;
-          if (note) t.log.push({ by: HUMAN, at: new Date().toISOString(), note });
-          t.updatedAt = new Date().toISOString();
-          return true;
-        });
-        return r ? json(res, 200, { ok: true }) : json(res, 404, { error: "task not found" });
       }
 
       if (url.pathname === "/api/settings") {
