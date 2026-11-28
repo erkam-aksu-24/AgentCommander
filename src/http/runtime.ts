@@ -2,6 +2,8 @@ import os from "node:os";
 import { readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { withState } from "../store.js";
+import type { Store } from "../db/api.js";
+import { write } from "../db/tx.js";
 import { autoSyncClaudeSkills } from "../skillsync.js";
 
 export const PORT = Number(process.env.PORT ?? 4777);
@@ -30,6 +32,8 @@ export const BUILD_ID = (() => {
 })();
 
 export const act = <T>(fn: Parameters<typeof withState<T>>[2]) => withState(HUMAN, "human", fn);
+/** The store-based act: one write transaction as the human user. Replaces `act` once every route has moved (plan task 10). */
+export const actStore = <T>(fn: (st: Store) => T) => write(HUMAN, "human", fn);
 
 // Real CPU load (percent), sampled every 2s for the header metric.
 let cpu = 0;
