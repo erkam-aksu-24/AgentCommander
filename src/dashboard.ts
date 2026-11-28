@@ -16,7 +16,9 @@ import { startDispatcher, activeRunCount, setHoldNewWork } from "./dispatcher.js
 import { sttStop } from "./stt.js";
 import { staticFile } from "./changes.js";
 import { hasMessages, readChatLines, restoreProjectChat } from "./chat.js";
-import { read, write } from "./db/tx.js";
+import { activeBackend, read, setStoreRole, storeStatus, write } from "./db/tx.js";
+
+setStoreRole("dashboard");
 
 function previewReply(res: http.ServerResponse, code: number, body: string, type = "text/plain") {
   res.writeHead(code, { "Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
@@ -85,8 +87,15 @@ async function restoreAllProjectChats(): Promise<void> {
   });
 }
 
-server.listen(PORT, "127.0.0.1", () => {
+server.listen(PORT, "127.0.0.1", async () => {
   console.error(`Dashboard: http://127.0.0.1:${PORT}  (state dir: ${COLLAB_DIR})`);
+  try {
+    await activeBackend();
+  } catch (e) {
+    console.error("Failed to open state store:", e instanceof Error ? e.message : String(e));
+    process.exit(1);
+  }
+  console.error(`State store: ${storeStatus() ?? "ready"} (state.db)`);
   void restoreAllProjectChats().catch(() => undefined);
   startDispatcher(m => console.error(m));
 });

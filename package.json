@@ -21,7 +21,7 @@
     "export-state": "tsx scripts/export-state.ts"
   },
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.13"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

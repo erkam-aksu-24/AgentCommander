@@ -15,7 +15,7 @@ Siz ──► Projeler: klasör + brief + PDF/MD ──► [Planla]
 ```
 
 ## Kurulum (bir kez)
-Önkoşullar: Node.js 20+, Antigravity CLI (`agy`, giriş yapılmış), Claude Code (`claude`, giriş yapılmış), git.
+Önkoşullar: Node.js 22.13+, Antigravity CLI (`agy`, giriş yapılmış), Claude Code (`claude`, giriş yapılmış), git.
 ```bash
 npm install
 powershell -ExecutionPolicy Bypass -File launcher\install-desktop.ps1
@@ -58,6 +58,11 @@ Uygulamanın kendi üst ajanı bu sunucuyu otomatik bağlar; elle bağlamak yaln
 
 ## Elle (Antigravity IDE) ajanlar
 Takım sekmesinin altındaki "Elle çalışan ajanlar" bölümü: profil ekleyip "IDE kurulumu" butonundaki MCP bloğunu IDE'ye ekleyin. Otomatik işçiler için gerekmez.
+
+## Durum deposu
+Ortak durum `<COLLAB_DIR>/state.db` (SQLite, Node.js yerleşik `node:sqlite`) dosyasında tutulur (varsayılan `COLLAB_DIR`: `%USERPROFILE%\.collab-workspace`).
+Eski `state.json` dosyası panel ilk açıldığında otomatik olarak `state.db`'ye taşınır ve özgün dosya `state.backup-<zaman>-pre-sqlite.json` adıyla yedeklenir.
+Geri dönmek gerekirse `npm run export-state -- <dosya>` veritabanını tekrar `state.json` biçiminde dışa aktarır.
 
 ## Geliştirme
 `npm run build` · `npm run smoke` (çok süreçli duman testi + panel betiği sözdizimi denetimi) · `npm run dashboard` (terminalden başlatma).

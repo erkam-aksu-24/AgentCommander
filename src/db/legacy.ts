@@ -1,16 +1,13 @@
 /**
- * Legacy JSON state file I/O, Windows transient-error retries, cross-process folder lock,
- * and historical state.json migrations.
+ * Legacy state.json migration helpers: Windows transient-error retries, cross-process folder lock,
+ * and historical state.json parsing/schema upgrades (used by src/db/migrate.ts and appendQueue.ts).
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { defaultSettings, emptyState, type Settings, type State } from "../store.js";
 
-export const MAX_MESSAGES_KEPT = 1000;
-export const MAX_RUNS_KEPT = 200;
-
-export const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
-export const TRANSIENT = new Set(["EEXIST", "EPERM", "EACCES", "EBUSY"]);
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+const TRANSIENT = new Set(["EEXIST", "EPERM", "EACCES", "EBUSY"]);
 
 /** Retries a file operation that Windows rejects while another process (reader, antivirus, indexer) briefly holds the file. */
 export async function retryFs<T>(fn: () => Promise<T>, tries = 14): Promise<T> {
@@ -78,26 +75,4 @@ export function parseLegacy(text: string): State {
   } catch (e) {
     throw new Error(`state.json is unreadable: ${(e as Error).message}`);
   }
-}
-
-/** Reads `<dir>/state.json` (ENOENT → emptyState). */
-export async function readLegacy(dir: string): Promise<State> {
-  let text: string;
-  try {
-    text = await retryFs(() => fs.readFile(path.join(dir, "state.json"), "utf8"));
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return emptyState();
-    throw new Error(`state.json is unreadable: ${(e as Error).message}`);
-  }
-  return parseLegacy(text);
-}
-
-/** Applies history caps and atomically saves `s` to `<dir>/state.json` (tmp + rename). */
-export async function saveLegacy(dir: string, s: State): Promise<void> {
-  if (s.messages.length > MAX_MESSAGES_KEPT) s.messages = s.messages.slice(-MAX_MESSAGES_KEPT);
-  if (s.runs.length > MAX_RUNS_KEPT) s.runs = s.runs.slice(-MAX_RUNS_KEPT);
-  const file = path.join(dir, "state.json");
-  const tmp = `${file}.${process.pid}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(s, null, 2));
-  await retryFs(() => fs.rename(tmp, file));
 }

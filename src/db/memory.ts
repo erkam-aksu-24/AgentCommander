@@ -1,11 +1,8 @@
 /**
- * JSON backend for the Store interface on top of legacy state.json and its folder lock.
+ * In-memory Store implementation over a plain State object (used by unit and smoke tests).
  */
-import { removeTask, type FileLock, type Message, type Run, type State, type Task } from "../../store.js";
-import { PANEL, type Backend, type Dict, type HistoryWindow, type MessageQuery, type RunFilter, type Store, type TaskFilter } from "../api.js";
-import { collectAppends, flushAppends } from "../appendQueue.js";
-import { inTransaction, runInTransaction } from "../guard.js";
-import { MAX_MESSAGES_KEPT, MAX_RUNS_KEPT, readLegacy, saveLegacy, withLegacyLock } from "../legacy.js";
+import { removeTask, type FileLock, type Message, type Run, type State, type Task } from "../store.js";
+import { PANEL, type Dict, type HistoryWindow, type MessageQuery, type RunFilter, type Store, type TaskFilter } from "./api.js";
 
 const TASK_FROZEN = new Set(["id", "log"]);
 const ID_ONLY = new Set(["id"]);
@@ -225,31 +222,5 @@ export function storeOf(s: State): Store {
         settings: copy(s.settings)
       };
     }
-  };
-}
-
-/** Opens the JSON file backend stored in `dir` (`state.json` + `state.lock`). */
-export function openJson(dir: string): Backend {
-  return {
-    keep: { messages: MAX_MESSAGES_KEPT, runs: MAX_RUNS_KEPT },
-    async read<T>(fn: (st: Store) => T): Promise<T> {
-      if (inTransaction()) throw new Error("nested state transaction");
-      const state = await readLegacy(dir);
-      return runInTransaction(() => fn(storeOf(state)));
-    },
-    async write<T>(actor: string, role: string | undefined, fn: (st: Store) => T): Promise<T> {
-      if (inTransaction()) throw new Error("nested state transaction");
-      return withLegacyLock(dir, async () => {
-        const state = await readLegacy(dir);
-        const now = Date.now();
-        for (const [p, l] of Object.entries(state.locks)) if (l.expiresAt <= now) delete state.locks[p];
-        state.agents[actor] = { lastSeen: new Date().toISOString(), ...(role ? { role } : {}) };
-        const { result, items } = runInTransaction(() => collectAppends(() => fn(storeOf(state))));
-        await saveLegacy(dir, state);
-        await flushAppends(items);
-        return result;
-      });
-    },
-    close() { /* nothing to close for the JSON backend */ }
   };
 }

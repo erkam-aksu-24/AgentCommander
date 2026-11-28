@@ -508,7 +508,7 @@ assert.match(String(checkTeam({}, {}, { name: "a", startAfter: [], skills: ["nop
 
 // project chats: addMessage, messagesFor, chatContext/setChatFrom, projectForSender, restoreProjectChat, queueAppend, projectFile
 const chat = await import("../dist/chat.js");
-const { storeOf } = await import("../dist/db/json/store.js");
+const { storeOf } = await import("../dist/db/memory.js");
 const cdir = mkdtempSync(path.join(os.tmpdir(), "chat-"));
 const S = () => ({ nextMessageId: 1, messages: [], projects: { a: { name: "a", path: cdir, git: false }, b: { name: "b", path: path.join(cdir, "b"), git: false } }, tasks: [], settings: {} } as never);
 // addMessage + messagesFor

@@ -4,8 +4,8 @@
  *
  * A shared-workspace MCP server. Every MCP client (Claude Code, Antigravity, ...)
  * launches its own stdio instance of this server, and all instances point at the
- * SAME directory (COLLAB_DIR). State lives in one JSON file protected by a
- * cross-process lock, so agents see each other's messages, tasks, notes and locks.
+ * SAME directory (COLLAB_DIR). State lives in `<COLLAB_DIR>/state.db` (SQLite),
+ * so agents see each other's messages, tasks, notes and locks.
  *
  * Env:
  *   COLLAB_DIR  shared state directory (default: ~/.collab-workspace)
@@ -432,7 +432,7 @@ If it returns "Nothing new", simply call it again.`,
 
 serveStdio(createServer);
 // Register presence right away (and keep it fresh) so the dashboard shows this agent even before its first tool call.
-const heartbeat = () => tx(() => undefined).catch(e => console.error("heartbeat failed:", (e as Error).message));
+const heartbeat = () => tx(() => undefined).catch(e => console.error("heartbeat failed:", e instanceof Error ? e.message : String(e)));
 void heartbeat();
 setInterval(heartbeat, 30_000).unref();
 console.error(`collab-workspace-mcp-server running on stdio as '${AGENT_NAME}', dir=${COLLAB_DIR}`);
