@@ -58,7 +58,7 @@ export function App() {
           <PauseBar />
           {screens[view]}
         </main>
-        <RightPanel />
+        <RightPanel projFilter={projFilter} />
       </div>
     </>
   );
