@@ -24,7 +24,7 @@ import { syncClaudeSkills, autoSyncClaudeSkills } from "./skillsync.js";
 import { resolveSource, listChanges, fileDiff, staticFile, previewInfo } from "./changes.js";
 import { checkTeam, readBridge, appendChannel, ensureBridge, peersOf, bridgeOwner } from "./teams.js";
 import { saveSkill, deleteSkill, readSkillContent, SKILL_NAME_RE, MAX_SKILLS_PER_TASK } from "./skills.js";
-import { addMessage, projectFile, readChatLines, restoreProjectChat, setChatFrom } from "./chat.js";
+import { addMessage, hasMessages, memoryKey, projectFile, readChatLines, restoreProjectChat, setChatFrom } from "./chat.js";
 
 const PORT = Number(process.env.PORT ?? 4777);
 const HUMAN = (process.env.HUMAN_NAME ?? "you").trim();
@@ -209,7 +209,7 @@ async function runCommand(text: string, project?: string): Promise<{ text: strin
     case "temizle": case "clear":
       return { text: "Üst ajanın konuşma bağlamı sıfırlandı: eski mesajlar ona bir daha gösterilmez. Hafıza notu (varsa) korunur.", clear: true };
     case "compact": case "ozet": case "ozetle": {
-      const memKey = project ? `manager/hafiza/${project}` : "manager/hafiza";
+      const memKey = memoryKey(project ?? null);
       return { text: "Üst ajan durumu ve kararları özetleyip hafıza notuna yazacak; bitince konuşma bağlamı temizlenir.",
         toManager: `[/compact] Şu ana kadarki konuşmamızı, projenin durumunu, aldığımız kararları ve açık işleri özetle. Özeti collab_write_note ile key="${memKey}" (append=false) olarak yaz: kısa, maddeli, en fazla 3000 karakter. Sonra bana tek cümlelik bir yanıt ver.` };
     }
@@ -899,7 +899,7 @@ async function restoreAllProjectChats(): Promise<void> {
   const s0 = await readState();
   const entries = await Promise.all(
     Object.values(s0.projects)
-      .filter(p => !s0.messages.some(m => m.project === p.name))
+      .filter(p => !hasMessages(s0, p.name))
       .map(async p => ({ name: p.name, lines: await readChatLines(p.path) }))
   );
   const nonEmpty = entries.filter(e => e.lines.length > 0);

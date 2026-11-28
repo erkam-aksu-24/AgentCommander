@@ -11,11 +11,11 @@ import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotoc
 
 const dir = mkdtempSync(path.join(os.tmpdir(), "collab-smoke-"));
 
-async function connect(agent: string, role = "peer"): Promise<Client> {
+async function connect(agent: string, role = "peer", extraEnv: Record<string, string> = {}): Promise<Client> {
   const c = new Client({ name: `smoke-${agent}`, version: "1.0.0" });
   await c.connect(new StdioClientTransport({
     command: "node", args: ["dist/index.js"],
-    env: { ...getDefaultEnvironment(), COLLAB_DIR: dir, AGENT_NAME: agent, ROLE: role }
+    env: { ...getDefaultEnvironment(), COLLAB_DIR: dir, AGENT_NAME: agent, ROLE: role, ...extraEnv }
   }));
   return c;
 }
@@ -539,5 +539,50 @@ mkdirSync(path.join(cdir, ".collab"), { recursive: true }); writeFileSync(path.j
 assert.equal(await chat.projectFile(cdir, "ROADMAP.md"), path.join(cdir, ".collab", "ROADMAP.md"));
 mkdirSync(path.join(cdir, ".agentcommander"), { recursive: true }); writeFileSync(path.join(cdir, ".agentcommander", "ROADMAP.md"), "new");
 assert.equal(await chat.projectFile(cdir, "ROADMAP.md"), path.join(cdir, ".agentcommander", "ROADMAP.md"));
+// memoryKey: spaces sanitized to valid collab_write_note key, null → general
+assert.equal(chat.memoryKey("My App"), "manager/hafiza/My_App");
+assert.equal(chat.memoryKey(null), "manager/hafiza");
+// restore respects project.chatFrom across remapped ids
+const s4 = { ...S(), nextMessageId: 50 } as never;
+const p4 = (s4 as never as { projects: Record<string, { name: string; path: string; git: boolean; chatFrom?: number }> }).projects.a!;
+p4.chatFrom = 4;
+const lines5 = [1, 2, 3, 4, 5].map(id => JSON.stringify({ id, from: "you", to: "manager", text: `m${id}`, at: "2026-01-01T00:00:00Z" }));
+assert.equal(chat.restoreProjectChat(s4, p4 as never, lines5), 5);
+assert.deepEqual(chat.chatContext(s4, "a").messages.map((m: { text: string }) => m.text), ["m4", "m5"]);
+const s5 = { ...S(), nextMessageId: 50 } as never;
+const p5 = (s5 as never as { projects: Record<string, { name: string; path: string; git: boolean; chatFrom?: number }> }).projects.a!;
+p5.chatFrom = 99;
+assert.equal(chat.restoreProjectChat(s5, p5 as never, lines5), 5);
+assert.equal(p5.chatFrom, (s5 as never as { nextMessageId: number }).nextMessageId);
+assert.equal(chat.chatContext(s5, "a").messages.length, 0);
+// visibleTo
+assert.equal(chat.visibleTo(undefined, { project: "a" }), true);
+assert.equal(chat.visibleTo(undefined, {}), true);
+assert.equal(chat.visibleTo("a", {}), true);
+assert.equal(chat.visibleTo("a", { project: "a" }), true);
+assert.equal(chat.visibleTo("a", { project: "b" }), false);
+// MCP tool scoping when COLLAB_PROJECT is set
+const pdirA = path.join(cdir, "mcp-a"), pdirB = path.join(cdir, "mcp-b");
+mkdirSync(pdirA, { recursive: true }); mkdirSync(pdirB, { recursive: true });
+await ws("smoke", undefined, s0 => {
+  s0.projects["mcpA"] = { name: "mcpA", path: pdirA, git: false };
+  s0.projects["mcpB"] = { name: "mcpB", path: pdirB, git: false };
+  chat.addMessage(s0, { from: "you", to: "all", text: "MSG-GEN-SCOPE" });
+  chat.addMessage(s0, { from: "you", to: "all", text: "MSG-A-SCOPE", project: "mcpA" });
+  chat.addMessage(s0, { from: "you", to: "all", text: "MSG-B-SCOPE", project: "mcpB" });
+});
+const scoped = await connect("scoped-mgr", "manager", { COLLAB_PROJECT: "mcpA" });
+r = await call(scoped, "collab_create_task", { title: "Scoped task A" });
+assert.ok(!r.isError, "scoped create task: " + r.t);
+await ws("smoke", undefined, s0 => {
+  const now = new Date().toISOString();
+  s0.tasks.push({ id: s0.nextTaskId++, title: "Other task B", description: "", status: "todo", project: "mcpB", assignee: null, createdBy: "smoke", createdAt: now, updatedAt: now, log: [] });
+});
+assert.equal((await readState()).tasks.find(t => t.title === "Scoped task A")?.project, "mcpA", "collab_create_task defaults project to COLLAB_PROJECT");
+r = await call(scoped, "collab_list_tasks");
+assert.ok(r.t.includes("Scoped task A") && !r.t.includes("Other task B") && !r.t.includes("Build UI"), "collab_list_tasks returns only tasks of COLLAB_PROJECT: " + r.t);
+r = await call(scoped, "collab_read_messages", { unread_only: false, limit: 100 });
+assert.ok(r.t.includes("MSG-A-SCOPE") && r.t.includes("MSG-GEN-SCOPE") && !r.t.includes("MSG-B-SCOPE"), "collab_read_messages returns project + general only: " + r.t);
+await scoped.close();
 
 console.error("Smoke test passed");

@@ -14,7 +14,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { COLLAB_DIR, readState, withState, type Message, type Permission, type Project, type Run, type State, type Task } from "./store.js";
-import { APP_DIR, addMessage, chatContext, messagesFor, projectFile, setChatFrom } from "./chat.js";
+import { APP_DIR, addMessage, chatContext, memoryKey, messagesFor, setChatFrom } from "./chat.js";
 import { agyPath, claudePath, refreshModels, resolveRoute, splitClaude, type Route } from "./models.js";
 import { planPrompt, reviewPrompt, workerPrompt, chatPrompt, triagePrompt, interviewPrompt, invokedSkillsBlock, figmaBlock, type BridgeCtx, type WorkerTeamCtx } from "./prompts.js";
 import { INTERVIEW_SCHEMA, MAX_TURNS, readManagerJson, skillCatalog, validateTurn } from "./interview.js";
@@ -81,7 +81,7 @@ function humanNotes(s: State, project?: string | null): string[] {
 }
 
 const memoryNote = (s: State, project?: string | null) =>
-  (s.notes[project ? `manager/hafiza/${project}` : "manager/hafiza"]?.content ?? "").slice(0, 4000);
+  (s.notes[memoryKey(project ?? null)]?.content ?? "").slice(0, 4000);
 
 const workerLabel = (r: Route) => (r.engine === "claude" ? `claude-${r.model}` : r.model);
 
@@ -161,9 +161,9 @@ function liveFlush(actor: string, runId: number, sp: Spawned): NodeJS.Timeout {
 // Same name and url as the Figma server of Claude Code's "design" plugin, so the stored Figma login is found. Only this server is given; nothing else is opened.
 const FIGMA_SERVER = "plugin:design:figma";
 const FIGMA_TOOLS = "mcp__plugin_design_figma";
-async function writeManagerMcpConfig(withContext7: boolean, withFigma = false, project?: string): Promise<string> {
+async function writeManagerMcpConfig(withContext7: boolean, withFigma = false, project?: string, chat = false): Promise<string> {
   const file = path.join(COLLAB_DIR, "manager-mcp.json");
-  const env: Record<string, string> = { AGENT_NAME: "manager", ROLE: "manager", COLLAB_DIR, ...(project ? { COLLAB_PROJECT: project } : {}) };
+  const env: Record<string, string> = { AGENT_NAME: "manager", ROLE: "manager", COLLAB_DIR, ...(project ? { COLLAB_PROJECT: project } : {}), ...(chat ? { COLLAB_CHAT: "1" } : {}) };
   const servers: Record<string, unknown> = { collab: { command: process.execPath, args: [INDEX_JS], env } };
   if (withContext7) servers.context7 = context7Server();
   if (withFigma) servers[FIGMA_SERVER] = { type: "http", url: "https://mcp.figma.com/mcp" };
@@ -384,7 +384,7 @@ async function executeManager(
   await runManager(kind, runId, async () => {
     const cfg = (await readState()).settings;
     const useCtx7 = cfg.context7, useFigma = cfg.managerFigma === true;
-    const mcp = await writeManagerMcpConfig(useCtx7, useFigma, project);
+    const mcp = await writeManagerMcpConfig(useCtx7, useFigma, project, kind === "chat");
     return spawnEngine({ engine: "claude", model }, prompt, cwd, "edits", { mcpConfig: mcp, addDirs, commands, context7: useCtx7, figma: useFigma });
   }, (ok, out) => onDone(ok, out));
 }
@@ -491,8 +491,9 @@ export async function startPlan(projectName: string): Promise<{ ok: boolean; err
   });
   if (!run) return { ok: false, error: "Proje bulunamadı." };
   const planSkills = await loadSkillsForManager(s0);
-  void executeManager("plan", planPrompt(project, files, s0.settings, Object.keys(s0.skills).length, humanNotes(s0, project.name), planSkills, s0.teams, memoryNote(s0, project.name)), run.id, project.path, [COLLAB_DIR], run.model, s0.settings.managerCommands, async (ok, out) => {
-    const roadmapPath = await projectFile(project.path, "ROADMAP.md");
+  const planTeams = Object.fromEntries(Object.entries(s0.teams).filter(([, t]) => !t.project || t.project === project.name));
+  void executeManager("plan", planPrompt(project, files, s0.settings, Object.keys(s0.skills).length, humanNotes(s0, project.name), planSkills, planTeams, memoryNote(s0, project.name)), run.id, project.path, [COLLAB_DIR], run.model, s0.settings.managerCommands, async (ok, out) => {
+    const roadmapPath = path.join(project.path, APP_DIR, "ROADMAP.md");
     let roadmap = false;
     try { await fs.access(roadmapPath); roadmap = true; } catch { /* missing */ }
     await withState("manager", "manager", s => {
@@ -564,7 +565,7 @@ async function maybeStartChat() {
   let picked: { proj: string | null; pend: Message[]; newest: number; oldest: number; tries: number } | null = null;
   for (const key of convKeys) {
     const allConv = messagesFor(s, key);
-    const lastReply = Math.max(0, ...allConv.filter(m => m.from === "manager").map(m => m.id));
+    const lastReply = Math.max(0, ...allConv.filter(m => m.from === "manager" && m.kind === "chat").map(m => m.id));
     const pend = chatContext(s, key).messages.filter(m => humans.has(m.from) && m.to === "manager" && m.id > lastReply);
     if (!pend.length) continue;
     const newest = pend[pend.length - 1]!.id;
@@ -613,12 +614,17 @@ async function maybeStartChat() {
   const skills = await loadSkillsForManager(s);
   const promptProjects = proj ? { [proj]: s.projects[proj]! } : s.projects;
   const promptTasks = proj ? s.tasks.filter(t => t.project === proj) : s.tasks;
-  const promptTeams = proj ? Object.fromEntries(Object.entries(s.teams).filter(([, t]) => t.project === proj)) : s.teams;
+  const promptTeams = proj ? Object.fromEntries(Object.entries(s.teams).filter(([, t]) => !t.project || t.project === proj)) : s.teams;
   void executeManager("chat", chatPrompt(pend.map(fmt), recent, promptTasks, s.settings, promptProjects, skills, promptTeams, memoryNote(s, proj), invokedSkillsBlock(invoked, skillDir()) + (s.settings.managerFigma ? figmaBlock(skillDir()) : "")), run.id, cwd, dirs, run.model, s.settings.managerCommands, async (ok, out) => {
     await withState("manager", "manager", st => {
-      if (messagesFor(st, proj).some(m => m.from === "manager" && m.id > newest)) return; // it answered through collab_send_message
-      const text = ok && out.trim() ? out.trim().slice(-1500) : "Mesajınıza yanıt üretemedim" + (tries + 1 >= 2 ? "." : "; bir kez daha deneyeceğim.");
-      addMessage(st, { from: "manager", to: "all", text, ...(proj ? { project: proj } : {}) });
+      const replied = messagesFor(st, proj).filter(m => m.from === "manager" && m.id > newest);
+      if (replied.length) {
+        for (const m of replied) m.kind = "chat";
+        return; // it answered through collab_send_message
+      }
+      const hasReply = ok && out.trim().length > 0;
+      const text = hasReply ? out.trim().slice(-1500) : "Mesajınıza yanıt üretemedim" + (tries + 1 >= 2 ? "." : "; bir kez daha deneyeceğim.");
+      addMessage(st, { from: "manager", to: "all", text, ...(proj ? { project: proj } : {}), ...(hasReply ? { kind: "chat" } : {}) });
     });
     // /compact: the summary note is written, so older chat can be dropped from the manager's context now
     if (pend.some(m => m.text.startsWith("[/compact]"))) await withState("manager", "manager", st => { setChatFrom(st, proj, st.nextMessageId); }).catch(() => undefined);
@@ -685,6 +691,11 @@ export function startDispatcher(log: (m: string) => void) {
   // Runs recorded as "running" by a previous process are dead now: mark them failed and free their tasks / projects.
   void migrateLegacySkills("dispatcher").catch(() => undefined);
   void withState("dispatcher", "system", s => {
+    // Manager messages written before Message.kind existed answered the chat: mark them so old questions do not look unanswered.
+    if (!s.settings.chatKindMigrated) {
+      for (const m of s.messages) if (m.from === "manager" && !m.kind) m.kind = "chat";
+      s.settings.chatKindMigrated = true;
+    }
     for (const r of s.runs.filter(x => x.status === "running")) {
       r.status = "error"; r.endedAt = new Date().toISOString(); r.output += "\n[panel yeniden başlatıldı]";
       const t = s.tasks.find(x => x.id === r.taskId);
