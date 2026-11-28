@@ -8,10 +8,17 @@
  *  - the dispatcher that runs workers and the manager
  */
 import http from "node:http";
-import os from "node:os";
-import { promises as fs, readFileSync, statSync } from "node:fs";
+import { promises as fs } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { getRequestListener } from "@hono/node-server";
+import { createApp } from "./http/app.js";
+import { HttpError } from "./http/body.js";
+import {
+  PORT, PREVIEW_PORT, HUMAN, DISPLAY_NAME, ALLOWED_HOSTS, INDEX_JS, RESERVED,
+  NAME_RE, PROJECT_RE, FILE_RE, MODEL_LABEL_RE, MAX_UPLOAD, PRIORITIES,
+  VERSION, BUILD_ID, act, cpuPct, viewer, preview
+} from "./http/runtime.js";
 import { COLLAB_DIR, longPath, readState, withState, depsCreateCycle, removeTask, TASK_STATUSES, LEVELS, type DraftTeam, type Engine, type InterviewDraft, type Profile, type TaskStatus } from "./store.js";
 import { startDispatcher, stopRun, abandonTaskRuns, stopAll, isRunning, managerActive, startPlan, startInterviewTurn, listRequirementFiles, inboxDir, activeRunCount, setHoldNewWork } from "./dispatcher.js";
 import { INTERVIEW_FILES, checkDraftTeams, checkInterviewFiles, conflictingTeams, validateAnswers, writeInterviewFiles } from "./interview.js";
@@ -20,52 +27,15 @@ import { resolveWebFile } from "./webstatic.js";
 import { pickFolder } from "./folderpick.js";
 import { sttStatus, sttStart, sttStop, transcribe } from "./stt.js";
 import { ensureAgyContext7 } from "./context7.js";
-import { syncClaudeSkills, autoSyncClaudeSkills } from "./skillsync.js";
+import { syncClaudeSkills } from "./skillsync.js";
 import { resolveSource, listChanges, fileDiff, staticFile, previewInfo } from "./changes.js";
 import { checkTeam, readBridge, appendChannel, ensureBridge, peersOf, bridgeOwner } from "./teams.js";
 import { saveSkill, deleteSkill, readSkillContent, SKILL_NAME_RE, MAX_SKILLS_PER_TASK } from "./skills.js";
 import { addMessage, hasMessages, memoryKey, projectFile, readChatLines, restoreProjectChat, setChatFrom } from "./chat.js";
 
-const PORT = Number(process.env.PORT ?? 4777);
-const HUMAN = (process.env.HUMAN_NAME ?? "you").trim();
-const ALLOWED_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
-const INDEX_JS = fileURLToPath(new URL("./index.js", import.meta.url)).replace(/\\/g, "/");
-const RESERVED = new Set([HUMAN.toLowerCase(), "claude-code", "manager", "all", "dispatcher"]);
-const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{1,30}$/;
-const PROJECT_RE = /^[\w. -]{1,60}$/;
-const FILE_RE = /^[\w. ()-]{1,120}\.(md|markdown|txt|pdf|json|ya?ml|csv)$/i;
-const MODEL_LABEL_RE = /^[A-Za-z0-9._:/ ()+-]{1,80}$/; // manual (IDE) profiles: a free label like "Orchestrator (Argon)"
-const MAX_UPLOAD = 25 * 1024 * 1024;
-const DISPLAY_NAME = (process.env.DISPLAY_NAME ?? os.userInfo().username).trim() || HUMAN;
-const PRIORITIES = ["low", "medium", "high", "critical"] as const;
 const ASSET_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../public/assets");
 const WEB_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "web");
 const ASSET_TYPES: Record<string, string> = { ".svg": "image/svg+xml", ".png": "image/png" };
-const VERSION = (() => {
-  try {
-    const v = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version?: string }).version ?? "1.0.0";
-    return v.split(".").slice(0, 2).join(".");
-  } catch { return "1.0"; }
-})();
-
-/** Identifies this build (mtime of dist/dashboard.js) so the launcher can tell a stale server from a current one. */
-const BUILD_ID = (() => { try { return Math.floor(statSync(fileURLToPath(import.meta.url)).mtimeMs); } catch { return 0; } })();
-
-// Real CPU load (percent), sampled every 2s for the header metric.
-let cpuPct = 0;
-let lastCpu = os.cpus();
-setInterval(() => {
-  const now = os.cpus();
-  let idle = 0, total = 0;
-  now.forEach((c, i) => {
-    const p = lastCpu[i];
-    if (!p) return;
-    total += Object.values(c.times).reduce((a, b) => a + b, 0) - Object.values(p.times).reduce((a, b) => a + b, 0);
-    idle += c.times.idle - p.times.idle;
-  });
-  cpuPct = total > 0 ? Math.max(0, Math.min(100, Math.round(100 * (1 - idle / total)))) : 0;
-  lastCpu = now;
-}, 2000).unref();
 
 function send(res: http.ServerResponse, code: number, body: string, type = "application/json; charset=utf-8") {
   res.writeHead(code, { "Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
@@ -76,13 +46,22 @@ const json = (res: http.ServerResponse, code: number, v: unknown) => send(res, c
 const NOT_FOUND_PAGE = `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sayfa bulunamadı · Ajan Komuta Merkezi</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0d12;color:#e6edf3;font:400 15px/1.5 system-ui,sans-serif}main{text-align:center;padding:24px}h1{font-size:20px;margin:0 0 8px;font-weight:600}p{margin:6px 0;color:#9aa4b2}a{color:#a5b4fc}</style></head><body><main><h1>Sayfa bulunamadı</h1><p>Bu adres panelde yok.</p><p><a href="/">Panoya dön</a></p></main></body></html>`;
 
 async function readBody(req: http.IncomingMessage, limit = 400_000): Promise<Record<string, unknown>> {
-  let raw = "";
+  const cl = Number(req.headers["content-length"]);
+  if (Number.isFinite(cl) && cl > limit) throw new HttpError(413, "body too large");
+  const chunks: Buffer[] = [];
+  let size = 0;
   for await (const chunk of req) {
-    raw += chunk;
-    if (raw.length > limit) throw new Error("body too large");
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buf.length;
+    if (size > limit) throw new HttpError(413, "body too large");
+    chunks.push(buf);
   }
-  const v = raw ? JSON.parse(raw) : {};
-  if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Error("expected a JSON object");
+  const raw = chunks.length ? Buffer.concat(chunks, size).toString("utf8") : "";
+  let v: unknown = {};
+  if (raw) {
+    try { v = JSON.parse(raw); } catch (e) { throw new HttpError(400, (e as Error).message); }
+  }
+  if (typeof v !== "object" || v === null || Array.isArray(v)) throw new HttpError(400, "expected a JSON object");
   return v as Record<string, unknown>;
 }
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
@@ -96,23 +75,21 @@ async function isGitRepo(dir: string): Promise<boolean> {
  * Second, read-only listener (PORT+1) that serves the selected source's folder as a normal website. It is a different origin than the
  * dashboard, so a previewed page cannot call the dashboard API; only the dashboard may frame it (frame-ancestors).
  */
-const PREVIEW_PORT = Number(process.env.PREVIEW_PORT ?? PORT + 1);
-let previewDir = "", previewSrc = "", previewUp = false;
 const previewServer = http.createServer(async (req, res) => {
   try {
     const host = req.headers.host ?? "";
     if (host !== `127.0.0.1:${PREVIEW_PORT}` && host !== `localhost:${PREVIEW_PORT}`) return send(res, 403, "bad host", "text/plain");
     if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, "method not allowed", "text/plain");
-    if (!previewDir) return send(res, 404, "Henüz bir önizleme kaynağı seçilmedi. Panelde Canlı sekmesinden seçin.", "text/plain; charset=utf-8");
+    if (!preview.dir) return send(res, 404, "Henüz bir önizleme kaynağı seçilmedi. Panelde Canlı sekmesinden seçin.", "text/plain; charset=utf-8");
     const u = new URL(req.url ?? "/", `http://${host}`);
-    const r = await staticFile(previewDir, u.pathname);
+    const r = await staticFile(preview.dir, u.pathname);
     res.writeHead(r.status, { "Content-Type": r.type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy": `frame-ancestors http://127.0.0.1:${PORT} http://localhost:${PORT}` });
     res.end(req.method === "HEAD" ? undefined : r.body);
   } catch { send(res, 500, "error", "text/plain"); }
 });
-previewServer.on("error", e => { previewUp = false; console.error(`Preview server not started: ${e.message}`); });
-previewServer.listen(PREVIEW_PORT, "127.0.0.1", () => { previewUp = true; });
+previewServer.on("error", e => { preview.up = false; console.error(`Preview server not started: ${e.message}`); });
+previewServer.listen(PREVIEW_PORT, "127.0.0.1", () => { preview.up = true; });
 
 const COMMAND_HELP = [
   "Komutlar (üst ajana gitmez, panel anında işler):",
@@ -226,22 +203,7 @@ async function runCommand(text: string, project?: string): Promise<{ text: strin
  * Once the panel has been opened and then left, no new work is started; when the last running job has finished, the process exits and
  * frees its ports (HTTP and preview). A server that was never opened (e.g. the login autostart) keeps running as before.
  */
-const VIEWER_STALE_MS = 120_000;     // no poll for 2 min = window is gone (covers minimized windows that are throttled)
 const VIEWER_EXIT_GRACE_MS = 10_000; // a reload says goodbye and reconnects within this time
-let viewerSeen = false, lastPollAt = 0, goodbyeAt = 0;
-function viewerPolled() {
-  // Panel just opened (first poll, or first poll after it was closed): pick up skills added in Claude Code since then, so the "/" list is current.
-  const opened = !viewerSeen || goodbyeAt > lastPollAt || Date.now() - lastPollAt > VIEWER_STALE_MS;
-  if (opened) void autoSyncClaudeSkills(HUMAN);
-  viewerSeen = true; lastPollAt = Date.now();
-}
-/** 0 while a panel is open; otherwise the time it was closed. */
-function viewerGoneAt(): number {
-  if (!viewerSeen) return 0;
-  if (goodbyeAt > lastPollAt) return goodbyeAt;
-  if (Date.now() - lastPollAt > VIEWER_STALE_MS) return lastPollAt;
-  return 0;
-}
 function shutdownNow(reason: string) {
   console.error(`Shutting down: ${reason}`);
   sttStop();
@@ -250,12 +212,12 @@ function shutdownNow(reason: string) {
   setTimeout(() => process.exit(0), 500);
 }
 setInterval(() => {
-  const goneAt = viewerGoneAt();
+  const goneAt = viewer.goneAt();
   setHoldNewWork(goneAt > 0);
   if (goneAt && Date.now() - goneAt >= VIEWER_EXIT_GRACE_MS && activeRunCount() === 0) shutdownNow("panel closed, no running jobs");
 }, 3000).unref();
 
-const server = http.createServer(async (req, res) => {
+async function legacyHandler(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
   try {
     // DNS-rebinding / CSRF guard: only our own origin may talk to us.
     if (!ALLOWED_HOSTS.has(req.headers.host ?? "")) return send(res, 403, "bad host", "text/plain");
@@ -291,10 +253,10 @@ const server = http.createServer(async (req, res) => {
         } catch { return send(res, 404, "not found", "text/plain"); }
       }
       if (url.pathname === "/api/state") {
-        if (url.searchParams.has("panel")) viewerPolled(); // only the open panel counts (the launcher's own checks do not)
+        if (url.searchParams.has("panel")) viewer.polled(); // only the open panel counts (the launcher's own checks do not)
         const s = await readState();
         const running = s.runs.filter(r => r.status === "running" && isRunning(r.id)).map(r => r.id);
-        return json(res, 200, { dir: COLLAB_DIR, me: HUMAN, displayName: DISPLAY_NAME, version: VERSION, buildId: BUILD_ID, cpu: cpuPct, now: Date.now(), running, managerBusy: managerActive(), ...s });
+        return json(res, 200, { dir: COLLAB_DIR, me: HUMAN, displayName: DISPLAY_NAME, version: VERSION, buildId: BUILD_ID, cpu: cpuPct(), now: Date.now(), running, managerBusy: managerActive(), ...s });
       }
       if (url.pathname === "/api/skill") {
         const name = url.searchParams.get("name") ?? "";
@@ -321,7 +283,7 @@ const server = http.createServer(async (req, res) => {
         const d = await fileDiff(src, url.searchParams.get("file") ?? "");
         return "error" in d ? json(res, 404, { error: d.error }) : json(res, 200, d);
       }
-      if (url.pathname === "/api/preview") return json(res, 200, { up: previewUp, port: PREVIEW_PORT, url: previewUp ? `http://127.0.0.1:${PREVIEW_PORT}/` : "", src: previewSrc });
+      if (url.pathname === "/api/preview") return json(res, 200, { up: preview.up, port: PREVIEW_PORT, url: preview.up ? `http://127.0.0.1:${PREVIEW_PORT}/` : "", src: preview.src });
       if (url.pathname === "/api/models") {
         const agy = await refreshModels(HUMAN, url.searchParams.get("refresh") === "1");
         return json(res, 200, { agy, all: allQualified(agy), claude: CLAUDE_ALIASES });
@@ -362,8 +324,12 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "POST") {
       const origin = req.headers.origin;
-      if (origin && !ALLOWED_HOSTS.has(new URL(origin).host)) return send(res, 403, "bad origin", "text/plain");
-      if (url.pathname === "/api/viewer/bye") { goodbyeAt = Date.now(); return send(res, 204, "", "text/plain"); } // sent by the page on pagehide (sendBeacon)
+      if (origin) {
+        let originHost: string;
+        try { originHost = new URL(origin).host; } catch { return send(res, 403, "bad origin", "text/plain"); }
+        if (!ALLOWED_HOSTS.has(originHost)) return send(res, 403, "bad origin", "text/plain");
+      }
+      if (url.pathname === "/api/viewer/bye") { viewer.bye(); return send(res, 204, "", "text/plain"); } // sent by the page on pagehide (sendBeacon)
       if (url.pathname === "/api/transcribe") { // raw recorded audio from the microphone -> text (local Whisper)
         const ct = String(req.headers["content-type"] ?? "");
         if (!/^audio\/(webm|ogg|wav|mp4)/.test(ct)) return send(res, 415, "audio only", "text/plain");
@@ -374,7 +340,6 @@ const server = http.createServer(async (req, res) => {
       }
       if (!(req.headers["content-type"] ?? "").startsWith("application/json")) return send(res, 415, "json only", "text/plain");
       const b = await readBody(req, url.pathname === "/api/project/upload" ? Math.ceil(MAX_UPLOAD * 1.4) : 400_000);
-      const act = <T>(fn: Parameters<typeof withState<T>>[2]) => withState(HUMAN, "human", fn);
 
       if (url.pathname === "/api/pause" || url.pathname === "/api/resume") {
         const pausing = url.pathname === "/api/pause", now = b.mode === "now";
@@ -413,12 +378,12 @@ const server = http.createServer(async (req, res) => {
       }
       if (url.pathname === "/api/preview/select") {
         const srcId = str(b.src, 80);
-        if (!previewUp) return bad(res, `Önizleme sunucusu çalışmıyor (port ${PREVIEW_PORT} kullanımda olabilir).`);
+        if (!preview.up) return bad(res, `Önizleme sunucusu çalışmıyor (port ${PREVIEW_PORT} kullanımda olabilir).`);
         const r = await resolveSource(await readState(), srcId);
         if ("error" in r) return bad(res, r.error);
         if (r.head) return bad(res, "Bu çalışmanın klasörü artık yok; önizleme yapılamaz.");
         const info = await previewInfo(r.dir);
-        previewDir = info.root; previewSrc = srcId;
+        preview.dir = info.root; preview.src = srcId;
         return json(res, 200, { ok: true, url: `http://127.0.0.1:${PREVIEW_PORT}/`, label: r.label, hasIndex: info.hasIndex, ...(info.suggestedUrl ? { suggestedUrl: info.suggestedUrl } : {}) });
       }
 
@@ -891,9 +856,11 @@ const server = http.createServer(async (req, res) => {
     }
     send(res, 404, NOT_FOUND_PAGE, "text/html; charset=utf-8");
   } catch (e) {
-    json(res, 500, { error: (e as Error).message });
+    json(res, e instanceof HttpError ? e.status : 500, { error: (e as Error).message });
   }
-});
+}
+
+const server = http.createServer(getRequestListener(createApp(legacyHandler).fetch));
 
 async function restoreAllProjectChats(): Promise<void> {
   const s0 = await readState();

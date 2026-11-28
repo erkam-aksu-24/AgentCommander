@@ -315,10 +315,7 @@ try {
 
   await test("G4", async () => {
     const r = await req("POST", "/api/task", { headers: { Origin: "::bad" }, json: { title: "x" } });
-    assert.equal(r.status, 500); // changes in Task 2
-    assertJsonHeaders(r, "G4"); // changes in Task 2
-    assert.equal(typeof r.json?.error, "string"); // changes in Task 2
-    assert.ok(r.json.error.length > 0); // changes in Task 2
+    assertPlain(r, 403, "bad origin", "G4");
   });
 
   await test("G5", async () => {
@@ -328,7 +325,7 @@ try {
 
   await test("G6", async () => {
     const r = await req("POST", "/api/task", { headers: { "Content-Type": "application/json" }, body: "{bozuk" });
-    assert.equal(r.status, 500); // changes in Task 2
+    assert.equal(r.status, 400);
     assertJsonHeaders(r, "G6");
     assert.equal(typeof r.json?.error, "string");
     assert.ok(r.json.error.length > 0);
@@ -336,7 +333,7 @@ try {
 
   await test("G7", async () => {
     const r = await req("POST", "/api/task", { headers: { "Content-Type": "application/json" }, body: "[1]" });
-    assert.equal(r.status, 500); // changes in Task 2
+    assert.equal(r.status, 400);
     assertJsonHeaders(r, "G7");
     assert.deepEqual(r.json, { error: "expected a JSON object" });
   });
@@ -344,7 +341,7 @@ try {
   await test("G8", async () => {
     const body = `{"title":"${"x".repeat(400_001)}"}`;
     const r = await req("POST", "/api/task", { headers: { "Content-Type": "application/json" }, body });
-    assert.equal(r.status, 500); // changes in Task 2
+    assert.equal(r.status, 413);
     assertJsonHeaders(r, "G8");
     assert.deepEqual(r.json, { error: "body too large" });
   });
