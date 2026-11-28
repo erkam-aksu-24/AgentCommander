@@ -13,9 +13,9 @@ import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { COLLAB_DIR, readState, withState, type Message, type Permission, type Project, type Run, type State, type Task } from "./store.js";
+import { COLLAB_DIR, type Message, type Permission, type Project, type Run, type State, type Task } from "./store.js";
 import { APP_DIR, addMessage, chatContext, memoryKey, messagesFor, setChatFrom } from "./chat.js";
-import { storeOf } from "./db/json/store.js";
+import type { Store } from "./db/api.js";
 import { read, write } from "./db/tx.js";
 import { agyPath, claudePath, refreshModels, resolveRoute, splitClaude, type Route } from "./models.js";
 import { planPrompt, reviewPrompt, workerPrompt, chatPrompt, triagePrompt, interviewPrompt, invokedSkillsBlock, figmaBlock, type BridgeCtx, type WorkerTeamCtx } from "./prompts.js";
@@ -73,9 +73,8 @@ export function stopRun(runId: number): boolean {
 }
 
 /** Last chat messages the human operator addressed to the manager (or everyone): standing instructions for manager runs. */
-function humanNotes(s: State, project?: string | null): string[] {
-  const st = storeOf(s);
-  const humans = new Set(Object.entries(s.agents).filter(([, a]) => a.role === "human").map(([n]) => n));
+function humanNotes(st: Store, project?: string | null): string[] {
+  const humans = new Set(Object.entries(st.agents.all()).filter(([, a]) => a.role === "human").map(([n]) => n));
   const pool = project
     ? [...chatContext(st, null).messages, ...chatContext(st, project).messages].sort((a, b) => a.id - b.id)
     : chatContext(st, null).messages;
@@ -83,8 +82,8 @@ function humanNotes(s: State, project?: string | null): string[] {
     .map(m => `[${m.at.slice(0, 16).replace("T", " ")}] ${m.text.slice(0, 600)}`);
 }
 
-const memoryNote = (s: State, project?: string | null) =>
-  (s.notes[memoryKey(project ?? null)]?.content ?? "").slice(0, 4000);
+const memoryNote = (st: Store, project?: string | null) =>
+  (st.notes.get(memoryKey(project ?? null))?.content ?? "").slice(0, 4000);
 
 const workerLabel = (r: Route) => (r.engine === "claude" ? `claude-${r.model}` : r.model);
 
@@ -363,9 +362,8 @@ async function runManager(
       const out = sp?.read() ?? "";
       const textOut = out.trim() ? out : note;
       const parsedOut = ok && sp?.readStdout ? sp.readStdout() || out : textOut;
-      await withState("manager", "manager", s => {
-        const r = s.runs.find(x => x.id === runId);
-        if (r) { r.status = ok ? "ok" : "error"; r.endedAt = new Date().toISOString(); r.output = textOut; delete r.pid; if (stopped) r.stopped = true; }
+      await write("manager", "manager", st => {
+        st.runs.update(runId, { status: ok ? "ok" : "error", endedAt: new Date().toISOString(), output: textOut, pid: undefined, ...(stopped ? { stopped: true } : {}) });
       });
       if (!ok && backoff) managerBackoffUntil = Date.now() + 3 * 60_000;
       await onDone(ok, parsedOut, stopped).catch(() => undefined);
@@ -396,7 +394,7 @@ async function executeManager(
   onDone: (ok: boolean, out: string) => Promise<void>, project?: string
 ) {
   await runManager(kind, runId, async () => {
-    const cfg = (await readState()).settings;
+    const cfg = await read(st => st.settings.get());
     const useCtx7 = cfg.context7, useFigma = cfg.managerFigma === true;
     const mcp = await writeManagerMcpConfig(useCtx7, useFigma, project, kind === "chat");
     return spawnEngine({ engine: "claude", model }, prompt, cwd, "edits", { mcpConfig: mcp, addDirs, commands, context7: useCtx7, figma: useFigma });
@@ -407,27 +405,31 @@ function runInterview(projectName: string, runId: number, model: string, prompt:
   const schema = JSON.stringify(INTERVIEW_SCHEMA);
   void runManager("interview", runId, () => spawnEngine({ engine: "claude", model }, prompt, cwd, "edits", undefined, [], undefined, undefined, { schema }), async (ok, out, stopped) => {
     type NextTurn = { runId: number; model: string; prompt: string; mustDraft: boolean; isRetry: boolean };
-    const next = await withState("manager", "manager", (s): NextTurn | null => {
-      const p = s.projects[projectName];
+    const next = await write("manager", "manager", (st): NextTurn | null => {
+      const p = st.projects.get(projectName);
       const iv = p?.interview;
       if (!p || !iv || iv.runId !== runId) return null; // cancelled, retried or restarted while running
       const now = new Date().toISOString();
       if (stopped) {
         iv.status = "error"; iv.error = "Durduruldu."; delete iv.runId; iv.updatedAt = now;
+        st.projects.put(projectName, p);
         return null;
       }
       if (!ok) {
         iv.status = "error"; iv.error = "Çalıştırma başarısız: " + out.trim().slice(-300); delete iv.runId; iv.updatedAt = now;
+        st.projects.put(projectName, p);
         return null;
       }
-      const checked = validateTurn(readManagerJson(out), mustDraft, new Set(Object.keys(s.skills)));
+      const skills = st.skills.all();
+      const checked = validateTurn(readManagerJson(out), mustDraft, new Set(Object.keys(skills)));
       if (checked.ok) {
         if (checked.value.kind === "ready") {
+          const settings = st.settings.get();
           iv.finishRequested = true;
-          const r: Run = { id: s.nextRunId++, taskId: 0, agent: "manager", model: `claude:${s.settings.manager.model}`, engine: "claude", kind: "interview", project: projectName, startedAt: now, status: "running", workdir: p.path, output: "" };
-          s.runs.push(r);
+          const r = st.runs.insert({ taskId: 0, agent: "manager", model: `claude:${settings.manager.model}`, engine: "claude", kind: "interview", project: projectName, startedAt: now, status: "running", workdir: p.path, output: "" });
           iv.status = "thinking"; iv.runId = r.id; delete iv.error; iv.updatedAt = now;
-          return { runId: r.id, model: s.settings.manager.model, prompt: interviewPrompt(p, iv, s.settings, true, undefined, skillCatalog(s.skills)), mustDraft: true, isRetry: false };
+          st.projects.put(projectName, p);
+          return { runId: r.id, model: settings.manager.model, prompt: interviewPrompt(p, iv, settings, true, undefined, skillCatalog(skills)), mustDraft: true, isRetry: false };
         }
         if (checked.value.kind === "questions") {
           iv.turns.push({ questions: checked.value.questions });
@@ -437,15 +439,18 @@ function runInterview(projectName: string, runId: number, model: string, prompt:
           iv.status = "draft";
         }
         delete iv.runId; delete iv.error; iv.updatedAt = now;
+        st.projects.put(projectName, p);
         return null;
       }
       if (!isRetry) {
-        const r: Run = { id: s.nextRunId++, taskId: 0, agent: "manager", model: `claude:${s.settings.manager.model}`, engine: "claude", kind: "interview", project: projectName, startedAt: now, status: "running", workdir: p.path, output: "" };
-        s.runs.push(r);
+        const settings = st.settings.get();
+        const r = st.runs.insert({ taskId: 0, agent: "manager", model: `claude:${settings.manager.model}`, engine: "claude", kind: "interview", project: projectName, startedAt: now, status: "running", workdir: p.path, output: "" });
         iv.status = "thinking"; iv.runId = r.id; delete iv.error; iv.updatedAt = now;
-        return { runId: r.id, model: s.settings.manager.model, prompt: interviewPrompt(p, iv, s.settings, mustDraft, checked.reason, mustDraft ? skillCatalog(s.skills) : ""), mustDraft, isRetry: true };
+        st.projects.put(projectName, p);
+        return { runId: r.id, model: settings.manager.model, prompt: interviewPrompt(p, iv, settings, mustDraft, checked.reason, mustDraft ? skillCatalog(skills) : ""), mustDraft, isRetry: true };
       }
       iv.status = "error"; iv.error = "Yapay zekanın cevabı anlaşılamadı: " + checked.reason; delete iv.runId; iv.updatedAt = now;
+      st.projects.put(projectName, p);
       return null;
     });
     if (next) runInterview(projectName, next.runId, next.model, next.prompt, cwd, next.mustDraft, next.isRetry);
@@ -455,28 +460,28 @@ function runInterview(projectName: string, runId: number, model: string, prompt:
 /** Runs one discovery-interview turn with the manager model (JSON schema, no tools). Caller updates `interview` first. */
 export async function startInterviewTurn(projectName: string): Promise<{ ok: boolean; error?: string }> {
   if (managerActive()) return { ok: false, error: "Üst ajan şu an başka bir işte; biraz sonra tekrar deneyin." };
-  const s0 = await readState();
-  const proj = s0.projects[projectName];
+  const proj = await read(st => st.projects.get(projectName));
   if (!proj) return { ok: false, error: "Proje bulunamadı." };
   if (!proj.interview) return { ok: false, error: "Aktif bir konuşma yok." };
   let cwd = COLLAB_DIR;
   try { if ((await fs.stat(proj.path)).isDirectory()) cwd = proj.path; } catch { /* missing */ }
-  const started = await withState("manager", "manager", s => {
+  const started = await write("manager", "manager", st => {
     if (managerActive()) return "busy" as const;
-    const p = s.projects[projectName];
+    const p = st.projects.get(projectName);
     const iv = p?.interview;
     if (!p || !iv) return null;
+    const settings = st.settings.get();
     const now = new Date().toISOString();
-    const r: Run = {
-      id: s.nextRunId++, taskId: 0, agent: "manager",
-      model: `claude:${s.settings.manager.model}`, engine: "claude", kind: "interview",
+    const r = st.runs.insert({
+      taskId: 0, agent: "manager",
+      model: `claude:${settings.manager.model}`, engine: "claude", kind: "interview",
       project: projectName, startedAt: now, status: "running", workdir: p.path, output: ""
-    };
-    s.runs.push(r);
+    });
     iv.status = "thinking"; iv.runId = r.id; delete iv.error; iv.updatedAt = now;
+    st.projects.put(projectName, p);
     const mustDraft = iv.finishRequested === true || iv.turns.length >= MAX_TURNS;
-    const catalog = mustDraft ? skillCatalog(s.skills) : "";
-    return { runId: r.id, model: s.settings.manager.model, mustDraft, prompt: interviewPrompt(p, iv, s.settings, mustDraft, undefined, catalog) };
+    const catalog = mustDraft ? skillCatalog(st.skills.all()) : "";
+    return { runId: r.id, model: settings.manager.model, mustDraft, prompt: interviewPrompt(p, iv, settings, mustDraft, undefined, catalog) };
   });
   if (started === "busy") return { ok: false, error: "Üst ajan şu an başka bir işte; biraz sonra tekrar deneyin." };
   if (!started) return { ok: false, error: "Proje bulunamadı." };
@@ -487,37 +492,55 @@ export async function startInterviewTurn(projectName: string): Promise<{ ok: boo
 /** Manager plans a project: reads requirements, writes .agentcommander/ROADMAP.md, creates leveled tasks. */
 export async function startPlan(projectName: string): Promise<{ ok: boolean; error?: string }> {
   if (managerActive()) return { ok: false, error: "Üst ajan şu an başka bir işte; bitmesini bekleyin." };
-  const s0 = await readState();
-  if (s0.settings.paused) return { ok: false, error: "Duraklatıldı. Önce üstteki \"Devam et\"e basın." };
-  const project = s0.projects[projectName];
+  const s0 = await read(st => {
+    const settings = st.settings.get();
+    if (settings.paused) return { paused: true as const };
+    const project = st.projects.get(projectName);
+    if (!project) return { paused: false as const, project: undefined };
+    const skills = st.skills.all();
+    return {
+      paused: false as const,
+      project,
+      settings,
+      before: st.tasks.list({ project: project.name }).length,
+      skillCount: Object.keys(skills).length,
+      notes: humanNotes(st, project.name),
+      memory: memoryNote(st, project.name),
+      teams: st.teams.all(),
+      skills
+    };
+  });
+  if (s0.paused) return { ok: false, error: "Duraklatıldı. Önce üstteki \"Devam et\"e basın." };
+  const project = s0.project;
   if (!project) return { ok: false, error: "Proje bulunamadı." };
   const inbox = inboxDir(project.name);
   await fs.mkdir(path.join(project.path, APP_DIR), { recursive: true });
   const files = await listRequirementFiles(project, inbox);
-  const before = s0.tasks.filter(t => t.project === project.name).length;
-  const run = await withState("manager", "manager", s => {
-    const p = s.projects[projectName];
+  const run = await write("manager", "manager", st => {
+    const p = st.projects.get(projectName);
     if (!p) return null;
     p.planStatus = "planning"; delete p.planNote;
-    const r: Run = { id: s.nextRunId++, taskId: 0, agent: "manager", model: `claude:${s.settings.manager.model}`, engine: "claude", kind: "plan", project: projectName, startedAt: new Date().toISOString(), status: "running", workdir: project.path, output: "" };
-    s.runs.push(r);
-    return { id: r.id, model: s.settings.manager.model };
+    st.projects.put(projectName, p);
+    const model = st.settings.get().manager.model;
+    const r = st.runs.insert({ taskId: 0, agent: "manager", model: `claude:${model}`, engine: "claude", kind: "plan", project: projectName, startedAt: new Date().toISOString(), status: "running", workdir: project.path, output: "" });
+    return { id: r.id, model };
   });
   if (!run) return { ok: false, error: "Proje bulunamadı." };
   const planSkills = await loadSkillsForManager(s0);
   const planTeams = Object.fromEntries(Object.entries(s0.teams).filter(([, t]) => !t.project || t.project === project.name));
-  void executeManager("plan", planPrompt(project, files, s0.settings, Object.keys(s0.skills).length, humanNotes(s0, project.name), planSkills, planTeams, memoryNote(s0, project.name)), run.id, project.path, [COLLAB_DIR], run.model, s0.settings.managerCommands, async (ok, out) => {
+  void executeManager("plan", planPrompt(project, files, s0.settings, s0.skillCount, s0.notes, planSkills, planTeams, s0.memory), run.id, project.path, [COLLAB_DIR], run.model, s0.settings.managerCommands, async (ok, out) => {
     const roadmapPath = path.join(project.path, APP_DIR, "ROADMAP.md");
     let roadmap = false;
     try { await fs.access(roadmapPath); roadmap = true; } catch { /* missing */ }
-    await withState("manager", "manager", s => {
-      const p = s.projects[projectName];
-      const created = s.tasks.filter(t => t.project === projectName).length - before;
+    await write("manager", "manager", st => {
+      const p = st.projects.get(projectName);
+      const created = st.tasks.list({ project: projectName }).length - s0.before;
       if (p) {
         p.planStatus = ok && roadmap ? "ready" : "error"; p.plannedAt = new Date().toISOString();
         p.planNote = ok && roadmap ? `${created} görev oluşturuldu.` : (roadmap ? out.slice(-400) : "Yol haritası dosyası oluşmadı. " + out.slice(-300));
+        st.projects.put(projectName, p);
       }
-      addMessage(storeOf(s), {
+      addMessage(st, {
         from: "manager", to: "all", project: projectName,
         text: ok && roadmap ? `"${projectName}" için plan hazır: ${created} görev oluşturuldu. Yol haritası: ${roadmapPath}` : `"${projectName}" planı tamamlanamadı: ${(p?.planNote ?? "").slice(0, 300)}`
       });
@@ -528,41 +551,56 @@ export async function startPlan(projectName: string): Promise<{ ok: boolean; err
 
 async function maybeStartReview() {
   if (managerActive() || Date.now() < managerBackoffUntil) return;
-  const s = await readState();
-  if (!s.settings.autoReview) return;
-  const eligible = s.tasks.filter(t => t.status === "review" && (reviewAttempts.get(t.id) ?? 0) < 2);
-  if (!eligible.length) return;
-  const validProj = (name?: string) => (name && Object.hasOwn(s.projects, name) ? name : undefined);
-  const proj = validProj(eligible[0]!.project);
-  const tasks = eligible.filter(t => validProj(t.project) === proj).slice(0, 8);
-  const projDir = proj ? s.projects[proj]!.path : undefined;
+  const snap = await read(st => {
+    const settings = st.settings.get();
+    if (!settings.autoReview) return null;
+    const eligible = st.tasks.list({ status: "review" }).filter(t => (reviewAttempts.get(t.id) ?? 0) < 2);
+    if (!eligible.length) return null;
+    const projects = st.projects.all();
+    const validProj = (name?: string) => (name && Object.hasOwn(projects, name) ? name : undefined);
+    const proj = validProj(eligible[0]!.project);
+    const tasks = eligible.filter(t => validProj(t.project) === proj).slice(0, 8);
+    return {
+      settings,
+      proj,
+      tasks,
+      projects,
+      teams: st.teams.all(),
+      skills: st.skills.all(),
+      notes: humanNotes(st, proj),
+      memory: memoryNote(st, proj)
+    };
+  });
+  if (!snap) return;
+  const { settings, proj, tasks, projects, teams, notes, memory } = snap;
+  const projDir = proj ? projects[proj]!.path : undefined;
   let cwd = COLLAB_DIR;
   if (projDir) { try { await fs.access(projDir); cwd = projDir; } catch { /* missing */ } }
   const dirs = [...new Set([...(projDir && cwd === projDir ? [projDir] : []), path.join(COLLAB_DIR, "worktrees")])];
-  const run = await withState("manager", "manager", st => {
-    const r: Run = { id: st.nextRunId++, taskId: tasks[0]!.id, agent: "manager", model: `claude:${st.settings.manager.model}`, engine: "claude", kind: "review", ...(proj ? { project: proj } : {}), startedAt: new Date().toISOString(), status: "running", workdir: cwd, output: "" };
-    st.runs.push(r);
-    return { id: r.id, model: st.settings.manager.model };
+  const run = await write("manager", "manager", st => {
+    const model = st.settings.get().manager.model;
+    const r = st.runs.insert({ taskId: tasks[0]!.id, agent: "manager", model: `claude:${model}`, engine: "claude", kind: "review", ...(proj ? { project: proj } : {}), startedAt: new Date().toISOString(), status: "running", workdir: cwd, output: "" });
+    return { id: r.id, model };
   });
   const ids = tasks.map(t => t.id);
-  const reviewSkills = await loadSkillsForManager(s);
-  const projectsForPrompt = proj ? { [proj]: s.projects[proj]! } : s.projects;
-  const teamsForPrompt = proj ? Object.fromEntries(Object.entries(s.teams).filter(([n, t]) => t.project === proj || tasks.some(tk => tk.team === n))) : s.teams;
-  void executeManager("review", reviewPrompt(tasks, s.settings, projectsForPrompt, humanNotes(s, proj), reviewSkills, teamsForPrompt, memoryNote(s, proj)), run.id, cwd, [...dirs.filter(d => d !== cwd), ...(Object.keys(teamsForPrompt).length ? [path.join(COLLAB_DIR, "bridges")] : [])], run.model, s.settings.managerCommands, async () => {
-    const after = await readState();
-    for (const id of ids) if (after.tasks.find(t => t.id === id)?.status === "review") reviewAttempts.set(id, (reviewAttempts.get(id) ?? 0) + 1);
-    const stuck = ids.filter(id => (reviewAttempts.get(id) ?? 0) >= 2 && after.tasks.find(t => t.id === id)?.status === "review");
-    if (stuck.length) await withState("manager", "manager", st => {
+  const reviewSkills = await loadSkillsForManager(snap);
+  const projectsForPrompt = proj ? { [proj]: projects[proj]! } : projects;
+  const teamsForPrompt = proj ? Object.fromEntries(Object.entries(teams).filter(([n, t]) => t.project === proj || tasks.some(tk => tk.team === n))) : teams;
+  void executeManager("review", reviewPrompt(tasks, settings, projectsForPrompt, notes, reviewSkills, teamsForPrompt, memory), run.id, cwd, [...dirs.filter(d => d !== cwd), ...(Object.keys(teamsForPrompt).length ? [path.join(COLLAB_DIR, "bridges")] : [])], run.model, settings.managerCommands, async () => {
+    const after = await read(st => new Map(ids.map(id => [id, st.tasks.get(id)] as const)));
+    for (const id of ids) if (after.get(id)?.status === "review") reviewAttempts.set(id, (reviewAttempts.get(id) ?? 0) + 1);
+    const stuck = ids.filter(id => (reviewAttempts.get(id) ?? 0) >= 2 && after.get(id)?.status === "review");
+    if (stuck.length) await write("manager", "manager", st => {
       const byProj = new Map<string | null, number[]>();
       for (const id of stuck) {
-        const tp = after.tasks.find(t => t.id === id)?.project;
-        const key = tp && Object.hasOwn(st.projects, tp) ? tp : null;
+        const tp = after.get(id)?.project;
+        const key = tp && st.projects.get(tp) ? tp : null;
         const group = byProj.get(key) ?? [];
         group.push(id);
         byProj.set(key, group);
       }
       for (const [p, group] of byProj) {
-        addMessage(storeOf(st), { from: "manager", to: "all", ...(p ? { project: p } : {}), text: `Otomatik inceleme #${group.join(", #")} için sonuç üretemedi; lütfen elle bakın.` });
+        addMessage(st, { from: "manager", to: "all", ...(p ? { project: p } : {}), text: `Otomatik inceleme #${group.join(", #")} için sonuç üretemedi; lütfen elle bakın.` });
       }
     });
   }, proj);
@@ -573,77 +611,92 @@ const chatAttempts = new Map<number, number>(); // newest pending message id →
 /** The user wrote to the manager and nobody answered yet: run the manager once to reply (and act). */
 async function maybeStartChat() {
   if (managerActive() || Date.now() < managerBackoffUntil) return;
-  const s = await readState();
-  const st0 = storeOf(s);
-  const humans = new Set(Object.entries(s.agents).filter(([, a]) => a.role === "human").map(([n]) => n));
-  const convKeys: (string | null)[] = [null, ...Object.keys(s.projects)];
-  let picked: { proj: string | null; pend: Message[]; newest: number; oldest: number; tries: number } | null = null;
-  for (const key of convKeys) {
-    const allConv = messagesFor(st0, key);
-    const lastReply = Math.max(0, ...allConv.filter(m => m.from === "manager" && m.kind === "chat").map(m => m.id));
-    const pend = chatContext(st0, key).messages.filter(m => humans.has(m.from) && m.to === "manager" && m.id > lastReply);
-    if (!pend.length) continue;
-    const newest = pend[pend.length - 1]!.id;
-    const tries = chatAttempts.get(newest) ?? 0;
-    if (tries >= 2) continue;
-    const oldest = pend[0]!.id;
-    if (!picked || oldest < picked.oldest) picked = { proj: key, pend, newest, oldest, tries };
-  }
-  if (!picked) return;
-  const { proj, pend, newest, tries } = picked;
-  chatAttempts.set(newest, tries + 1);
   const fmt = (m: { at: string; from: string; text: string }) => "[" + m.at.slice(0, 16).replace("T", " ") + "] " + m.from + ": " + m.text.slice(0, 600);
-  const pendIds = new Set(pend.map(m => m.id));
-  const recent = chatContext(st0, proj).messages.filter(m => m.id <= newest && !pendIds.has(m.id)).slice(-6).map(fmt);
+  const picked = await read(st => {
+    const humans = new Set(Object.entries(st.agents.all()).filter(([, a]) => a.role === "human").map(([n]) => n));
+    const projects = st.projects.all();
+    const convKeys: (string | null)[] = [null, ...Object.keys(projects)];
+    let best: { proj: string | null; pend: Message[]; newest: number; oldest: number; tries: number } | null = null;
+    for (const key of convKeys) {
+      const allConv = messagesFor(st, key);
+      const lastReply = Math.max(0, ...allConv.filter(m => m.from === "manager" && m.kind === "chat").map(m => m.id));
+      const pend = chatContext(st, key).messages.filter(m => humans.has(m.from) && m.to === "manager" && m.id > lastReply);
+      if (!pend.length) continue;
+      const newest = pend[pend.length - 1]!.id;
+      const tries = chatAttempts.get(newest) ?? 0;
+      if (tries >= 2) continue;
+      const oldest = pend[0]!.id;
+      if (!best || oldest < best.oldest) best = { proj: key, pend, newest, oldest, tries };
+    }
+    if (!best) return null;
+    const { proj, pend, newest, tries } = best;
+    const pendIds = new Set(pend.map(m => m.id));
+    const recent = chatContext(st, proj).messages.filter(m => m.id <= newest && !pendIds.has(m.id)).slice(-6).map(fmt);
+    const allTeams = st.teams.all();
+    const skills = st.skills.all();
+    return {
+      proj,
+      pend,
+      newest,
+      tries,
+      recent,
+      settings: st.settings.get(),
+      projects,
+      tasks: proj ? st.tasks.list({ project: proj }) : st.tasks.list(),
+      teams: proj ? Object.fromEntries(Object.entries(allTeams).filter(([, t]) => !t.project || t.project === proj)) : allTeams,
+      skills,
+      memory: memoryNote(st, proj)
+    };
+  });
+  if (!picked) return;
+  const { proj, pend, newest, tries, recent, settings, projects, tasks: promptTasks, teams: promptTeams, skills: allSkills, memory } = picked;
+  chatAttempts.set(newest, tries + 1);
   let cwd: string;
   let dirs: string[];
   if (proj) {
-    const p = s.projects[proj]!;
+    const p = projects[proj]!;
     let exists = false;
     try { await fs.access(p.path); exists = true; } catch { /* missing */ }
     cwd = exists ? p.path : COLLAB_DIR;
     dirs = [...new Set([...(exists ? [p.path] : []), path.join(COLLAB_DIR, "worktrees")])].filter(d => d !== cwd);
   } else {
-    const projs = Object.values(s.projects);
+    const projs = Object.values(projects);
     cwd = projs.length === 1 ? projs[0]!.path : COLLAB_DIR;
     dirs = [...new Set([...projs.map(p => p.path), path.join(COLLAB_DIR, "worktrees")])].filter(d => d !== cwd);
   }
-  const run = await withState("manager", "manager", st => {
-    const r: Run = { id: st.nextRunId++, taskId: 0, agent: "manager", model: "claude:" + st.settings.manager.model, engine: "claude", kind: "chat", ...(proj ? { project: proj } : {}), startedAt: new Date().toISOString(), status: "running", workdir: cwd, output: "" };
-    st.runs.push(r);
-    return { id: r.id, model: st.settings.manager.model };
+  const run = await write("manager", "manager", st => {
+    const model = st.settings.get().manager.model;
+    const r = st.runs.insert({ taskId: 0, agent: "manager", model: "claude:" + model, engine: "claude", kind: "chat", ...(proj ? { project: proj } : {}), startedAt: new Date().toISOString(), status: "running", workdir: cwd, output: "" });
+    return { id: r.id, model };
   });
   // a message that starts with /<skill-name> invokes that library skill: its text goes into this run's prompt (within a budget)
   const invoked: { name: string; content: string }[] = [];
-  const byLower = new Map(Object.keys(s.skills).map(n => [n.toLowerCase(), n]));
+  const byLower = new Map(Object.keys(allSkills).map(n => [n.toLowerCase(), n]));
   let budget = 12_000;
   for (const m of pend) {
     const mm = /^\/(\S+)/.exec(m.text.trim());
     const real = mm ? byLower.get(mm[1]!.toLowerCase()) : undefined;
     if (!real || invoked.some(x => x.name === real) || budget < 500) continue;
-    let content = (await readSkillContent(real, s.skills[real])).trim();
+    let content = (await readSkillContent(real, allSkills[real])).trim();
     if (content.length > budget) content = content.slice(0, budget) + "\n…[skill truncated to fit the prompt]";
     budget -= content.length;
     invoked.push({ name: real, content });
   }
-  const skills = await loadSkillsForManager(s);
-  const promptProjects = proj ? { [proj]: s.projects[proj]! } : s.projects;
-  const promptTasks = proj ? s.tasks.filter(t => t.project === proj) : s.tasks;
-  const promptTeams = proj ? Object.fromEntries(Object.entries(s.teams).filter(([, t]) => !t.project || t.project === proj)) : s.teams;
-  void executeManager("chat", chatPrompt(pend.map(fmt), recent, promptTasks, s.settings, promptProjects, skills, promptTeams, memoryNote(s, proj), invokedSkillsBlock(invoked, skillDir()) + (s.settings.managerFigma ? figmaBlock(skillDir()) : "")), run.id, cwd, dirs, run.model, s.settings.managerCommands, async (ok, out) => {
-    await withState("manager", "manager", st => {
-      const store = storeOf(st);
-      const replied = messagesFor(store, proj).filter(m => m.from === "manager" && m.id > newest);
+  const skills = await loadSkillsForManager({ skills: allSkills });
+  const promptProjects = proj ? { [proj]: projects[proj]! } : projects;
+  void executeManager("chat", chatPrompt(pend.map(fmt), recent, promptTasks, settings, promptProjects, skills, promptTeams, memory, invokedSkillsBlock(invoked, skillDir()) + (settings.managerFigma ? figmaBlock(skillDir()) : "")), run.id, cwd, dirs, run.model, settings.managerCommands, async (ok, out) => {
+    await write("manager", "manager", st => {
+      const replied = messagesFor(st, proj).filter(m => m.from === "manager" && m.id > newest);
       if (replied.length) {
-        for (const m of replied) store.messages.update(m.id, { kind: "chat" });
+        for (const m of replied) st.messages.update(m.id, { kind: "chat" });
         return; // it answered through collab_send_message
       }
       const hasReply = ok && out.trim().length > 0;
       const text = hasReply ? out.trim().slice(-1500) : "Mesajınıza yanıt üretemedim" + (tries + 1 >= 2 ? "." : "; bir kez daha deneyeceğim.");
-      addMessage(store, { from: "manager", to: "all", text, ...(proj ? { project: proj } : {}), ...(hasReply ? { kind: "chat" } : {}) });
+      addMessage(st, { from: "manager", to: "all", text, ...(proj ? { project: proj } : {}), ...(hasReply ? { kind: "chat" } : {}) });
     });
     // /compact: the summary note is written, so older chat can be dropped from the manager's context now
-    if (pend.some(m => m.text.startsWith("[/compact]"))) await withState("manager", "manager", st => { setChatFrom(storeOf(st), proj, st.nextMessageId); }).catch(() => undefined);
+    if (pend.some(m => m.text.startsWith("[/compact]"))) await write("manager", "manager", st => { setChatFrom(st, proj, st.messages.nextId()); }).catch(() => undefined);
   }, proj ?? undefined);
 }
 
@@ -653,35 +706,54 @@ const TRIAGE_MAX = 3; // automatic diagnoses per task (each one may reopen it)
 /** The manager looks at blocked tasks, finds out why they stopped and reopens them with a fix (or leaves them with a clear note). */
 async function maybeStartTriage() {
   if (managerActive() || Date.now() < managerBackoffUntil) return;
-  const s = await readState();
-  if (!s.settings.autoReview) return; // same switch as the automatic review
-  const eligible = s.tasks.filter(t => t.status === "blocked" && (t.triages ?? 0) < TRIAGE_MAX && (t.triagedLog ?? -1) !== t.log.length);
-  if (!eligible.length) return;
-  const validProj = (name?: string) => (name && Object.hasOwn(s.projects, name) ? name : undefined);
-  const proj = validProj(eligible[0]!.project);
-  const tasks = eligible.filter(t => validProj(t.project) === proj).slice(0, TRIAGE_BATCH);
+  const snap = await read(st => {
+    const settings = st.settings.get();
+    if (!settings.autoReview) return null; // same switch as the automatic review
+    const eligible = st.tasks.list({ status: "blocked" }).filter(t => (t.triages ?? 0) < TRIAGE_MAX && (t.triagedLog ?? -1) !== t.log.length);
+    if (!eligible.length) return null;
+    const projects = st.projects.all();
+    const validProj = (name?: string) => (name && Object.hasOwn(projects, name) ? name : undefined);
+    const proj = validProj(eligible[0]!.project);
+    const tasks = eligible.filter(t => validProj(t.project) === proj).slice(0, TRIAGE_BATCH);
+    const items = tasks.map(t => ({ task: t, lastOut: st.runs.lastWorkerOutput(t.id)?.output ?? "" }));
+    return {
+      settings,
+      proj,
+      tasks,
+      items,
+      projects,
+      teams: st.teams.all(),
+      memory: memoryNote(st, proj)
+    };
+  });
+  if (!snap) return;
+  const { settings, proj, tasks, items, projects, teams, memory } = snap;
   const ids = tasks.map(t => t.id);
-  const projsAll = proj ? [s.projects[proj]!] : [];
+  const projsAll = proj ? [projects[proj]!] : [];
   // a deleted project folder cannot be a working directory (spawn would fail with ENOENT); keep only folders that exist
   const projs: Project[] = [];
   for (const p of projsAll) { try { await fs.access(p.path); projs.push(p); } catch { /* missing */ } }
   const cwd = projs.length === 1 ? projs[0]!.path : COLLAB_DIR;
   const dirs = [...new Set([...projs.map(p => p.path), COLLAB_DIR])].filter(d => d !== cwd);
-  const run = await withState("manager", "manager", st => {
-    const r: Run = { id: st.nextRunId++, taskId: ids[0]!, agent: "manager", model: "claude:" + st.settings.manager.model, engine: "claude", kind: "triage", ...(proj ? { project: proj } : {}), startedAt: new Date().toISOString(), status: "running", workdir: cwd, output: "" };
-    st.runs.push(r);
-    for (const t of st.tasks) if (ids.includes(t.id)) { t.triages = (t.triages ?? 0) + 1; t.triagedLog = t.log.length; }
-    return { id: r.id, model: st.settings.manager.model };
+  const run = await write("manager", "manager", st => {
+    const model = st.settings.get().manager.model;
+    const r = st.runs.insert({ taskId: ids[0]!, agent: "manager", model: "claude:" + model, engine: "claude", kind: "triage", ...(proj ? { project: proj } : {}), startedAt: new Date().toISOString(), status: "running", workdir: cwd, output: "" });
+    for (const id of ids) {
+      const t = st.tasks.get(id);
+      if (t) st.tasks.update(id, { triages: (t.triages ?? 0) + 1, triagedLog: t.log.length });
+    }
+    return { id: r.id, model };
   });
-  const items = tasks.map(t => {
-    const last = [...s.runs].reverse().find(r => r.kind === "worker" && r.taskId === t.id && r.output);
-    return { task: t, lastOut: last?.output ?? "" };
-  });
-  const projectsForPrompt = proj ? { [proj]: s.projects[proj]! } : s.projects;
-  const teamsForPrompt = proj ? Object.fromEntries(Object.entries(s.teams).filter(([n, t]) => t.project === proj || tasks.some(tk => tk.team === n))) : s.teams;
-  void executeManager("triage", triagePrompt(items, s.settings, projectsForPrompt, teamsForPrompt, memoryNote(s, proj)), run.id, cwd, dirs, run.model, s.settings.managerCommands, async () => {
+  const projectsForPrompt = proj ? { [proj]: projects[proj]! } : projects;
+  const teamsForPrompt = proj ? Object.fromEntries(Object.entries(teams).filter(([n, t]) => t.project === proj || tasks.some(tk => tk.team === n))) : teams;
+  void executeManager("triage", triagePrompt(items, settings, projectsForPrompt, teamsForPrompt, memory), run.id, cwd, dirs, run.model, settings.managerCommands, async () => {
     // the manager's own notes are log entries too: remember the length AFTER this run so they do not trigger another diagnosis
-    await withState("manager", "manager", st => { for (const t of st.tasks) if (ids.includes(t.id)) t.triagedLog = t.log.length; }).catch(() => undefined);
+    await write("manager", "manager", st => {
+      for (const id of ids) {
+        const t = st.tasks.get(id);
+        if (t) st.tasks.update(id, { triagedLog: t.log.length });
+      }
+    }).catch(() => undefined);
   }, proj);
 }
 
