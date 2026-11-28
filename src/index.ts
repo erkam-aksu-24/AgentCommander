@@ -4,8 +4,8 @@
  *
  * A shared-workspace MCP server. Every MCP client (Claude Code, Antigravity, ...)
  * launches its own stdio instance of this server, and all instances point at the
- * SAME directory (COLLAB_DIR). State lives in one JSON file protected by a
- * cross-process lock, so agents see each other's messages, tasks, notes and locks.
+ * SAME directory (COLLAB_DIR). State lives in `<COLLAB_DIR>/state.db` (SQLite),
+ * so agents see each other's messages, tasks, notes and locks.
  *
  * Env:
  *   COLLAB_DIR  shared state directory (default: ~/.collab-workspace)
@@ -14,17 +14,19 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod/v4";
-import { COLLAB_DIR, readState, withState as withStateRaw, depsCreateCycle, TASK_STATUSES, LEVELS, LEVEL_LABELS, type Message, type Task, type TaskStatus } from "./store.js";
+import { COLLAB_DIR, depsCreateCycle, TASK_STATUSES, LEVELS, LEVEL_LABELS, type Message, type Task } from "./store.js";
 import { refreshModels, allQualified, parseQualified, validModel } from "./models.js";
 import { readSkillContent, MAX_SKILLS_PER_TASK } from "./skills.js";
 import { addMessage, inboxFor, projectForSender, unreadFor } from "./chat.js";
+import type { Store } from "./db/api.js";
+import { read, write } from "./db/tx.js";
 
 const AGENT_NAME = (process.env.AGENT_NAME ?? `agent-${process.pid}`).trim();
 /** manager: may mark tasks done; worker: must hand finished work to review; peer (default): no restriction. */
 const ROLE = (process.env.ROLE ?? "peer").trim().toLowerCase();
 const COLLAB_PROJECT = process.env.COLLAB_PROJECT?.trim() || undefined;
 const COLLAB_CHAT = process.env.COLLAB_CHAT === "1";
-const withState = <T>(fn: Parameters<typeof withStateRaw<T>>[2]) => withStateRaw(AGENT_NAME, ROLE, fn);
+const tx = <T>(fn: (st: Store) => T) => write(AGENT_NAME, ROLE, fn);
 const CHARACTER_LIMIT = 25_000;
 const ONLINE_WINDOW_MS = 5 * 60_000;
 
@@ -55,23 +57,23 @@ Call this at the beginning of a session and whenever you resume work, so you do 
     inputSchema: z.strictObject({}),
     annotations: RO
   }, async () => {
-    const out = await withState(s => {
+    const out = await tx(st => {
       const now = Date.now();
-      const cursor = s.cursors[AGENT_NAME] ?? 0;
-      const unread = unreadFor(s, AGENT_NAME, cursor, COLLAB_PROJECT).length;
-      const agents = Object.entries(s.agents).map(([n, a]) => {
+      const cursor = st.cursors.get(AGENT_NAME);
+      const unread = unreadFor(st, AGENT_NAME, cursor, COLLAB_PROJECT).length;
+      const agents = Object.entries(st.agents.all()).map(([n, a]) => {
         const online = now - Date.parse(a.lastSeen) < ONLINE_WINDOW_MS;
         return `- ${n}${n === AGENT_NAME ? " (you)" : ""}: ${online ? "online" : "idle"} (last seen ${a.lastSeen})`;
       });
-      const open = s.tasks.filter(t => t.status !== "done");
-      const locks = Object.entries(s.locks).map(([p, l]) => `- ${p} — ${l.owner}${l.reason ? ` (${l.reason})` : ""}`);
+      const open = st.tasks.list().filter(t => t.status !== "done");
+      const locks = Object.entries(st.locks.all()).map(([p, l]) => `- ${p} — ${l.owner}${l.reason ? ` (${l.reason})` : ""}`);
       return [
         `# Shared workspace: ${COLLAB_DIR}`, `You are: **${AGENT_NAME}** (role: ${ROLE})`, "",
         "## Agents", ...agents, "",
         `## Unread messages: ${unread}${unread ? " — call collab_read_messages" : ""}`, "",
         `## Open tasks: ${open.length}`, ...open.slice(0, 15).map(fmtTask), "",
         `## Active file locks: ${locks.length}`, ...locks, "",
-        `Notes stored: ${Object.keys(s.notes).length}`
+        `Notes stored: ${Object.keys(st.notes.all()).length}`
       ].join("\n");
     });
     return text(out);
@@ -88,7 +90,9 @@ Examples: to="antigravity", text="API layer is done, please write the UI"; to="a
     }),
     annotations: RW
   }, async ({ text: body, to }) => {
-    const m = await withState(s => addMessage(s, { from: AGENT_NAME, to, text: body, project: projectForSender(s, AGENT_NAME, COLLAB_PROJECT), ...(COLLAB_CHAT ? { kind: "chat" } : {}) }));
+    const m = await tx(st =>
+      addMessage(st, { from: AGENT_NAME, to, text: body, project: projectForSender(st, AGENT_NAME, COLLAB_PROJECT), ...(COLLAB_CHAT ? { kind: "chat" } : {}) })
+    );
     return text(`Sent message #${m.id} to ${m.to}.`);
   });
 
@@ -103,13 +107,13 @@ Set unread_only=false to review recent history (does not move your read cursor).
     }),
     annotations: { ...RW, idempotentHint: false }
   }, async ({ unread_only, limit }) => {
-    const out = await withState(s => {
-      const cursor = s.cursors[AGENT_NAME] ?? 0;
+    const out = await tx(st => {
+      const cursor = st.cursors.get(AGENT_NAME);
       const msgs = (unread_only
-        ? unreadFor(s, AGENT_NAME, cursor, COLLAB_PROJECT)
-        : inboxFor(s, AGENT_NAME, COLLAB_PROJECT)
+        ? unreadFor(st, AGENT_NAME, cursor, COLLAB_PROJECT)
+        : inboxFor(st, AGENT_NAME, COLLAB_PROJECT)
       ).slice(-limit);
-      if (unread_only && msgs.length) s.cursors[AGENT_NAME] = Math.max(cursor, ...msgs.map(m => m.id));
+      if (unread_only && msgs.length) st.cursors.set(AGENT_NAME, Math.max(cursor, ...msgs.map(m => m.id)));
       return msgs.length ? msgs.map(fmtMsg).join("\n") : unread_only ? "No unread messages." : "No messages yet.";
     });
     return text(out);
@@ -134,15 +138,16 @@ Set unread_only=false to review recent history (does not move your read cursor).
     annotations: RW
   }, async ({ title, description, assignee, project, priority, level, dependsOn, model, skills, team }) => {
     if (team) {
-      const st1 = await readState();
-      const tm = st1.teams[team];
-      if (!tm) return fail(`Unknown team "${team}". Existing teams: ${Object.keys(st1.teams).join(", ") || "none"}.`);
+      const { tm, names } = await read(st => {
+        const found = st.teams.get(team);
+        return { tm: found, names: found ? [] : Object.keys(st.teams.all()) };
+      });
+      if (!tm) return fail(`Unknown team "${team}". Existing teams: ${names.join(", ") || "none"}.`);
       if (!project && tm.project) project = tm.project;
     }
     if (!project && COLLAB_PROJECT) project = COLLAB_PROJECT;
     if (skills?.length) {
-      const st0 = await readState();
-      const unknown = skills.filter(n => !st0.skills[n]);
+      const unknown = await read(st => skills.filter(n => !st.skills.get(n)));
       if (unknown.length) return fail(`Unknown skill(s): ${unknown.join(", ")}. Use collab_list_skills to find exact names.`);
     }
     if (model) {
@@ -152,18 +157,15 @@ Set unread_only=false to review recent history (does not move your read cursor).
         return fail(`Unknown model "${model}". Call collab_list_models and pass one of its qualified ids (agy:<id> or claude:<alias>), or just set level.`);
     }
     if (dependsOn?.length) {
-      const st = await readState();
-      const missing = dependsOn.filter(id => !st.tasks.some(t => t.id === id));
+      const missing = await read(st => dependsOn.filter(id => !st.tasks.get(id)));
       if (missing.length) return fail(`dependsOn refers to unknown task id(s): ${missing.join(", ")}.`);
     }
-    const t = await withState(s => {
+    const t = await tx(st => {
       const now = new Date().toISOString();
-      const task: Task = {
-        id: s.nextTaskId++, title, description, status: "todo", assignee: assignee ?? null,
+      return st.tasks.insert({
+        title, description, status: "todo", assignee: assignee ?? null,
         createdBy: AGENT_NAME, createdAt: now, updatedAt: now, log: [], ...(project ? { project } : {}), ...(priority ? { priority } : {}), ...(level ? { level } : {}), ...(dependsOn?.length ? { dependsOn } : {}), ...(model ? { model } : {}), ...(skills?.length ? { skills } : {}), ...(team ? { team } : {})
-      };
-      s.tasks.push(task);
-      return task;
+      });
     });
     return text(`Created task:\n${fmtTask(t)}`);
   });
@@ -178,14 +180,14 @@ Set unread_only=false to review recent history (does not move your read cursor).
     }),
     annotations: RO
   }, async ({ status, assignee, include_done }) => {
-    const out = await withState(s => {
-      let ts = COLLAB_PROJECT ? s.tasks.filter(t => t.project === COLLAB_PROJECT) : s.tasks;
-      if (status) ts = ts.filter(t => t.status === status);
-      else if (!include_done) ts = ts.filter(t => t.status !== "done");
-      if (assignee) {
-        const who = assignee === "me" ? AGENT_NAME : assignee;
-        ts = ts.filter(t => (who === "unassigned" ? t.assignee === null : t.assignee === who));
-      }
+    const out = await read(st => {
+      const who = assignee ? (assignee === "me" ? AGENT_NAME : assignee) : undefined;
+      let ts = st.tasks.list({
+        ...(COLLAB_PROJECT ? { project: COLLAB_PROJECT } : {}),
+        ...(status ? { status } : {}),
+        ...(who !== undefined ? { assignee: who === "unassigned" ? null : who } : {})
+      });
+      if (!status && !include_done) ts = ts.filter(t => t.status !== "done");
       return ts.length ? ts.map(fmtTask).join("\n") : "No matching tasks.";
     });
     return text(out);
@@ -216,35 +218,39 @@ Example: id=3, claim=true → you own task 3 and it becomes in_progress. Later: 
       const known = await refreshModels(AGENT_NAME);
       if (!q || !validModel(q.engine, q.model, known)) return fail(`Unknown model "${model}". Use agy:<id> or claude:<alias> from collab_list_models.`);
     }
-    const r = await withState(s => {
-      const t = s.tasks.find(x => x.id === id);
+    const r = await tx(st => {
+      const t = st.tasks.get(id);
       if (!t) return { err: `Task #${id} not found. Call collab_list_tasks to see valid ids.` };
+      const patch: Partial<Omit<Task, "id" | "log">> = {};
       if (claim) {
         if (t.assignee && t.assignee !== AGENT_NAME)
           return { err: `Task #${id} is already owned by ${t.assignee}. Ask them via collab_send_message, or reassign explicitly with assignee.` };
-        t.assignee = AGENT_NAME;
+        patch.assignee = AGENT_NAME;
         if (!status) status = "in_progress";
       }
       if (ROLE === "worker" && status === "done")
         return { err: `Workers cannot mark tasks done. Set status="review" with a note describing what changed; the manager approves it.` };
-      if (assignee) t.assignee = assignee;
-      if (level) t.level = level;
+      if (assignee) patch.assignee = assignee;
+      if (level) patch.level = level;
       if (dependsOn !== undefined) {
         const deps = [...new Set(dependsOn)];
-        const missing = deps.filter(d => !s.tasks.some(x => x.id === d));
+        const allTasks = st.tasks.list();
+        const missing = deps.filter(d => !allTasks.some(x => x.id === d));
         if (missing.length) return { err: `dependsOn refers to unknown task id(s): ${missing.join(", ")}.` };
         if (deps.includes(id)) return { err: "A task cannot depend on itself." };
-        const loop = depsCreateCycle(s.tasks, id, deps);
+        const loop = depsCreateCycle(allTasks, id, deps);
         if (loop !== null) return { err: `That dependency would create a loop (task #${loop}).` };
-        if (deps.length) t.dependsOn = deps; else delete t.dependsOn;
+        patch.dependsOn = deps.length ? deps : undefined;
       }
-      if (description !== undefined) t.description = description;
-      if (model !== undefined) { if (model) t.model = model; else delete t.model; }
-      if (retry) { status = "todo"; t.attemptsSince = s.nextRunId; }
-      if (status) t.status = status;
-      if (note) t.log.push({ by: AGENT_NAME, at: new Date().toISOString(), note });
-      t.updatedAt = new Date().toISOString();
-      return { ok: fmtTask(t) };
+      if (description !== undefined) patch.description = description;
+      if (model !== undefined) patch.model = model || undefined;
+      if (retry) { status = "todo"; patch.attemptsSince = st.runs.nextId(); }
+      if (status) patch.status = status;
+      const now = new Date().toISOString();
+      if (note) st.tasks.addLog(id, { by: AGENT_NAME, at: now, note });
+      patch.updatedAt = now;
+      const updated = st.tasks.update(id, patch)!;
+      return { ok: fmtTask(updated) };
     });
     return "err" in r ? fail(r.err!) : text(`Updated:\n${r.ok}`);
   });
@@ -261,11 +267,12 @@ Example: key="plan/api-contract", content="POST /login → {token}".`,
     }),
     annotations: { ...RW, destructiveHint: true }
   }, async ({ key, content, append }) => {
-    const n = await withState(s => {
-      const prev = s.notes[key];
+    const n = await tx(st => {
+      const prev = st.notes.get(key);
       const merged = append && prev ? `${prev.content}\n${content}` : content;
-      s.notes[key] = { content: merged, updatedBy: AGENT_NAME, updatedAt: new Date().toISOString() };
-      return s.notes[key]!;
+      const next = { content: merged, updatedBy: AGENT_NAME, updatedAt: new Date().toISOString() };
+      st.notes.put(key, next);
+      return next;
     });
     return text(`Note '${key}' saved (${n.content.length} chars).`);
   });
@@ -276,12 +283,12 @@ Example: key="plan/api-contract", content="POST /login → {token}".`,
     inputSchema: z.strictObject({ key: z.string().max(120).optional().describe("Note key; omit to list all notes") }),
     annotations: RO
   }, async ({ key }) => {
-    const r = await withState(s => {
+    const r = await read(st => {
       if (!key) {
-        const rows = Object.entries(s.notes).map(([k, n]) => `- ${k} (${n.content.length} chars, by ${n.updatedBy}, ${n.updatedAt})`);
+        const rows = Object.entries(st.notes.all()).map(([k, n]) => `- ${k} (${n.content.length} chars, by ${n.updatedBy}, ${n.updatedAt})`);
         return { ok: rows.length ? rows.join("\n") : "No notes yet." };
       }
-      const n = s.notes[key];
+      const n = st.notes.get(key);
       if (!n) return { err: `Note '${key}' not found. Call collab_read_note without a key to list notes.` };
       return { ok: `# ${key}\n_by ${n.updatedBy} at ${n.updatedAt}_\n\n${n.content}` };
     });
@@ -302,22 +309,22 @@ action='acquire' fails if another agent holds the lock; action='release' frees y
     }),
     annotations: RW
   }, async ({ action, path: p, reason, ttl_minutes, force }) => {
-    const r = await withState(s => {
+    const r = await tx(st => {
       if (action === "list") {
-        const rows = Object.entries(s.locks).map(([k, l]) => `- ${k} — ${l.owner}${l.reason ? ` (${l.reason})` : ""}, expires ${new Date(l.expiresAt).toISOString()}`);
+        const rows = Object.entries(st.locks.all()).map(([k, l]) => `- ${k} — ${l.owner}${l.reason ? ` (${l.reason})` : ""}, expires ${new Date(l.expiresAt).toISOString()}`);
         return { ok: rows.length ? rows.join("\n") : "No active locks." };
       }
       if (!p) return { err: "path is required for acquire/release." };
       const key = normPath(p);
-      const held = s.locks[key];
+      const held = st.locks.get(key);
       if (action === "acquire") {
         if (held && held.owner !== AGENT_NAME) return { err: `'${key}' is locked by ${held.owner}${held.reason ? ` (${held.reason})` : ""}. Work on something else or message them.` };
-        s.locks[key] = { owner: AGENT_NAME, reason, acquiredAt: new Date().toISOString(), expiresAt: Date.now() + ttl_minutes * 60_000 };
+        st.locks.put(key, { owner: AGENT_NAME, reason, acquiredAt: new Date().toISOString(), expiresAt: Date.now() + ttl_minutes * 60_000 });
         return { ok: `Locked '${key}' for ${ttl_minutes} min.` };
       }
       if (!held) return { ok: `'${key}' was not locked.` };
       if (held.owner !== AGENT_NAME && !force) return { err: `'${key}' is held by ${held.owner}. Use force=true only if the lock is stale.` };
-      delete s.locks[key];
+      st.locks.delete(key);
       return { ok: `Released '${key}'.` };
     });
     return "err" in r ? fail(r.err!) : text(r.ok!);
@@ -334,16 +341,18 @@ If it returns "Nothing new", simply call it again.`,
     }),
     annotations: { ...RO, idempotentHint: false }
   }, async ({ timeout_seconds }, ctx) => {
-    await withState(() => undefined); // heartbeat so others see you online
+    await tx(() => undefined); // heartbeat so others see you online
     const deadline = Date.now() + timeout_seconds * 1000;
     for (;;) {
-      const s = await readState();
-      const cursor = s.cursors[AGENT_NAME] ?? 0;
-      const unread = unreadFor(s, AGENT_NAME, cursor, COLLAB_PROJECT);
-      const mine = s.tasks.filter(t => t.assignee === AGENT_NAME && (t.status === "todo" || (ROLE === "manager" && t.status === "review")));
-      const pool = ROLE === "worker" ? s.tasks.filter(t => t.assignee === null && t.status === "todo") : [];
-      const review = ROLE === "manager" ? s.tasks.filter(t => t.status === "review") : [];
-      const tasks = [...new Map([...mine, ...pool, ...review].map(t => [t.id, t])).values()];
+      const { unread, tasks } = await read(st => {
+        const cursor = st.cursors.get(AGENT_NAME);
+        const unread = unreadFor(st, AGENT_NAME, cursor, COLLAB_PROJECT);
+        const mine = st.tasks.list({ assignee: AGENT_NAME }).filter(t => t.status === "todo" || (ROLE === "manager" && t.status === "review"));
+        const pool = ROLE === "worker" ? st.tasks.list({ assignee: null, status: "todo" }) : [];
+        const review = ROLE === "manager" ? st.tasks.list({ status: "review" }) : [];
+        const tasks = [...new Map([...mine, ...pool, ...review].map(t => [t.id, t])).values()];
+        return { unread, tasks };
+      });
       if (unread.length || tasks.length) {
         return text([
           unread.length ? `## ${unread.length} unread message(s) — read them with collab_read_messages\n${unread.map(fmtMsg).join("\n")}` : "",
@@ -363,12 +372,12 @@ If it returns "Nothing new", simply call it again.`,
     annotations: { ...RO, openWorldHint: true }
   }, async ({ refresh }) => {
     const agy = await refreshModels(AGENT_NAME, refresh);
-    const s = await readState();
+    const settings = await read(st => st.settings.get());
     const all = allQualified(agy);
     return text([
       "# Team (difficulty level -> engine / model)",
-      ...LEVELS.map(l => { const t = s.settings.team[String(l)]; return `- Level ${l} (${LEVEL_LABELS[l]}): ${t ? `${t.engine} / ${t.model}` : "unset"}`; }),
-      `Manager (you): claude / ${s.settings.manager.model}. Parallel workers: ${s.settings.parallel}.`, "",
+      ...LEVELS.map(l => { const t = settings.team[String(l)]; return `- Level ${l} (${LEVEL_LABELS[l]}): ${t ? `${t.engine} / ${t.model}` : "unset"}`; }),
+      `Manager (you): claude / ${settings.manager.model}. Parallel workers: ${settings.parallel}.`, "",
       `# Models you may name in collab_create_task model= (${all.length})`,
       ...all.map(m => `- ${m.id} - ${m.name}`),
       ...(agy.length ? [] : ["", "(agy models could not be listed: is the Antigravity CLI installed and signed in?)"]),
@@ -386,9 +395,9 @@ If it returns "Nothing new", simply call it again.`,
     }),
     annotations: RO
   }, async ({ query, limit }) => {
-    const s = await readState();
+    const skillMap = await read(st => st.skills.all());
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    const all = Object.values(s.skills).sort((a, b) => (a.name < b.name ? -1 : 1));
+    const all = Object.values(skillMap).sort((a, b) => (a.name < b.name ? -1 : 1));
     const hit = all.filter(k => { const hay = `${k.name} ${k.description ?? ""} ${k.source ?? ""}`.toLowerCase(); return words.every(w => hay.includes(w)); });
     if (!all.length) return text("The skill library is empty. The user can import skills on the dashboard Skills tab.");
     if (!hit.length) return text(`No skill matches "${query}" (${all.length} installed). Try a broader keyword.`);
@@ -403,10 +412,12 @@ If it returns "Nothing new", simply call it again.`,
     inputSchema: z.strictObject({}),
     annotations: RO
   }, async () => {
-    const s = await readState();
-    const p = s.profiles[AGENT_NAME];
-    const skills = Object.values(s.skills).filter(k => k.global || (p?.skills ?? []).includes(k.name));
-    const proj = p?.project ? s.projects[p.project] : undefined;
+    const { p, skills, proj } = await read(st => {
+      const profile = st.profiles.get(AGENT_NAME);
+      const list = Object.values(st.skills.all()).filter(k => k.global || (profile?.skills ?? []).includes(k.name));
+      const project = profile?.project ? st.projects.get(profile.project) : undefined;
+      return { p: profile, skills: list, proj: project };
+    });
     return text([
       `# Instructions for ${AGENT_NAME}${p ? ` (model: ${p.model})` : " (no dashboard profile found — create one on the Agents tab)"}`,
       proj ? `Project: ${proj.name} — folder: ${proj.path}${proj.git ? " (git repo; prefer your own branch/worktree)" : ""}` : "Project: none set",
@@ -421,7 +432,7 @@ If it returns "Nothing new", simply call it again.`,
 
 serveStdio(createServer);
 // Register presence right away (and keep it fresh) so the dashboard shows this agent even before its first tool call.
-const heartbeat = () => withState(() => undefined).catch(e => console.error("heartbeat failed:", (e as Error).message));
+const heartbeat = () => tx(() => undefined).catch(e => console.error("heartbeat failed:", e instanceof Error ? e.message : String(e)));
 void heartbeat();
 setInterval(heartbeat, 30_000).unref();
 console.error(`collab-workspace-mcp-server running on stdio as '${AGENT_NAME}', dir=${COLLAB_DIR}`);

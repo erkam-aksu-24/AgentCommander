@@ -16,10 +16,12 @@
     "smoke": "tsx scripts/smoke.ts",
     "test:api": "tsx scripts/api-test.ts",
     "dev:web": "vite --config web/vite.config.ts",
-    "test": "vitest run --config web/vite.config.ts"
+    "test": "vitest run --config web/vite.config.ts",
+    "test:db": "tsx scripts/db-test.ts",
+    "export-state": "tsx scripts/export-state.ts"
   },
   "engines": {
-    "node": ">=22.12"
+    "node": ">=24"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

@@ -1,18 +1,14 @@
 /**
- * Shared state store used by both the MCP server (index.ts) and the dashboard (dashboard.ts).
- * One JSON file, guarded by a cross-process lock; writes are atomic (tmp + rename).
+ * Shared state types, defaults, and pure helpers used by both the MCP server (index.ts) and the dashboard (dashboard.ts).
+ * State is reached through src/db/tx.ts (`read` / `write`).
  */
-import { promises as fs, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 /** Long-form path: Windows 8.3 short names ("ERKAM~1") make Claude Code's permission check treat the folder as suspicious and demand manual approval. */
 export function longPath(p: string): string { try { return realpathSync.native(p); } catch { return p; } }
 export const COLLAB_DIR = longPath(path.resolve(process.env.COLLAB_DIR ?? path.join(os.homedir(), ".collab-workspace")));
-const STATE_FILE = path.join(COLLAB_DIR, "state.json");
-const LOCK_DIR = path.join(COLLAB_DIR, "state.lock");
-const MAX_MESSAGES_KEPT = 1000;
-const MAX_RUNS_KEPT = 200;
 
 export interface Message { id: number; from: string; to: string; text: string; at: string; project?: string; kind?: "chat" }
 export type TaskStatus = "todo" | "in_progress" | "review" | "blocked" | "done";
@@ -189,115 +185,4 @@ export function removeTask(s: { tasks: { id: number; dependsOn?: number[] }[] },
     if (!t.dependsOn.length) delete t.dependsOn;
   }
   return true;
-}
-
-const sleep =(ms: number) => new Promise(r => setTimeout(r, ms));
-const TRANSIENT = new Set(["EEXIST", "EPERM", "EACCES", "EBUSY"]);
-
-/** Retries a file operation that Windows rejects while another process (reader, antivirus, indexer) briefly holds the file. */
-async function retryFs<T>(fn: () => Promise<T>, tries = 14): Promise<T> {
-  for (let i = 0; ; i++) {
-    try { return await fn(); } catch (e) {
-      const code = (e as NodeJS.ErrnoException).code ?? "";
-      if (i >= tries || !["EPERM", "EACCES", "EBUSY"].includes(code)) throw e;
-      await sleep(15 + i * 15 + Math.random() * 20);
-    }
-  }
-}
-
-async function acquireLock(): Promise<void> {
-  const deadline = Date.now() + 8000;
-  for (;;) {
-    try {
-      await fs.mkdir(LOCK_DIR);
-      return;
-    } catch (e) {
-      if (!TRANSIENT.has((e as NodeJS.ErrnoException).code ?? "")) throw e; // Windows reports EPERM/EACCES/EBUSY while another process is deleting or holding the lock dir
-      try { // break a stale lock left by a crashed process
-        const st = await fs.stat(LOCK_DIR);
-        if (Date.now() - st.mtimeMs > 10_000) await fs.rmdir(LOCK_DIR);
-      } catch { /* raced with the owner; retry */ }
-      if (Date.now() > deadline) throw new Error("Could not lock the shared workspace (busy for 8s). Try again.");
-      await sleep(20 + Math.random() * 30);
-    }
-  }
-}
-
-async function load(): Promise<State> {
-  try {
-    const parsed = JSON.parse(await retryFs(() => fs.readFile(STATE_FILE, "utf8"))) as Partial<State>;
-    const s: State = { ...emptyState(), ...parsed };
-    const d = defaultSettings();
-    const old = (parsed.settings ?? {}) as Partial<Settings> & { routing?: Record<string, string> };
-    s.settings = { ...d, ...old, team: { ...d.team, ...(old.team ?? {}) }, manager: { ...d.manager, ...(old.manager ?? {}) } };
-    if (old.routing && !old.team) { // migrate the 4-tier routing table to levels 1–6
-      const r = old.routing, pick = (...k: string[]) => k.map(x => r[x]).find(Boolean);
-      const set = (lv: string, id: string | undefined) => { if (id) s.settings.team[lv] = { engine: "agy", model: id }; };
-      set("1", pick("simple")); set("2", pick("simple")); set("3", pick("medium")); set("4", pick("medium")); set("5", pick("hard")); set("6", pick("orchestrate"));
-    }
-    delete (s.settings as { routing?: unknown }).routing;
-    if ((old as { skipPermissions?: boolean }).skipPermissions === true && !old.permission) s.settings.permission = "full"; // migrate the old boolean
-    delete (s.settings as { skipPermissions?: unknown }).skipPermissions;
-    for (const t of s.tasks) { // migrate difficulty words to levels
-      const dw = (t as { difficulty?: string }).difficulty;
-      if (dw) { t.level = t.level ?? ({ simple: 1, medium: 3, hard: 5, orchestrate: 6 } as Record<string, number>)[dw]; delete (t as { difficulty?: string }).difficulty; }
-    }
-    for (const [name, p] of Object.entries(s.profiles)) if ((p.mode as string) !== "manual") delete s.profiles[name]; // automatic workers are team-table driven now
-    return s;
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return emptyState();
-    throw new Error(`state.json is unreadable: ${(e as Error).message}`);
-  }
-}
-
-/** Lock-free read (writes are atomic renames, so a read always sees a complete file). Does not mark presence. */
-export async function readState(): Promise<State> {
-  const s = await load();
-  const now = Date.now();
-  for (const [p, l] of Object.entries(s.locks)) if (l.expiresAt <= now) delete s.locks[p];
-  return s;
-}
-
-type AppendItem = { file: string; line: string };
-let currentQueue: AppendItem[] | null = null;
-/** Queues a line to be appended to a file right after the current `withState` successfully commits `state.json`. */
-export function queueAppend(file: string, line: string): void {
-  currentQueue?.push({ file, line });
-}
-
-/** Run `fn` on the freshest state under the cross-process lock, then persist. Marks `actor` as seen. */
-export async function withState<T>(actor: string, role: string | undefined, fn: (s: State) => T): Promise<T> {
-  await fs.mkdir(COLLAB_DIR, { recursive: true });
-  await acquireLock();
-  const myQueue: AppendItem[] = [];
-  try {
-    const state = await load();
-    const now = Date.now();
-    for (const [p, l] of Object.entries(state.locks)) if (l.expiresAt <= now) delete state.locks[p];
-    state.agents[actor] = { lastSeen: new Date().toISOString(), ...(role ? { role } : {}) };
-    const prevQueue = currentQueue;
-    currentQueue = myQueue;
-    let result: T;
-    try {
-      result = fn(state);
-    } finally {
-      currentQueue = prevQueue;
-    }
-    if (state.messages.length > MAX_MESSAGES_KEPT) state.messages = state.messages.slice(-MAX_MESSAGES_KEPT);
-    if (state.runs.length > MAX_RUNS_KEPT) state.runs = state.runs.slice(-MAX_RUNS_KEPT);
-    const tmp = `${STATE_FILE}.${process.pid}.tmp`;
-    await fs.writeFile(tmp, JSON.stringify(state, null, 2));
-    await retryFs(() => fs.rename(tmp, STATE_FILE));
-    for (const { file, line } of myQueue) {
-      try {
-        await fs.mkdir(path.dirname(file), { recursive: true });
-        await retryFs(() => fs.appendFile(file, line, "utf8"));
-      } catch (e) {
-        console.error(`append failed (${file}): ${e instanceof Error ? e.message : String(e)}`);
-      }
-    }
-    return result;
-  } finally {
-    await fs.rmdir(LOCK_DIR).catch(() => undefined);
-  }
 }

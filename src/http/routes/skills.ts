@@ -2,9 +2,9 @@ import { Hono } from "hono";
 import * as z from "zod/v4";
 import { f, json, readJson, type Env } from "../body.js";
 import { HUMAN, act } from "../runtime.js";
-import { readState } from "../../store.js";
 import { saveSkill, deleteSkill, readSkillContent, SKILL_NAME_RE } from "../../skills.js";
 import { syncClaudeSkills } from "../../skillsync.js";
+import { read } from "../../db/tx.js";
 
 const SkillBody = z.object({
   name: f.text(60),
@@ -38,8 +38,7 @@ export const skillsRoutes = new Hono<Env>();
 
 skillsRoutes.get("/api/skill", async c => {
   const name = c.req.query("name") ?? "";
-  const s = await readState();
-  const k = s.skills[name];
+  const k = await read(st => st.skills.get(name));
   if (!k) return json(c, 404, { error: "skill not found" });
   return json(c, 200, { ...k, content: await readSkillContent(name, k) });
 });
@@ -55,12 +54,13 @@ skillsRoutes.post("/api/skill", async c => {
 skillsRoutes.post("/api/skill/targets", async c => {
   const b = await readJson(c, SkillTargetsBody);
   const levels = Array.isArray(b.levels) ? [...new Set((b.levels as unknown[]).map(Number).filter(n => Number.isInteger(n) && n >= 1 && n <= 6))].sort() : undefined;
-  const ok = await act(s => {
-    const k = s.skills[b.name];
+  const ok = await act(st => {
+    const k = st.skills.get(b.name);
     if (!k) return false;
     if (b.global !== undefined) k.global = b.global;
     if (b.manager !== undefined) { if (b.manager) k.manager = true; else delete k.manager; }
     if (levels) { if (levels.length) k.levels = levels; else delete k.levels; }
+    st.skills.put(b.name, k);
     return true;
   });
   return ok ? json(c, 200, { ok: true }) : json(c, 404, { error: "skill not found" });
@@ -68,7 +68,13 @@ skillsRoutes.post("/api/skill/targets", async c => {
 
 skillsRoutes.post("/api/skill/global", async c => {
   const b = await readJson(c, SkillGlobalBody);
-  const ok = await act(s => { const k = s.skills[b.name]; if (!k) return false; k.global = b.global; return true; });
+  const ok = await act(st => {
+    const k = st.skills.get(b.name);
+    if (!k) return false;
+    k.global = b.global;
+    st.skills.put(b.name, k);
+    return true;
+  });
   return ok ? json(c, 200, { ok: true }) : json(c, 404, { error: "skill not found" });
 });
 

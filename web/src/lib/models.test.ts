@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApiState, Profile, Run, Skill, Task } from "../api/types";
-import { claudeLabel, defaultModel, levelModelOptions, levelSkillInfo, levelUsage, nextLevels, profileBody, runKindTag, runLabel, splitList } from "./models";
+import { claudeBaseOptions, claudeLabel, defaultModel, EFFORT_OPTIONS, joinClaude, levelModelOptions, levelSkillInfo, levelUsage, nextLevels, profileBody, runKindTag, runLabel, splitAlias, splitList } from "./models";
 
 function stateWith(partial: Record<string, unknown>): ApiState {
   return {
@@ -27,6 +27,18 @@ const s = stateWith({
 });
 
 describe("models helpers", () => {
+  it("splitAlias / joinClaude", () => {
+    expect(splitAlias("opus-high")).toEqual({ base: "opus", effort: "high" });
+    expect(splitAlias("sonnet")).toEqual({ base: "sonnet", effort: "" });
+    expect(splitAlias("weird-name")).toEqual({ base: "weird-name", effort: "" });
+    expect(joinClaude("opus", "xhigh")).toBe("opus-xhigh");
+    expect(joinClaude("haiku", "")).toBe("haiku");
+  });
+  it("claudeBaseOptions", () => {
+    expect(claudeBaseOptions(["haiku", "haiku-low", "sonnet", "sonnet-max", "opus", "opus-high"], "opus-high")).toEqual(["haiku", "sonnet", "opus"]);
+    expect(claudeBaseOptions(["haiku", "opus"], "fable-high")).toEqual(["haiku", "opus", "fable"]);
+    expect(EFFORT_OPTIONS.map(o => o.id)).toEqual(["", "low", "medium", "high", "xhigh", "max"]);
+  });
   it("claudeLabel", () => {
     expect(claudeLabel("opus-high")).toBe("Claude Opus (High)");
     expect(claudeLabel("sonnet")).toBe("Claude Sonnet");

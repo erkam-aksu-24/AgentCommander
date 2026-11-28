@@ -3,6 +3,29 @@ import type { ModelOption } from "../api/useModelCatalog";
 
 const EFFORT_LABEL: Record<string, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "XHigh", max: "Max" };
 
+/** Effort choices for a Claude model; "" = the model's default effort. */
+export const EFFORT_OPTIONS: { id: string; label: string }[] = [
+  { id: "", label: "Varsayılan efor" },
+  ...Object.entries(EFFORT_LABEL).map(([id, label]) => ({ id, label: label + " efor" })),
+];
+
+/** "opus-high" -> { base: "opus", effort: "high" }; an alias without a known effort suffix is all base. */
+export function splitAlias(alias: string): { base: string; effort: string } {
+  const m = /^(.+)-(low|medium|high|xhigh|max)$/.exec(alias);
+  return m ? { base: m[1], effort: m[2] } : { base: alias, effort: "" };
+}
+
+export function joinClaude(base: string, effort: string): string {
+  return effort ? base + "-" + effort : base;
+}
+
+/** The distinct base models (haiku, sonnet, opus…) of the catalog; the current one stays selectable. */
+export function claudeBaseOptions(catalog: string[], current: string): string[] {
+  const bases = [...new Set(catalog.map(a => splitAlias(a).base))];
+  const cur = splitAlias(current).base;
+  return bases.includes(cur) ? bases : [...bases, cur];
+}
+
 /** "opus-high" -> "Claude Opus (High)"; an alias that does not fit the pattern is kept as is. */
 export function claudeLabel(alias: string): string {
   const m = /^([a-z]+)(?:-(low|medium|high|xhigh|max))?$/.exec(alias);

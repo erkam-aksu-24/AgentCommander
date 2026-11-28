@@ -2,10 +2,11 @@ import { Hono } from "hono";
 import * as z from "zod/v4";
 import { bad, f, json, readJson, trimText, type Env } from "../body.js";
 import { HUMAN, PRIORITIES, act } from "../runtime.js";
-import { TASK_STATUSES, depsCreateCycle, readState, removeTask, type TaskStatus } from "../../store.js";
+import { TASK_STATUSES, depsCreateCycle, type Task, type TaskStatus } from "../../store.js";
 import { abandonTaskRuns } from "../../dispatcher.js";
 import { parseQualified, refreshModels, validModel } from "../../models.js";
 import { MAX_SKILLS_PER_TASK } from "../../skills.js";
+import { read } from "../../db/tx.js";
 
 const TaskBody = z.object({
   title: f.text(200),
@@ -46,15 +47,14 @@ tasksRoutes.post("/api/task", async c => {
   const level = Number.isInteger(lv) && lv >= 1 && lv <= 6 ? lv : undefined;
   const model = b.model;
   const teamIn = b.team;
-  if (teamIn && !(await readState()).teams[teamIn]) return bad(c, "Bilinmeyen takım: " + teamIn);
+  if (teamIn && !(await read(st => st.teams.get(teamIn)))) return bad(c, "Bilinmeyen takım: " + teamIn);
   if (model) {
     const q = parseQualified(model);
     if (!q || !validModel(q.engine, q.model, await refreshModels(HUMAN))) return bad(c, "Bilinmeyen model: " + model);
   }
-  const id = await act(s => {
+  const id = await act(st => {
     const now = new Date().toISOString();
-    const t = {
-      id: s.nextTaskId++,
+    return st.tasks.insert({
       title: b.title,
       description: b.description,
       status: "todo" as TaskStatus,
@@ -68,9 +68,7 @@ tasksRoutes.post("/api/task", async c => {
       ...(level ? { level } : {}),
       ...(model ? { model } : {}),
       ...(teamIn ? { team: teamIn } : {})
-    };
-    s.tasks.push(t);
-    return t.id;
+    }).id;
   });
   return json(c, 200, { ok: true, id });
 });
@@ -80,7 +78,7 @@ tasksRoutes.post("/api/task/delete", async c => {
   const b = await readJson(c, TaskDeleteBody);
   const id = Number(b.id);
   abandonTaskRuns(id); // stop its worker first, so the run's end does not touch a task that is gone
-  const r = await act(s => removeTask(s, id));
+  const r = await act(st => st.tasks.delete(id));
   return r ? json(c, 200, { ok: true }) : json(c, 404, { error: "task not found" });
 });
 
@@ -98,44 +96,47 @@ tasksRoutes.post("/api/task/:id{[0-9]+}", async c => {
   const skillNames = b.skills ?? [];
   if (hasSkills) {
     if (skillNames.length > MAX_SKILLS_PER_TASK) return bad(c, `Bir göreve en fazla ${MAX_SKILLS_PER_TASK} beceri atanır.`);
-    const known = (await readState()).skills;
-    const unknown = skillNames.filter(n => !known[n]);
-    if (unknown.length) return bad(c, "Bilinmeyen beceri: " + unknown.join(", "));
+    if (skillNames.length) {
+      const known = await read(st => st.skills.all());
+      const unknown = skillNames.filter(n => !known[n]);
+      if (unknown.length) return bad(c, "Bilinmeyen beceri: " + unknown.join(", "));
+    }
   }
   const hasDeps = Array.isArray(b.dependsOn);
-  let depIds: number[] = [];
-  if (hasDeps) {
-    depIds = [...new Set((b.dependsOn as unknown[]).map(Number).filter(n => Number.isInteger(n) && n > 0))];
-    const st = await readState();
-    const missing = depIds.filter(d => !st.tasks.some(x => x.id === d));
-    if (missing.length) return bad(c, "Bilinmeyen görev: #" + missing.join(", #"));
-    if (depIds.includes(id)) return bad(c, "Bir görev kendine bağlı olamaz.");
-    const cyc = depsCreateCycle(st.tasks, id, depIds);
-    if (cyc !== null) return bad(c, "Bu bağımlılık döngü oluşturur (#" + cyc + ").");
-  }
+  const depIds = hasDeps ? [...new Set((b.dependsOn as unknown[]).map(Number).filter(n => Number.isInteger(n) && n > 0))] : [];
   const hasTeam = typeof b.team === "string", teamV = trimText(b.team, 40);
-  if (hasTeam && teamV && !(await readState()).teams[teamV]) return bad(c, "Bilinmeyen takım: " + teamV);
+  if (hasTeam && teamV && !(await read(st => st.teams.get(teamV)))) return bad(c, "Bilinmeyen takım: " + teamV);
   const hasModel = typeof b.model === "string", modelV = trimText(b.model, 90);
   if (hasModel && modelV) {
     const q = parseQualified(modelV);
     if (!q || !validModel(q.engine, q.model, await refreshModels(HUMAN))) return bad(c, "Bilinmeyen model: " + modelV);
   }
-  if (status && status !== "in_progress") abandonTaskRuns(id); // stop the old worker BEFORE the task becomes todo again, so the dispatcher cannot start a new run that this would then kill
-  const r = await act(s => {
-    const t = s.tasks.find(x => x.id === id);
-    if (!t) return false;
-    if (status === "todo" && t.status !== "todo") t.attemptsSince = s.nextRunId; // a human reopened it: fresh attempts
-    if (status) t.status = status;
-    if (prio) t.priority = prio as (typeof PRIORITIES)[number];
-    if (hasLevel) { if (b.level === "" || b.level === null) delete t.level; else t.level = lvN; }
-    if (hasModel) { if (modelV) t.model = modelV; else delete t.model; }
-    if (hasTeam) { if (teamV) t.team = teamV; else delete t.team; }
-    if (hasDeps) { if (depIds.length) t.dependsOn = depIds; else delete t.dependsOn; }
-    if (hasSkills) { if (skillNames.length) t.skills = skillNames; else delete t.skills; }
-    if (typeof b.assignee === "string") t.assignee = trimText(b.assignee, 64) || null;
-    if (note) t.log.push({ by: HUMAN, at: new Date().toISOString(), note });
-    t.updatedAt = new Date().toISOString();
-    return true;
+  const r = await act(st => {
+    const t = st.tasks.get(id);
+    if (!t) return { err: 404 as const, msg: "task not found" };
+    if (hasDeps && depIds.length) {
+      const allTasks = st.tasks.list();
+      const missing = depIds.filter(d => !allTasks.some(x => x.id === d));
+      if (missing.length) return { err: 400 as const, msg: "Bilinmeyen görev: #" + missing.join(", #") };
+      if (depIds.includes(id)) return { err: 400 as const, msg: "Bir görev kendine bağlı olamaz." };
+      const cyc = depsCreateCycle(allTasks, id, depIds);
+      if (cyc !== null) return { err: 400 as const, msg: "Bu bağımlılık döngü oluşturur (#" + cyc + ")." };
+    }
+    if (status && status !== "in_progress") abandonTaskRuns(id); // stop the old worker BEFORE the task becomes todo again, so the dispatcher cannot start a new run that this would then kill
+    const now = new Date().toISOString();
+    const patch: Partial<Omit<Task, "id" | "log">> = { updatedAt: now };
+    if (status === "todo" && t.status !== "todo") patch.attemptsSince = st.runs.nextId(); // a human reopened it: fresh attempts
+    if (status) patch.status = status;
+    if (prio) patch.priority = prio as (typeof PRIORITIES)[number];
+    if (hasLevel) patch.level = b.level === "" || b.level === null ? undefined : lvN;
+    if (hasModel) patch.model = modelV || undefined;
+    if (hasTeam) patch.team = teamV || undefined;
+    if (hasDeps) patch.dependsOn = depIds.length ? depIds : undefined;
+    if (hasSkills) patch.skills = skillNames.length ? skillNames : undefined;
+    if (typeof b.assignee === "string") patch.assignee = trimText(b.assignee, 64) || null;
+    st.tasks.update(id, patch);
+    if (note) st.tasks.addLog(id, { by: HUMAN, at: now, note });
+    return { err: 0 as const };
   });
-  return r ? json(c, 200, { ok: true }) : json(c, 404, { error: "task not found" });
+  return r.err ? json(c, r.err, { error: r.msg }) : json(c, 200, { ok: true });
 });

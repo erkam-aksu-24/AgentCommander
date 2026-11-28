@@ -96,7 +96,8 @@ assert.ok(!r.isError && /level: 4/.test(r.t), "update level: " + r.t);
 process.env.COLLAB_DIR = dir;
 const { saveSkill, loadWorkerSkills } = await import("../dist/skills.js");
 const loadSkillsForTask = async (s: Parameters<typeof loadWorkerSkills>[0], t: Parameters<typeof loadWorkerSkills>[1], lv?: number) => (await loadWorkerSkills(s, t, lv)).inline;
-const { readState } = await import("../dist/store.js");
+const { read, write, queueAppend } = await import("../dist/db/tx.js");
+const readState = () => read(st => st.snapshot({ messages: 1e9, runs: 1e9 }));
 await saveSkill("smoke", { name: "ui-design", content: "Use an 8px grid.", description: "UI design guidance", source: "test", global: false });
 await saveSkill("smoke", { name: "huge-global", content: "x".repeat(40_000), description: "big", source: "test", global: true });
 r = await call(cc, "collab_list_skills", { query: "design" });
@@ -114,11 +115,13 @@ assert.ok(loaded[0]!.name === "ui-design" && /8px grid/.test(loaded[0]!.content)
 assert.ok(loaded.reduce((n, k) => n + k.content.length, 0) <= 12_000 + 100, "skill text must respect the prompt budget");
 assert.equal(Object.values(st2.skills).some(k => k.content !== undefined), false, "state must hold metadata only");
 // skills bound to an agent: a level's workers and the manager
-const { withState: ws, } = await import("../dist/store.js");
 const { loadSkillsForManager } = await import("../dist/skills.js");
 await saveSkill("smoke", { name: "lvl4-skill", content: "LEVEL4 RULE", description: "d", source: "t", global: false });
 await saveSkill("smoke", { name: "mgr-skill", content: "MANAGER RULE", description: "d", source: "t", global: false });
-await ws("smoke", undefined, s0 => { s0.skills["lvl4-skill"]!.levels = [4]; s0.skills["mgr-skill"]!.manager = true; });
+await write("smoke", undefined, st => {
+  const k4 = st.skills.get("lvl4-skill")!; k4.levels = [4]; st.skills.put("lvl4-skill", k4);
+  const km = st.skills.get("mgr-skill")!; km.manager = true; st.skills.put("mgr-skill", km);
+});
 await saveSkill("smoke", { name: "lvl4-skill", content: "LEVEL4 RULE v2", description: "d", source: "t", global: false }); // re-saving must keep the targets
 const st3 = await readState();
 assert.deepEqual(st3.skills["lvl4-skill"]!.levels, [4], "re-saving a skill must keep its level targets");
@@ -138,9 +141,9 @@ const { workerPrompt } = await import("../dist/prompts.js");
 const designNames = Array.from({ length: 35 }, (_, i) => `team-design-${i}`);
 for (const n of designNames) await saveSkill("smoke", { name: n, content: `RULE ${n} ` + "y".repeat(3000), description: `design skill number ${n}`, source: "t", global: false });
 const now0 = new Date().toISOString();
-await ws("smoke", undefined, s0 => {
-  s0.teams["backend"] = { name: "backend", skills: [], startAfter: [], talksTo: ["frontend"], ownsApi: true, createdAt: now0 };
-  s0.teams["frontend"] = { name: "frontend", skills: designNames, startAfter: ["backend"], talksTo: [], instructions: "FRONTEND-STYLE", createdAt: now0 };
+await write("smoke", undefined, st => {
+  st.teams.put("backend", { name: "backend", skills: [], startAfter: [], talksTo: ["frontend"], ownsApi: true, createdAt: now0 });
+  st.teams.put("frontend", { name: "frontend", skills: designNames, startAfter: ["backend"], talksTo: [], instructions: "FRONTEND-STYLE", createdAt: now0 });
 });
 assert.ok(startCycle((await readState()).teams, "backend", ["frontend"]), "backend waiting for frontend would be a cycle");
 assert.ok(!startCycle((await readState()).teams, "reports", ["frontend"]), "a new team may wait for frontend");
@@ -154,7 +157,7 @@ const apiT = st4.tasks.find(x => x.title === "API job")!, uiT = st4.tasks.find(x
 assert.equal(apiT.team, "backend");
 assert.deepEqual(teamWaiting(st4, apiT), [], "backend has nothing to wait for");
 assert.deepEqual(teamWaiting(st4, uiT), ["backend"], "frontend waits while backend has open tasks");
-await ws("smoke", undefined, s0 => { s0.tasks.find(x => x.id === apiT.id)!.status = "done"; });
+await write("smoke", undefined, st => { st.tasks.update(apiT.id, { status: "done" }); });
 st4 = await readState();
 assert.deepEqual(teamWaiting(st4, uiT), [], "frontend may start once backend is done");
 assert.deepEqual(peersOf(st4, "frontend"), ["backend"], "talksTo works in both directions");
@@ -275,7 +278,7 @@ const repo = path.join(dir, "chg-repo");
 mkdirSync(repo, { recursive: true });
 const g = (...a: string[]) => execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd: repo, stdio: "pipe" });
 g("init", "-q", "."); writeFileSync(path.join(repo, "a.txt"), "one\n"); g("add", "-A"); g("commit", "-q", "-m", "init");
-await ws("smoke", undefined, s0 => { s0.projects["chg"] = { name: "chg", path: repo, git: true }; });
+await write("smoke", undefined, st => { st.projects.put("chg", { name: "chg", path: repo, git: true }); });
 writeFileSync(path.join(repo, "a.txt"), "one\nchanged\n"); writeFileSync(path.join(repo, "b.txt"), "new\n");
 const chSrc = await resolveSource(await readState(), "proj:chg");
 assert.ok(!("error" in chSrc), "source resolves: " + JSON.stringify(chSrc));
@@ -291,13 +294,15 @@ assert.equal((await staticFile(repo, "/..%5c..%5cx")).status, 403, "encoded back
 assert.equal((await staticFile(repo, "/missing.js")).status, 404, "a missing file with an extension is a 404");
 
 // a run working directly in the project folder only shows files touched after it started
-await ws("smoke", undefined, s0 => {
+const [futRun, pastRun] = await write("smoke", undefined, st => {
   const base = { taskId: 0, agent: "x", model: "m", status: "running" as const, workdir: repo, output: "", kind: "worker" as const };
-  s0.runs.push({ ...base, id: 9001, startedAt: new Date(Date.now() + 5 * 60_000).toISOString() });  // "started" in the future: nothing is newer
-  s0.runs.push({ ...base, id: 9002, startedAt: new Date(Date.now() - 5 * 60_000).toISOString() });  // started before the edits
+  return [
+    st.runs.insert({ ...base, startedAt: new Date(Date.now() + 5 * 60_000).toISOString() }),  // "started" in the future: nothing is newer
+    st.runs.insert({ ...base, startedAt: new Date(Date.now() - 5 * 60_000).toISOString() })   // started before the edits
+  ] as const;
 });
 const stSince = await readState();
-const fut = await resolveSource(stSince, "run:9001"), past = await resolveSource(stSince, "run:9002");
+const fut = await resolveSource(stSince, `run:${futRun.id}`), past = await resolveSource(stSince, `run:${pastRun.id}`);
 assert.ok(!("error" in fut) && !("error" in past), "run sources resolve");
 assert.equal((await listChanges(fut as Exclude<typeof fut, { error: string }>)).files.length, 0, "files older than the run start are hidden");
 assert.deepEqual((await listChanges(past as Exclude<typeof past, { error: string }>)).files.map(x => x.path), ["a.txt", "b.txt"], "files touched after the run start are shown");
@@ -503,36 +508,36 @@ assert.match(String(checkTeam({}, {}, { name: "a", startAfter: [], skills: ["nop
 
 // project chats: addMessage, messagesFor, chatContext/setChatFrom, projectForSender, restoreProjectChat, queueAppend, projectFile
 const chat = await import("../dist/chat.js");
-const st = await import("../dist/store.js");
+const { storeOf } = await import("../dist/db/memory.js");
 const cdir = mkdtempSync(path.join(os.tmpdir(), "chat-"));
 const S = () => ({ nextMessageId: 1, messages: [], projects: { a: { name: "a", path: cdir, git: false }, b: { name: "b", path: path.join(cdir, "b"), git: false } }, tasks: [], settings: {} } as never);
 // addMessage + messagesFor
 const s1 = S();
-chat.addMessage(s1, { from: "you", to: "manager", text: "genel" });
-chat.addMessage(s1, { from: "you", to: "manager", text: "A1", project: "a" });
-chat.addMessage(s1, { from: "you", to: "manager", text: "Z", project: "yok" });
-assert.deepEqual(chat.messagesFor(s1, "a").map((m: { text: string }) => m.text), ["A1"]);
-assert.deepEqual(chat.messagesFor(s1, null).map((m: { text: string }) => m.text), ["genel", "Z"]);
+chat.addMessage(storeOf(s1), { from: "you", to: "manager", text: "genel" });
+chat.addMessage(storeOf(s1), { from: "you", to: "manager", text: "A1", project: "a" });
+chat.addMessage(storeOf(s1), { from: "you", to: "manager", text: "Z", project: "yok" });
+assert.deepEqual(chat.messagesFor(storeOf(s1), "a").map((m: { text: string }) => m.text), ["A1"]);
+assert.deepEqual(chat.messagesFor(storeOf(s1), null).map((m: { text: string }) => m.text), ["genel", "Z"]);
 // context and chatFrom
-chat.setChatFrom(s1, "a", 99);
-assert.equal(chat.chatContext(s1, "a").messages.length, 0);
-assert.equal(chat.chatContext(s1, null).messages.length, 2);
+chat.setChatFrom(storeOf(s1), "a", 99);
+assert.equal(chat.chatContext(storeOf(s1), "a").messages.length, 0);
+assert.equal(chat.chatContext(storeOf(s1), null).messages.length, 2);
 // sender project
 const s2 = { ...S(), tasks: [{ id: 1, assignee: "agy-3", status: "in_progress", project: "b" }] } as never;
-assert.equal(chat.projectForSender(s2, "agy-3"), "b");
-assert.equal(chat.projectForSender(s2, "agy-3", "a"), "a");
-assert.equal(chat.projectForSender(s2, "other"), undefined);
+assert.equal(chat.projectForSender(storeOf(s2), "agy-3"), "b");
+assert.equal(chat.projectForSender(storeOf(s2), "agy-3", "a"), "a");
+assert.equal(chat.projectForSender(storeOf(s2), "other"), undefined);
 // restore
 const s3 = S();
 const lines = [JSON.stringify({ id: 5, from: "you", to: "manager", text: "eski", at: "2026-01-01T00:00:00Z" }), "{bozuk", ...Array.from({ length: 250 }, (_, i) => JSON.stringify({ id: 10 + i, from: "manager", to: "all", text: "m" + i, at: "2026-01-01T00:00:00Z" }))];
-assert.equal(chat.restoreProjectChat(s3, (s3 as never as { projects: Record<string, unknown> }).projects.a as never, lines), 200);
-assert.equal(chat.messagesFor(s3, "a").at(-1).text, "m249");
-assert.equal(chat.restoreProjectChat(s3, (s3 as never as { projects: Record<string, unknown> }).projects.a as never, lines), 0, "no double restore");
-// files: append after a successful withState only (uses the smoke's temp COLLAB_DIR)
+assert.equal(chat.restoreProjectChat(storeOf(s3), (s3 as never as { projects: Record<string, unknown> }).projects.a as never, lines), 200);
+assert.equal(chat.messagesFor(storeOf(s3), "a").at(-1).text, "m249");
+assert.equal(chat.restoreProjectChat(storeOf(s3), (s3 as never as { projects: Record<string, unknown> }).projects.a as never, lines), 0, "no double restore");
+// files: append after a successful write only (uses the smoke's temp COLLAB_DIR)
 const before = existsSync(chat.chatFile(cdir)) ? readFileSync(chat.chatFile(cdir), "utf8") : "";
-await assert.rejects(st.withState("t", "human", () => { st.queueAppend(chat.chatFile(cdir), "X\n"); throw new Error("boom"); }));
+await assert.rejects(write("t", "human", () => { queueAppend(chat.chatFile(cdir), "X\n"); throw new Error("boom"); }));
 assert.equal(existsSync(chat.chatFile(cdir)) ? readFileSync(chat.chatFile(cdir), "utf8") : "", before, "nothing appended on failure");
-await st.withState("t", "human", () => { st.queueAppend(chat.chatFile(cdir), "Y\n"); });
+await write("t", "human", () => { queueAppend(chat.chatFile(cdir), "Y\n"); });
 assert.ok(readFileSync(chat.chatFile(cdir), "utf8").endsWith("Y\n"));
 // legacy folder fallback
 mkdirSync(path.join(cdir, ".collab"), { recursive: true }); writeFileSync(path.join(cdir, ".collab", "ROADMAP.md"), "old");
@@ -547,14 +552,14 @@ const s4 = { ...S(), nextMessageId: 50 } as never;
 const p4 = (s4 as never as { projects: Record<string, { name: string; path: string; git: boolean; chatFrom?: number }> }).projects.a!;
 p4.chatFrom = 4;
 const lines5 = [1, 2, 3, 4, 5].map(id => JSON.stringify({ id, from: "you", to: "manager", text: `m${id}`, at: "2026-01-01T00:00:00Z" }));
-assert.equal(chat.restoreProjectChat(s4, p4 as never, lines5), 5);
-assert.deepEqual(chat.chatContext(s4, "a").messages.map((m: { text: string }) => m.text), ["m4", "m5"]);
+assert.equal(chat.restoreProjectChat(storeOf(s4), p4 as never, lines5), 5);
+assert.deepEqual(chat.chatContext(storeOf(s4), "a").messages.map((m: { text: string }) => m.text), ["m4", "m5"]);
 const s5 = { ...S(), nextMessageId: 50 } as never;
 const p5 = (s5 as never as { projects: Record<string, { name: string; path: string; git: boolean; chatFrom?: number }> }).projects.a!;
 p5.chatFrom = 99;
-assert.equal(chat.restoreProjectChat(s5, p5 as never, lines5), 5);
+assert.equal(chat.restoreProjectChat(storeOf(s5), p5 as never, lines5), 5);
 assert.equal(p5.chatFrom, (s5 as never as { nextMessageId: number }).nextMessageId);
-assert.equal(chat.chatContext(s5, "a").messages.length, 0);
+assert.equal(chat.chatContext(storeOf(s5), "a").messages.length, 0);
 // visibleTo
 assert.equal(chat.visibleTo(undefined, { project: "a" }), true);
 assert.equal(chat.visibleTo(undefined, {}), true);
@@ -564,19 +569,19 @@ assert.equal(chat.visibleTo("a", { project: "b" }), false);
 // MCP tool scoping when COLLAB_PROJECT is set
 const pdirA = path.join(cdir, "mcp-a"), pdirB = path.join(cdir, "mcp-b");
 mkdirSync(pdirA, { recursive: true }); mkdirSync(pdirB, { recursive: true });
-await ws("smoke", undefined, s0 => {
-  s0.projects["mcpA"] = { name: "mcpA", path: pdirA, git: false };
-  s0.projects["mcpB"] = { name: "mcpB", path: pdirB, git: false };
-  chat.addMessage(s0, { from: "you", to: "all", text: "MSG-GEN-SCOPE" });
-  chat.addMessage(s0, { from: "you", to: "all", text: "MSG-A-SCOPE", project: "mcpA" });
-  chat.addMessage(s0, { from: "you", to: "all", text: "MSG-B-SCOPE", project: "mcpB" });
+await write("smoke", undefined, st => {
+  st.projects.put("mcpA", { name: "mcpA", path: pdirA, git: false });
+  st.projects.put("mcpB", { name: "mcpB", path: pdirB, git: false });
+  chat.addMessage(st, { from: "you", to: "all", text: "MSG-GEN-SCOPE" });
+  chat.addMessage(st, { from: "you", to: "all", text: "MSG-A-SCOPE", project: "mcpA" });
+  chat.addMessage(st, { from: "you", to: "all", text: "MSG-B-SCOPE", project: "mcpB" });
 });
 const scoped = await connect("scoped-mgr", "manager", { COLLAB_PROJECT: "mcpA" });
 r = await call(scoped, "collab_create_task", { title: "Scoped task A" });
 assert.ok(!r.isError, "scoped create task: " + r.t);
-await ws("smoke", undefined, s0 => {
+await write("smoke", undefined, st => {
   const now = new Date().toISOString();
-  s0.tasks.push({ id: s0.nextTaskId++, title: "Other task B", description: "", status: "todo", project: "mcpB", assignee: null, createdBy: "smoke", createdAt: now, updatedAt: now, log: [] });
+  st.tasks.insert({ title: "Other task B", description: "", status: "todo", project: "mcpB", assignee: null, createdBy: "smoke", createdAt: now, updatedAt: now, log: [] });
 });
 assert.equal((await readState()).tasks.find(t => t.title === "Scoped task A")?.project, "mcpA", "collab_create_task defaults project to COLLAB_PROJECT");
 r = await call(scoped, "collab_list_tasks");

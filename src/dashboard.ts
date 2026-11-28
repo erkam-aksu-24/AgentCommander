@@ -11,11 +11,14 @@ import http from "node:http";
 import { RequestError, getRequestListener } from "@hono/node-server";
 import { createApp } from "./http/app.js";
 import { PORT, PREVIEW_PORT, viewer, preview } from "./http/runtime.js";
-import { COLLAB_DIR, readState, withState } from "./store.js";
+import { COLLAB_DIR } from "./store.js";
 import { startDispatcher, activeRunCount, setHoldNewWork } from "./dispatcher.js";
 import { sttStop } from "./stt.js";
 import { staticFile } from "./changes.js";
 import { hasMessages, readChatLines, restoreProjectChat } from "./chat.js";
+import { activeBackend, read, setStoreRole, storeStatus, write } from "./db/tx.js";
+
+setStoreRole("dashboard");
 
 function previewReply(res: http.ServerResponse, code: number, body: string, type = "text/plain") {
   res.writeHead(code, { "Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
@@ -72,24 +75,27 @@ const errorHandler = (err: unknown): Response =>
 const server = http.createServer({ requireHostHeader: false }, getRequestListener(createApp().fetch, { errorHandler }));
 
 async function restoreAllProjectChats(): Promise<void> {
-  const s0 = await readState();
-  const entries = await Promise.all(
-    Object.values(s0.projects)
-      .filter(p => !hasMessages(s0, p.name))
-      .map(async p => ({ name: p.name, lines: await readChatLines(p.path) }))
-  );
+  const empty = await read(st => Object.values(st.projects.all()).filter(p => !hasMessages(st, p.name)));
+  const entries = await Promise.all(empty.map(async p => ({ name: p.name, lines: await readChatLines(p.path) })));
   const nonEmpty = entries.filter(e => e.lines.length > 0);
   if (!nonEmpty.length) return;
-  await withState("dispatcher", "system", s => {
+  await write("dispatcher", "system", st => {
     for (const { name, lines } of nonEmpty) {
-      const p = s.projects[name];
-      if (p) restoreProjectChat(s, p, lines);
+      const p = st.projects.get(name);
+      if (p) restoreProjectChat(st, p, lines);
     }
   });
 }
 
-server.listen(PORT, "127.0.0.1", () => {
+server.listen(PORT, "127.0.0.1", async () => {
   console.error(`Dashboard: http://127.0.0.1:${PORT}  (state dir: ${COLLAB_DIR})`);
+  try {
+    await activeBackend();
+  } catch (e) {
+    console.error("Failed to open state store:", e instanceof Error ? e.message : String(e));
+    process.exit(1);
+  }
+  console.error(`State store: ${storeStatus() ?? "ready"} (state.db)`);
   void restoreAllProjectChats().catch(() => undefined);
   startDispatcher(m => console.error(m));
 });
