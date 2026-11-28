@@ -16,12 +16,10 @@ import { createApp } from "./http/app.js";
 import { HttpError } from "./http/body.js";
 import {
   PORT, PREVIEW_PORT, HUMAN, DISPLAY_NAME, ALLOWED_HOSTS,
-  PROJECT_RE, FILE_RE, MAX_UPLOAD,
   VERSION, BUILD_ID, act, cpuPct, viewer, preview
 } from "./http/runtime.js";
-import { COLLAB_DIR, longPath, readState, withState, LEVELS, type DraftTeam, type Engine, type InterviewDraft } from "./store.js";
-import { startDispatcher, stopRun, abandonTaskRuns, stopAll, isRunning, managerActive, startPlan, startInterviewTurn, listRequirementFiles, inboxDir, activeRunCount, setHoldNewWork } from "./dispatcher.js";
-import { INTERVIEW_FILES, checkDraftTeams, checkInterviewFiles, conflictingTeams, validateAnswers, writeInterviewFiles } from "./interview.js";
+import { COLLAB_DIR, readState, withState, LEVELS, type Engine } from "./store.js";
+import { startDispatcher, stopRun, abandonTaskRuns, stopAll, isRunning, managerActive, startPlan, activeRunCount, setHoldNewWork } from "./dispatcher.js";
 import { refreshModels, allQualified, validModel, CLAUDE_ALIASES } from "./models.js";
 import { resolveWebFile } from "./webstatic.js";
 import { pickFolder } from "./folderpick.js";
@@ -29,8 +27,7 @@ import { sttStatus, sttStart, sttStop, transcribe } from "./stt.js";
 import { ensureAgyContext7 } from "./context7.js";
 import { syncClaudeSkills } from "./skillsync.js";
 import { resolveSource, listChanges, fileDiff, staticFile, previewInfo } from "./changes.js";
-import { ensureBridge, peersOf } from "./teams.js";
-import { addMessage, hasMessages, memoryKey, projectFile, readChatLines, restoreProjectChat, setChatFrom } from "./chat.js";
+import { addMessage, hasMessages, memoryKey, readChatLines, restoreProjectChat, setChatFrom } from "./chat.js";
 
 const ASSET_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../public/assets");
 const WEB_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "web");
@@ -65,10 +62,6 @@ async function readBody(req: http.IncomingMessage, limit = 400_000): Promise<Rec
 }
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const bad = (res: http.ServerResponse, msg: string) => json(res, 400, { error: msg });
-
-async function isGitRepo(dir: string): Promise<boolean> {
-  try { await fs.stat(path.join(dir, ".git")); return true; } catch { return false; }
-}
 
 /**
  * Second, read-only listener (PORT+1) that serves the selected source's folder as a normal website. It is a different origin than the
@@ -273,20 +266,6 @@ async function legacyHandler(req: http.IncomingMessage, res: http.ServerResponse
         const agy = await refreshModels(HUMAN, url.searchParams.get("refresh") === "1");
         return json(res, 200, { agy, all: allQualified(agy), claude: CLAUDE_ALIASES });
       }
-      if (url.pathname === "/api/project/files" || url.pathname === "/api/project/roadmap") {
-        const s = await readState();
-        const p = s.projects[url.searchParams.get("name") ?? ""];
-        if (!p) return json(res, 404, { error: "project not found" });
-        if (url.pathname === "/api/project/files") {
-          const files = await listRequirementFiles(p, inboxDir(p.name));
-          return json(res, 200, { files: files.map(f => ({ name: path.basename(f.path), where: f.kind, path: f.path })) });
-        }
-        const which = url.searchParams.get("which") === "report" ? "REPORT.md" : "ROADMAP.md";
-        try {
-          const txt = await fs.readFile(await projectFile(p.path, which), "utf8");
-          return json(res, 200, { file: which, content: txt.replace(/^\uFEFF/, "").slice(0, 200_000) });
-        } catch { return json(res, 404, { error: `${which} henüz yok` }); }
-      }
     }
 
     if (req.method === "POST") {
@@ -306,7 +285,7 @@ async function legacyHandler(req: http.IncomingMessage, res: http.ServerResponse
         catch (e) { return json(res, 503, { error: (e as Error).message }); }
       }
       if (!(req.headers["content-type"] ?? "").startsWith("application/json")) return send(res, 415, "json only", "text/plain");
-      const b = await readBody(req, url.pathname === "/api/project/upload" ? Math.ceil(MAX_UPLOAD * 1.4) : 400_000);
+      const b = await readBody(req);
 
       if (url.pathname === "/api/pause" || url.pathname === "/api/resume") {
         const pausing = url.pathname === "/api/pause", now = b.mode === "now";
@@ -422,226 +401,6 @@ async function legacyHandler(req: http.IncomingMessage, res: http.ServerResponse
         try { r = await pickFolder(str(b.start, 500)); } catch (e) { return bad(res, (e as Error).message); }
         if (r === "busy") return json(res, 409, { error: "Klasör seçici zaten açık." });
         return json(res, 200, { path: r });
-      }
-      if (url.pathname === "/api/project") {
-        const name = str(b.name, 60), dir = str(b.path, 500);
-        if (!PROJECT_RE.test(name)) return bad(res, "Proje adı: harf, rakam, boşluk, . _ -");
-        let st;
-        try { st = await fs.stat(dir); } catch { return bad(res, "Klasör bulunamadı: " + dir); }
-        if (!st.isDirectory()) return bad(res, "Bu bir klasör değil.");
-        const git = await isGitRepo(dir);
-        const brief = str(b.brief, 8000);
-        const fullPath = longPath(path.resolve(dir));
-        const lines = await readChatLines(fullPath);
-        await act(s => {
-          const proj = { ...(s.projects[name] ?? {}), name, path: fullPath, git, ...(brief ? { brief } : {}) };
-          s.projects[name] = proj;
-          restoreProjectChat(s, proj, lines);
-        });
-        return json(res, 200, { ok: true, git });
-      }
-      if (url.pathname === "/api/project/brief") {
-        const name = str(b.name, 60);
-        const ok = await act(s => {
-          const p = s.projects[name];
-          if (!p) return false;
-          if (typeof b.brief === "string") { const v = str(b.brief, 8000); if (v) p.brief = v; else delete p.brief; }
-          if (typeof b.conventions === "string") { const v = str(b.conventions, 4000); if (v) p.conventions = v; else delete p.conventions; }
-          return true;
-        });
-        return ok ? json(res, 200, { ok: true }) : json(res, 404, { error: "project not found" });
-      }
-      if (url.pathname === "/api/project/interview/start") {
-        const name = str(b.name, 60);
-        const now = new Date().toISOString();
-        const prep = await act(s => {
-          const p = s.projects[name];
-          if (!p) return { ok: false as const, err: 404 as const, msg: "project not found" };
-          if (p.interview?.status === "thinking" || p.interview?.status === "asking") return { ok: false as const, err: 400 as const, msg: "Konuşma zaten sürüyor." };
-          const prev = p.interview;
-          p.interview = { status: "thinking", turns: [], startedAt: now, updatedAt: now };
-          return { ok: true as const, prev };
-        });
-        if (!prep.ok) return json(res, prep.err, { error: prep.msg });
-        const r = await startInterviewTurn(name);
-        if (!r.ok) {
-          await act(s => {
-            const p = s.projects[name];
-            if (!p || p.interview?.startedAt !== now || p.interview.runId !== undefined) return;
-            if (prep.prev) p.interview = prep.prev; else delete p.interview;
-          });
-          return bad(res, r.error ?? "Konuşma başlatılamadı.");
-        }
-        return json(res, 200, { ok: true });
-      }
-      if (url.pathname === "/api/project/interview/answer") {
-        const name = str(b.name, 60);
-        const finish = b.finish === true;
-        const prep = await act(s => {
-          const p = s.projects[name];
-          if (!p) return { ok: false as const, err: 404 as const, msg: "project not found" };
-          const iv = p.interview;
-          if (!iv || iv.status !== "asking" || !iv.turns.length) return { ok: false as const, err: 400 as const, msg: "Şu an cevap beklenmiyor." };
-          const idx = iv.turns.length - 1;
-          const last = iv.turns[idx]!;
-          const checked = validateAnswers(last.questions, b.answers, finish);
-          if (!checked.ok) return { ok: false as const, err: 400 as const, msg: checked.error };
-          const prevAnswers = last.answers;
-          const prevFinish = iv.finishRequested;
-          const prevUpdatedAt = iv.updatedAt;
-          last.answers = checked.value;
-          if (finish) iv.finishRequested = true;
-          iv.status = "thinking";
-          iv.updatedAt = new Date().toISOString();
-          return { ok: true as const, idx, prevAnswers, prevFinish, prevUpdatedAt };
-        });
-        if (!prep.ok) return json(res, prep.err, { error: prep.msg });
-        const r = await startInterviewTurn(name);
-        if (!r.ok) {
-          await act(s => {
-            const iv = s.projects[name]?.interview;
-            if (!iv || iv.turns.length - 1 !== prep.idx || iv.runId !== undefined) return;
-            const last = iv.turns[prep.idx]!;
-            if (prep.prevAnswers === undefined) delete last.answers; else last.answers = prep.prevAnswers;
-            if (prep.prevFinish === undefined) delete iv.finishRequested; else iv.finishRequested = prep.prevFinish;
-            iv.status = "asking";
-            iv.updatedAt = prep.prevUpdatedAt;
-          });
-          return bad(res, r.error ?? "Konuşma turu başlatılamadı.");
-        }
-        return json(res, 200, { ok: true });
-      }
-      if (url.pathname === "/api/project/interview/retry") {
-        const name = str(b.name, 60);
-        const s = await readState();
-        const p = s.projects[name];
-        if (!p) return json(res, 404, { error: "project not found" });
-        const iv = p.interview;
-        const stuckThinking = iv?.status === "thinking" && (iv.runId === undefined || !isRunning(iv.runId));
-        if (iv?.status !== "error" && !stuckThinking) return bad(res, "Tekrar denenecek bir hata yok.");
-        const r = await startInterviewTurn(name);
-        return r.ok ? json(res, 200, { ok: true }) : bad(res, r.error ?? "Tekrar deneme başlatılamadı.");
-      }
-      if (url.pathname === "/api/project/interview/apply") {
-        const name = str(b.name, 60);
-        const s0 = await readState();
-        const proj = s0.projects[name];
-        if (!proj) return json(res, 404, { error: "project not found" });
-        if (proj.interview?.status !== "draft") return bad(res, "Uygulanacak bir taslak yok.");
-        if (typeof b.draft !== "object" || b.draft === null || Array.isArray(b.draft)) return bad(res, "Taslak eksik.");
-        const d = b.draft as Record<string, unknown>;
-        const draft: InterviewDraft = {
-          brief: str(d.brief, 8000),
-          conventions: str(d.conventions, 4000),
-          requirements: str(d.requirements, 60_000),
-          agents: str(d.agents, 60_000)
-        };
-        const rawTeams = b.teams !== undefined ? b.teams : d.teams;
-        let teams: DraftTeam[] = [];
-        if (rawTeams !== undefined) {
-          const checked = checkDraftTeams(rawTeams, s0.skills);
-          if (!checked.ok) return bad(res, checked.error);
-          teams = checked.teams;
-        }
-        const allowed: readonly string[] = INTERVIEW_FILES;
-        const overwrite = Array.isArray(b.overwrite)
-          ? [...new Set((b.overwrite as unknown[]).filter((x): x is string => typeof x === "string" && allowed.includes(x)))]
-          : [];
-        const overwriteTeams = Array.isArray(b.overwriteTeams)
-          ? [...new Set((b.overwriteTeams as unknown[]).filter((x): x is string => typeof x === "string").map(x => x.trim()).filter(Boolean))]
-          : [];
-        const fc = await checkInterviewFiles(proj.path, overwrite);
-        if (!fc.ok && "missing" in fc) return bad(res, `Proje klasörü bulunamadı: ${proj.path}`);
-        const exists = !fc.ok ? fc.exists : [];
-        const existsTeams = conflictingTeams(s0.teams, teams, overwriteTeams);
-        if (exists.length || existsTeams.length) {
-          return json(res, 409, { error: `Şu dosyalar/takımlar zaten var: ${[...exists, ...existsTeams].join(", ")}`, exists, existsTeams });
-        }
-        const wr = await writeInterviewFiles(proj.path, draft, overwrite);
-        if (!wr.ok) {
-          if ("missing" in wr) return bad(res, `Proje klasörü bulunamadı: ${proj.path}`);
-          return json(res, 409, { error: `Şu dosyalar/takımlar zaten var: ${wr.exists.join(", ")}`, exists: wr.exists, existsTeams: [] });
-        }
-        const wrote = await act(s => {
-          const p = s.projects[name];
-          if (!p) return false;
-          if (draft.brief) p.brief = draft.brief; else delete p.brief;
-          if (draft.conventions) p.conventions = draft.conventions; else delete p.conventions;
-          const now = new Date().toISOString();
-          for (const t of teams) {
-            const prev = s.teams[t.name];
-            s.teams[t.name] = {
-              name: t.name,
-              ...(t.description ? { description: t.description } : {}),
-              ...(t.instructions ? { instructions: t.instructions } : {}),
-              project: name,
-              skills: t.skills.map(k => k.name),
-              startAfter: t.startAfter,
-              talksTo: t.talksTo,
-              ...(t.ownsApi ? { ownsApi: true } : {}),
-              createdAt: prev?.createdAt ?? now
-            };
-          }
-          delete p.interview;
-          return true;
-        });
-        if (!wrote) return json(res, 404, { error: "project not found" });
-        const bridged = new Set<string>();
-        for (const t of teams) {
-          for (const peer of t.talksTo) {
-            const key = [t.name, peer].sort().join("\0");
-            if (bridged.has(key)) continue;
-            bridged.add(key);
-            try {
-              await ensureBridge(t.name, peer);
-            } catch (e) {
-              console.error(`ensureBridge(${t.name}, ${peer}): ${e instanceof Error ? e.message : String(e)}`);
-            }
-          }
-        }
-        return json(res, 200, { ok: true });
-      }
-      if (url.pathname === "/api/project/interview/cancel") {
-        const name = str(b.name, 60);
-        const canceled = await act(s => {
-          const p = s.projects[name];
-          if (!p) return null;
-          const runId = p.interview?.runId;
-          delete p.interview;
-          return { runId };
-        });
-        if (!canceled) return json(res, 404, { error: "project not found" });
-        if (canceled.runId !== undefined) stopRun(canceled.runId);
-        return json(res, 200, { ok: true });
-      }
-      if (url.pathname === "/api/project/delete") {
-        const name = str(b.name, 60);
-        await act(s => { delete s.projects[name]; for (const p of Object.values(s.profiles)) if (p.project === name) delete p.project; });
-        return json(res, 200, { ok: true });
-      }
-      if (url.pathname === "/api/project/upload") {
-        const name = str(b.name, 60), filename = path.basename(str(b.filename, 160));
-        if (!FILE_RE.test(filename)) return bad(res, "Desteklenen dosyalar: .md .txt .pdf .json .yaml .csv (ad: harf, rakam, boşluk, . _ - ( ))");
-        const s = await readState();
-        if (!s.projects[name]) return json(res, 404, { error: "project not found" });
-        const data = typeof b.data === "string" ? Buffer.from(b.data, "base64") : Buffer.alloc(0);
-        if (!data.length) return bad(res, "Dosya boş.");
-        if (data.length > MAX_UPLOAD) return bad(res, "Dosya 25 MB'dan büyük.");
-        const dir = inboxDir(name);
-        await fs.mkdir(dir, { recursive: true });
-        await fs.writeFile(path.join(dir, filename), data);
-        return json(res, 200, { ok: true, bytes: data.length });
-      }
-      if (url.pathname === "/api/project/file/delete") {
-        const name = str(b.name, 60), filename = path.basename(str(b.filename, 160));
-        const s = await readState();
-        if (!s.projects[name] || !FILE_RE.test(filename)) return bad(res, "bad request");
-        await fs.rm(path.join(inboxDir(name), filename), { force: true });
-        return json(res, 200, { ok: true });
-      }
-      if (url.pathname === "/api/project/plan") {
-        const r = await startPlan(str(b.name, 60));
-        return r.ok ? json(res, 200, { ok: true }) : bad(res, r.error ?? "Plan başlatılamadı.");
       }
     }
     send(res, 404, NOT_FOUND_PAGE, "text/html; charset=utf-8");
