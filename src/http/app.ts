@@ -1,5 +1,3 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
-import { RESPONSE_ALREADY_SENT } from "@hono/node-server/utils/response";
 import { Hono } from "hono";
 import { HttpError, json, text, type Env } from "./body.js";
 import { ALLOWED_HOSTS } from "./runtime.js";
@@ -10,20 +8,16 @@ import { skillsRoutes } from "./routes/skills.js";
 import { profilesRoutes } from "./routes/profiles.js";
 import { projectsRoutes } from "./routes/projects.js";
 import { liveRoutes } from "./routes/live.js";
-import { webRoutes } from "./routes/web.js";
+import { notFound, webRoutes } from "./routes/web.js";
 
-/**
- * Builds the dashboard Hono app. Middleware inspects headers only (never the body)
- * so requests that fall through to `legacy` can still read the raw Node stream.
- */
-export function createApp(legacy: (req: IncomingMessage, res: ServerResponse) => Promise<void>): Hono<Env> {
+/** Builds the dashboard Hono app with Host/POST guards, API/web routes, and HTML 404 fallback. */
+export function createApp(): Hono<Env> {
   const app = new Hono<Env>();
 
   // Post-response security and cache headers on every Hono-generated response.
   // Runs after next(), so the request-guard order below stays Host -> POST Origin -> Content-Type.
   app.use("*", async (c, next) => {
     await next();
-    if (c.res === RESPONSE_ALREADY_SENT) return;
     c.res.headers.set("X-Content-Type-Options", "nosniff");
     if (!c.res.headers.has("Cache-Control")) c.res.headers.set("Cache-Control", "no-store");
   });
@@ -61,10 +55,7 @@ export function createApp(legacy: (req: IncomingMessage, res: ServerResponse) =>
   app.route("/", liveRoutes);
   app.route("/", webRoutes);
 
-  app.all("*", c => {
-    void legacy(c.env.incoming, c.env.outgoing);
-    return RESPONSE_ALREADY_SENT;
-  });
+  app.all("*", notFound);
 
   app.onError((err, c) =>
     json(c, err instanceof HttpError ? err.status : 500, { error: err.message })
