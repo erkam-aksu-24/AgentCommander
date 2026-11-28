@@ -82,6 +82,8 @@ export interface MessageQuery {
   notFrom?: string;
   /** m.to === "all" || m.to === x || m.from === x */
   involving?: string;
+  /** m.kind === this */
+  kind?: "chat";
   /** Only the newest N matches, still returned in ascending id order. */
   last?: number;
 }

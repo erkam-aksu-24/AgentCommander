@@ -615,12 +615,15 @@ async function maybeStartChat() {
   const picked = await read(st => {
     const humans = new Set(Object.entries(st.agents.all()).filter(([, a]) => a.role === "human").map(([n]) => n));
     const projects = st.projects.all();
+    const settings = st.settings.get();
     const convKeys: (string | null)[] = [null, ...Object.keys(projects)];
     let best: { proj: string | null; pend: Message[]; newest: number; oldest: number; tries: number } | null = null;
     for (const key of convKeys) {
-      const allConv = messagesFor(st, key);
-      const lastReply = Math.max(0, ...allConv.filter(m => m.from === "manager" && m.kind === "chat").map(m => m.id));
-      const pend = chatContext(st, key).messages.filter(m => humans.has(m.from) && m.to === "manager" && m.id > lastReply);
+      const lastReply = st.messages.query({ conversation: key, from: "manager", kind: "chat", last: 1 })[0]?.id ?? 0;
+      const from = key ? (projects[key]?.chatFrom ?? 0) : (settings.chatContextFrom ?? 0);
+      const pend = st.messages
+        .query({ conversation: key, toAny: ["manager"], afterId: Math.max(lastReply, from - 1) })
+        .filter(m => humans.has(m.from));
       if (!pend.length) continue;
       const newest = pend[pend.length - 1]!.id;
       const tries = chatAttempts.get(newest) ?? 0;
@@ -640,7 +643,7 @@ async function maybeStartChat() {
       newest,
       tries,
       recent,
-      settings: st.settings.get(),
+      settings,
       projects,
       tasks: proj ? st.tasks.list({ project: proj }) : st.tasks.list(),
       teams: proj ? Object.fromEntries(Object.entries(allTeams).filter(([, t]) => !t.project || t.project === proj)) : allTeams,

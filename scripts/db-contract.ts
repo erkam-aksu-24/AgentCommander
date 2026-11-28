@@ -308,6 +308,18 @@ it("message queries", async b => {
   assert.equal(m!.kind, "chat");
 });
 
+it("message query by kind", async b => {
+  await w(b, st => {
+    st.messages.insert(newMsg({ from: "manager", text: "a", kind: "chat" }));
+    st.messages.insert(newMsg({ from: "manager", text: "b" }));
+    st.messages.insert(newMsg({ from: "manager", text: "c", kind: "chat", project: "p" }));
+  });
+  await b.read(st => {
+    assert.deepEqual(st.messages.query({ kind: "chat" }).map(m => m.id), [1, 3]);
+    assert.deepEqual(st.messages.query({ kind: "chat", from: "manager", conversation: null, last: 1 }).map(m => m.id), [1]);
+  });
+});
+
 /** Runs every case against `open`, each on a fresh temp folder. Returns the number of failed cases. */
 export async function contract(name: string, open: (dir: string) => Backend): Promise<number> {
   let failed = 0;

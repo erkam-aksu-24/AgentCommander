@@ -75,15 +75,20 @@ export function writeStateFile(
 
     db.exec("COMMIT");
   } catch (e) {
-    if (db?.isTransaction) try { db.exec("ROLLBACK"); } catch { /* ignore */ }
+    if (db) try { db.exec("ROLLBACK"); } catch { /* ignore */ }
     clearStmts?.();
-    if (db?.isOpen) try { db.close(); } catch { /* ignore */ }
-    db = undefined;
+    if (db) {
+      try { db.close(); } catch { /* ignore */ }
+      db = undefined;
+    }
     try { rmSync(file, { force: true }); } catch { /* ignore */ }
     throw e;
   } finally {
     clearStmts?.();
-    if (db?.isOpen) db.close();
+    if (db) {
+      try { db.close(); } catch { /* ignore */ }
+      db = undefined;
+    }
   }
 }
 
@@ -97,10 +102,10 @@ export function readStateFile(file: string): State {
     db.exec("COMMIT");
     return snap;
   } catch (e) {
-    if (db.isTransaction) try { db.exec("ROLLBACK"); } catch { /* ignore */ }
+    try { db.exec("ROLLBACK"); } catch { /* ignore */ }
     throw e;
   } finally {
     clearStmts();
-    if (db.isOpen) db.close();
+    try { db.close(); } catch { /* ignore */ }
   }
 }

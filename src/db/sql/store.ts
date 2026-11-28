@@ -24,7 +24,7 @@ import {
 import { PANEL, type Backend, type Dict, type HistoryWindow, type MessageQuery, type RunFilter, type Store, type TaskFilter } from "../api.js";
 import { collectAppends, flushAppends } from "../appendQueue.js";
 import { inTransaction, runInTransaction } from "../guard.js";
-import { openDatabase } from "./open.js";
+import { isBusy, openDatabase } from "./open.js";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -94,14 +94,6 @@ export function messageParams(id: number, m: Omit<Message, "id">): SQLInputValue
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const has = (o: object, k: string): boolean => Object.hasOwn(o, k);
 
-function isBusy(e: unknown): boolean {
-  if (!e || typeof e !== "object") return false;
-  const code = (e as { errcode?: unknown }).errcode;
-  if (typeof code === "number" && ((code & 0xff) === 5 || (code & 0xff) === 6)) return true;
-  const msg = (e as { message?: unknown }).message;
-  return typeof msg === "string" && (msg.includes("database is locked") || msg.includes("database table is locked") || msg.includes("database is busy"));
-}
-
 /**
  * Runs `body` inside BEGIN IMMEDIATE … COMMIT. The process has one connection, so there must be no await between a
  * successful BEGIN and COMMIT (another read/write would start a nested transaction on it): only a busy BEGIN waits,
@@ -123,7 +115,7 @@ async function immediate<T>(db: DatabaseSync, body: () => T): Promise<T> {
       db.exec("COMMIT");
       return result;
     } catch (e) {
-      if (db.isTransaction) try { db.exec("ROLLBACK"); } catch { /* ignore */ }
+      try { db.exec("ROLLBACK"); } catch { /* ignore */ }
       throw e;
     }
   }
@@ -558,7 +550,10 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
   const settings = {
     get(): Settings {
       const row = stmt("SELECT json FROM settings WHERE id = 1").get();
-      return row ? (JSON.parse(row.json as string) as Settings) : defaultSettings();
+      if (!row) return defaultSettings();
+      const d = defaultSettings();
+      const old = (JSON.parse(row.json as string) ?? {}) as Partial<Settings>;
+      return { ...d, ...old, team: { ...d.team, ...(old.team ?? {}) }, manager: { ...d.manager, ...(old.manager ?? {}) } };
     },
     set(s: Settings): void {
       stmt("INSERT INTO settings (id, json) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json").run(JSON.stringify(s));
@@ -768,6 +763,7 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
           conds.push('("to" = \'all\' OR "to" = ? OR "from" = ?)');
           params.push(q.involving, q.involving);
         }
+        if (q?.kind !== undefined) { conds.push("kind = ?"); params.push(q.kind); }
 
         const where = conds.length ? ` WHERE ${conds.join(" AND ")}` : "";
         if (q?.last !== undefined && Number.isFinite(q.last)) {
@@ -848,8 +844,7 @@ export function openSql(dir: string): Backend {
   const { store, stmt, clearStmts } = createSqlStore(db);
 
   const trimTable = (table: "messages" | "runs", limit: number): void => {
-    const cut = stmt(`SELECT id FROM ${table} ORDER BY id DESC LIMIT 1 OFFSET ?`).get(limit);
-    if (cut) stmt(`DELETE FROM ${table} WHERE id <= ?`).run(cut.id as number);
+    stmt(`DELETE FROM ${table} WHERE id <= (SELECT MAX(id) FROM ${table}) - ?`).run(limit);
   };
 
   return {
@@ -862,7 +857,7 @@ export function openSql(dir: string): Backend {
         db.exec("COMMIT");
         return result;
       } catch (e) {
-        if (db.isTransaction) try { db.exec("ROLLBACK"); } catch { /* ignore */ }
+        try { db.exec("ROLLBACK"); } catch { /* ignore */ }
         throw e;
       }
     },
@@ -883,7 +878,7 @@ export function openSql(dir: string): Backend {
     },
     close() {
       clearStmts();
-      if (db.isOpen) db.close();
+      try { db.close(); } catch { /* ignore */ }
     }
   };
 }

@@ -4,6 +4,32 @@
 import { DatabaseSync } from "node:sqlite";
 import { SCHEMA_SQL, SCHEMA_VERSION } from "./schema.js";
 
+const WAIT_BUF = new Int32Array(new SharedArrayBuffer(4));
+
+function sleepSync(ms: number): void {
+  Atomics.wait(WAIT_BUF, 0, 0, Math.max(1, Math.floor(ms)));
+}
+
+/** True when `e` is a SQLite busy/locked error (SQLITE_BUSY = 5, SQLITE_LOCKED = 6, or matching message). */
+export function isBusy(e: unknown): boolean {
+  if (!e || typeof e !== "object") return false;
+  const code = (e as { errcode?: unknown }).errcode;
+  if (typeof code === "number" && ((code & 0xff) === 5 || (code & 0xff) === 6)) return true;
+  const msg = (e as { message?: unknown }).message;
+  return typeof msg === "string" && (msg.includes("database is locked") || msg.includes("database table is locked") || msg.includes("database is busy"));
+}
+
+function retryBusy<T>(fn: () => T, deadline: number): T {
+  for (;;) {
+    try {
+      return fn();
+    } catch (e) {
+      if (!isBusy(e) || Date.now() >= deadline) throw e;
+      sleepSync(20 + Math.random() * 30);
+    }
+  }
+}
+
 function readUserVersion(db: DatabaseSync): number {
   const row = db.prepare("PRAGMA user_version").get() as { user_version?: number } | undefined;
   return Number(row?.user_version ?? 0);
@@ -15,39 +41,40 @@ function readUserVersion(db: DatabaseSync): number {
  */
 export function openDatabase(file: string): DatabaseSync {
   const db = new DatabaseSync(file);
+  const deadline = Date.now() + 8000;
   try {
-    // Allow concurrent startup processes to finish WAL/schema init without spurious SQLITE_BUSY,
-    // then restore the short runtime busy_timeout before returning.
-    db.exec("PRAGMA busy_timeout = 2500;");
+    db.exec("PRAGMA busy_timeout = 250;");
 
-    const version = readUserVersion(db);
+    const version = retryBusy(() => readUserVersion(db), deadline);
     if (version > SCHEMA_VERSION) {
       throw new Error(`Bu veritabanı daha yeni bir sürümle oluşturulmuş: ${file}`);
     }
 
-    db.exec("PRAGMA journal_mode = WAL;");
-    db.exec("PRAGMA synchronous = NORMAL;");
-    db.exec("PRAGMA foreign_keys = ON;");
+    // Concurrent first-open processes can get immediate SQLITE_BUSY on WAL/schema setup; retry up to 8s.
+    retryBusy(() => db.exec("PRAGMA journal_mode = WAL;"), deadline);
+    retryBusy(() => db.exec("PRAGMA synchronous = NORMAL;"), deadline);
+    retryBusy(() => db.exec("PRAGMA foreign_keys = ON;"), deadline);
 
     if (version === 0) {
-      db.exec("BEGIN IMMEDIATE");
-      try {
-        const current = readUserVersion(db);
-        if (current > SCHEMA_VERSION) {
-          throw new Error(`Bu veritabanı daha yeni bir sürümle oluşturulmuş: ${file}`);
+      retryBusy(() => {
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          const current = readUserVersion(db);
+          if (current > SCHEMA_VERSION) {
+            throw new Error(`Bu veritabanı daha yeni bir sürümle oluşturulmuş: ${file}`);
+          }
+          if (current === 0) {
+            db.exec(SCHEMA_SQL);
+            db.exec(`PRAGMA user_version = ${SCHEMA_VERSION};`);
+          }
+          db.exec("COMMIT");
+        } catch (e) {
+          try { db.exec("ROLLBACK"); } catch { /* ignore */ }
+          throw e;
         }
-        if (current === 0) {
-          db.exec(SCHEMA_SQL);
-          db.exec(`PRAGMA user_version = ${SCHEMA_VERSION};`);
-        }
-        db.exec("COMMIT");
-      } catch (e) {
-        if (db.isTransaction) try { db.exec("ROLLBACK"); } catch { /* ignore */ }
-        throw e;
-      }
+      }, deadline);
     }
 
-    db.exec("PRAGMA busy_timeout = 250;");
     return db;
   } catch (e) {
     try { db.close(); } catch { /* ignore */ }

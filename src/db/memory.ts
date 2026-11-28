@@ -166,6 +166,7 @@ export function storeOf(s: State): Store {
           if (q?.from !== undefined && m.from !== q.from) return false;
           if (q?.notFrom !== undefined && m.from === q.notFrom) return false;
           if (q?.involving !== undefined && m.to !== "all" && m.to !== q.involving && m.from !== q.involving) return false;
+          if (q?.kind !== undefined && m.kind !== q.kind) return false;
           return true;
         });
         out.sort((a, b) => a.id - b.id);

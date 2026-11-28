@@ -12,7 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { parseLegacy } from "../src/db/legacy.js";
 import { exportState, migrateIfNeeded } from "../src/db/migrate.js";
 import { openSql } from "../src/db/sql/store.js";
-import type { State } from "../src/store.js";
+import { defaultSettings, type State } from "../src/store.js";
 
 const T0 = "2026-11-20T10:00:00.000Z";
 const FUTURE = Date.now() + 3_600_000;
@@ -164,6 +164,29 @@ it("note without db is an error", async dir => {
   await assert.rejects(migrateIfNeeded(dir, "dashboard"));
   await assert.rejects(migrateIfNeeded(dir, "mcp"));
   assert.equal(existsSync(path.join(dir, "state.db")), false, "never silently starts empty");
+});
+
+it("a stale wal next to a missing db is moved aside", async dir => {
+  writeFileSync(path.join(dir, "state.json"), JSON.stringify(legacySource()));
+  writeFileSync(path.join(dir, "state.db-wal"), "garbage from an older database");
+  writeFileSync(path.join(dir, "state.db-shm"), "garbage");
+  assert.equal(await migrateIfNeeded(dir, "dashboard"), "migrated");
+  assert.ok(readdirSync(dir).some(f => f.startsWith("state.db-wal.stale")), "the old wal is kept under another name");
+  assert.equal((await snapshotOf(dir)).tasks.length, 3, "the new database is intact");
+});
+
+it("settings missing in the database read as defaults", async dir => {
+  await migrateIfNeeded(dir, "dashboard");
+  const db = new DatabaseSync(path.join(dir, "state.db"));
+  db.prepare("INSERT INTO settings (id, json) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json").run(JSON.stringify({ parallel: 5, team: { "2": { engine: "claude", model: "sonnet" } } }));
+  db.close();
+  const s = (await snapshotOf(dir)).settings;
+  const d = defaultSettings();
+  assert.equal(s.parallel, 5);
+  assert.deepEqual(s.team["2"], { engine: "claude", model: "sonnet" });
+  assert.deepEqual(s.team["1"], d.team["1"]);
+  assert.deepEqual(s.manager, d.manager);
+  assert.equal(s.language, d.language);
 });
 
 it("newer user_version is refused", async dir => {

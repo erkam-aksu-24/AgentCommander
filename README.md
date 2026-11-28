@@ -15,7 +15,7 @@ Siz ──► Projeler: klasör + brief + PDF/MD ──► [Planla]
 ```
 
 ## Kurulum (bir kez)
-Önkoşullar: Node.js 22.13+, Antigravity CLI (`agy`, giriş yapılmış), Claude Code (`claude`, giriş yapılmış), git.
+Önkoşullar: Node.js 24+, Antigravity CLI (`agy`, giriş yapılmış), Claude Code (`claude`, giriş yapılmış), git.
 ```bash
 npm install
 powershell -ExecutionPolicy Bypass -File launcher\install-desktop.ps1
