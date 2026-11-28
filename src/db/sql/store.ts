@@ -29,11 +29,67 @@ import { openDatabase } from "./open.js";
 type Row = Record<string, SQLOutputValue>;
 
 const SQL_KEEP: HistoryWindow = { messages: 10_000, runs: 2_000 };
-const TASK_COLS =
+export const TASK_COLS =
   "id, title, description, status, project, priority, level, model, depends_on, skills, team, attempts_since, triages, triaged_log, assignee, created_by, created_at, updated_at";
-const RUN_COLS =
+export const RUN_COLS =
   "id, task_id, agent, model, started_at, ended_at, status, workdir, branch, output, pid, kind, engine, project, stopped, base_commit";
-const MSG_COLS = 'id, "from", "to", text, at, project, kind';
+export const MSG_COLS = 'id, "from", "to", text, at, project, kind';
+
+export function taskParams(id: number, t: Omit<Task, "id">): SQLInputValue[] {
+  return [
+    id,
+    t.title,
+    t.description,
+    t.status,
+    t.project ?? null,
+    t.priority ?? null,
+    t.level ?? null,
+    t.model ?? null,
+    t.dependsOn !== undefined ? JSON.stringify(t.dependsOn) : null,
+    t.skills !== undefined ? JSON.stringify(t.skills) : null,
+    t.team ?? null,
+    t.attemptsSince ?? null,
+    t.triages ?? null,
+    t.triagedLog ?? null,
+    t.assignee ?? null,
+    t.createdBy,
+    t.createdAt,
+    t.updatedAt
+  ];
+}
+
+export function runParams(id: number, r: Omit<Run, "id">): SQLInputValue[] {
+  return [
+    id,
+    r.taskId,
+    r.agent,
+    r.model,
+    r.startedAt,
+    r.endedAt ?? null,
+    r.status,
+    r.workdir,
+    r.branch ?? null,
+    r.output,
+    r.pid ?? null,
+    r.kind ?? null,
+    r.engine ?? null,
+    r.project ?? null,
+    r.stopped === undefined ? null : r.stopped ? 1 : 0,
+    r.baseCommit ?? null
+  ];
+}
+
+export function messageParams(id: number, m: Omit<Message, "id">): SQLInputValue[] {
+  return [
+    id,
+    m.from,
+    m.to,
+    m.text,
+    m.at,
+    m.project ?? null,
+    m.kind ?? null
+  ];
+}
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const has = (o: object, k: string): boolean => Object.hasOwn(o, k);
@@ -231,10 +287,8 @@ function rowToAgent(row: Row): State["agents"][string] {
   return out;
 }
 
-/** Opens the SQLite backend stored in `<dir>/state.db`, creating `dir` if missing. */
-export function openSql(dir: string): Backend {
-  mkdirSync(dir, { recursive: true });
-  const db = openDatabase(path.join(dir, "state.db"));
+/** Builds a Store bound to an already-open SQLite database. */
+export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: string) => StatementSync; clearStmts: () => void } {
   const stmts = new Map<string, StatementSync>();
 
   const stmt = (sql: string): StatementSync => {
@@ -277,11 +331,6 @@ export function openSql(dir: string): Backend {
   const getMessage = (id: number): Message | undefined => {
     const row = stmt(`SELECT ${MSG_COLS} FROM messages WHERE id = ?`).get(id);
     return row ? rowToMessage(row) : undefined;
-  };
-
-  const trimTable = (table: "messages" | "runs", limit: number): void => {
-    const cut = stmt(`SELECT id FROM ${table} ORDER BY id DESC LIMIT 1 OFFSET ?`).get(limit);
-    if (cut) stmt(`DELETE FROM ${table} WHERE id <= ?`).run(cut.id as number);
   };
 
   const projects: Dict<Project> = {
@@ -549,26 +598,7 @@ export function openSql(dir: string): Backend {
         const id = allocId("nextTaskId");
         stmt(
           `INSERT INTO tasks (${TASK_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        ).run(
-          id,
-          t.title,
-          t.description,
-          t.status,
-          t.project ?? null,
-          t.priority ?? null,
-          t.level ?? null,
-          t.model ?? null,
-          t.dependsOn !== undefined ? JSON.stringify(t.dependsOn) : null,
-          t.skills !== undefined ? JSON.stringify(t.skills) : null,
-          t.team ?? null,
-          t.attemptsSince ?? null,
-          t.triages ?? null,
-          t.triagedLog ?? null,
-          t.assignee ?? null,
-          t.createdBy,
-          t.createdAt,
-          t.updatedAt
-        );
+        ).run(...taskParams(id, t));
         if (t.log.length) {
           const insLog = stmt('INSERT INTO task_log (task_id, seq, "by", at, note) VALUES (?, ?, ?, ?, ?)');
           for (let i = 0; i < t.log.length; i++) {
@@ -646,24 +676,7 @@ export function openSql(dir: string): Backend {
         const id = allocId("nextRunId");
         stmt(
           `INSERT INTO runs (${RUN_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        ).run(
-          id,
-          r.taskId,
-          r.agent,
-          r.model,
-          r.startedAt,
-          r.endedAt ?? null,
-          r.status,
-          r.workdir,
-          r.branch ?? null,
-          r.output,
-          r.pid ?? null,
-          r.kind ?? null,
-          r.engine ?? null,
-          r.project ?? null,
-          r.stopped === undefined ? null : r.stopped ? 1 : 0,
-          r.baseCommit ?? null
-        );
+        ).run(...runParams(id, r));
         return getRun(id)!;
       },
       update(id, patch) {
@@ -714,15 +727,7 @@ export function openSql(dir: string): Backend {
     messages: {
       insert(m) {
         const id = allocId("nextMessageId");
-        stmt(`INSERT INTO messages (${MSG_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
-          id,
-          m.from,
-          m.to,
-          m.text,
-          m.at,
-          m.project ?? null,
-          m.kind ?? null
-        );
+        stmt(`INSERT INTO messages (${MSG_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(...messageParams(id, m));
         return getMessage(id)!;
       },
       update(id, patch) {
@@ -833,6 +838,20 @@ export function openSql(dir: string): Backend {
     }
   };
 
+  return { store, stmt, clearStmts: () => stmts.clear() };
+}
+
+/** Opens the SQLite backend stored in `<dir>/state.db`, creating `dir` if missing. */
+export function openSql(dir: string): Backend {
+  mkdirSync(dir, { recursive: true });
+  const db = openDatabase(path.join(dir, "state.db"));
+  const { store, stmt, clearStmts } = createSqlStore(db);
+
+  const trimTable = (table: "messages" | "runs", limit: number): void => {
+    const cut = stmt(`SELECT id FROM ${table} ORDER BY id DESC LIMIT 1 OFFSET ?`).get(limit);
+    if (cut) stmt(`DELETE FROM ${table} WHERE id <= ?`).run(cut.id as number);
+  };
+
   return {
     keep: SQL_KEEP,
     async read<T>(fn: (st: Store) => T): Promise<T> {
@@ -863,7 +882,7 @@ export function openSql(dir: string): Backend {
       return out.result;
     },
     close() {
-      stmts.clear();
+      clearStmts();
       if (db.isOpen) db.close();
     }
   };

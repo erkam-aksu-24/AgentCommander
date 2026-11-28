@@ -1,0 +1,200 @@
+/**
+ * Migration tests: state.json -> state.db (src/db/migrate.ts) and the way back (exportState).
+ * The rules come from the design, section 7. Each case runs on its own temp folder; the real COLLAB_DIR is never touched.
+ * Do not weaken a case to make the implementation pass.
+ */
+import { strict as assert } from "node:assert";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { parseLegacy } from "../src/db/legacy.js";
+import { exportState, migrateIfNeeded } from "../src/db/migrate.js";
+import { openSql } from "../src/db/sql/store.js";
+import type { State } from "../src/store.js";
+
+const T0 = "2026-11-20T10:00:00.000Z";
+const FUTURE = Date.now() + 3_600_000;
+const ALL = { messages: Number.MAX_SAFE_INTEGER, runs: Number.MAX_SAFE_INTEGER };
+const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
+
+/** A legacy state.json covering every record type, optional fields and the old formats parseLegacy converts. */
+function legacySource(): Record<string, unknown> {
+  return {
+    nextMessageId: 6, nextTaskId: 5, nextRunId: 4,
+    messages: [
+      { id: 1, from: "you", to: "manager", text: "genel", at: T0 },
+      { id: 3, from: "manager", to: "all", text: "proje cevabı", at: T0, project: "p", kind: "chat" },
+      { id: 5, from: "w", to: "ag", text: "çok satır\nikinci", at: T0 }
+    ],
+    tasks: [
+      { id: 1, title: "A", description: "", status: "done", assignee: null, createdBy: "you", createdAt: T0, updatedAt: T0, log: [] },
+      { id: 2, title: "B", description: "d", status: "in_progress", assignee: "agy-1", createdBy: "manager", createdAt: T0, updatedAt: T0,
+        project: "p", priority: "high", level: 3, model: "claude:opus-high", dependsOn: [1], skills: ["s1"], team: "api",
+        attemptsSince: 2, triages: 1, triagedLog: 2, log: [{ by: "x", at: T0, note: "bir" }, { by: "y", at: T0, note: "iki" }] },
+      { id: 4, title: "Old", description: "", status: "todo", assignee: null, createdBy: "t", createdAt: T0, updatedAt: T0, log: [], difficulty: "hard" }
+    ],
+    notes: { "manager/hafiza": { content: "not", updatedBy: "manager", updatedAt: T0 } },
+    locks: {
+      "src/a.ts": { owner: "agy-1", reason: "edit", acquiredAt: T0, expiresAt: FUTURE },
+      "src/old.ts": { owner: "agy-1", reason: "", acquiredAt: T0, expiresAt: 1 }
+    },
+    agents: { you: { lastSeen: T0, role: "human" }, "agy-1": { lastSeen: T0 } },
+    cursors: { "agy-1": 3 },
+    profiles: {
+      ide: { name: "ide", model: "m", mode: "manual", enabled: true, skills: ["s1"], useWorktree: false, extraInstructions: "", createdAt: T0, project: "p", pausedUntil: 5 },
+      auto: { name: "auto", model: "m", mode: "auto", enabled: true, skills: [], useWorktree: false, extraInstructions: "", createdAt: T0 }
+    },
+    skills: {
+      s1: { name: "s1", global: false, updatedAt: T0, size: 10, description: "d", source: "claude", levels: [1, 3], manager: true },
+      old: { name: "old", global: true, updatedAt: T0, content: "legacy body" }
+    },
+    projects: {
+      p: { name: "p", path: "C:/p", git: true, brief: "b", conventions: "c", planStatus: "ready", plannedAt: T0, planNote: "n", chatFrom: 3,
+        interview: { status: "asking", turns: [{ questions: [{ id: "q1", header: "H", text: "T", multi: false, options: [{ label: "a", recommended: true }, { label: "b" }] }] }], startedAt: T0, updatedAt: T0 } },
+      q: { name: "q", path: "C:/q", git: false }
+    },
+    teams: {
+      api: { name: "api", skills: ["s1"], startAfter: [], talksTo: ["web"], ownsApi: true, createdAt: T0, project: "p", instructions: "REST", description: "d" },
+      web: { name: "web", skills: [], startAfter: ["api"], talksTo: [], createdAt: T0 }
+    },
+    runs: [
+      { id: 1, taskId: 2, agent: "agy-1", model: "agy:m", startedAt: T0, endedAt: T0, status: "ok", workdir: "C:/w", output: "çıktı", kind: "worker", engine: "agy", project: "p", branch: "b", baseCommit: "abc", stopped: true },
+      { id: 3, taskId: 0, agent: "manager", model: "claude:opus", startedAt: T0, status: "running", workdir: "", output: "", kind: "plan", pid: 42 }
+    ],
+    settings: { routing: { simple: "agy-s", medium: "agy-m", hard: "agy-h", orchestrate: "agy-o" }, skipPermissions: true, parallel: 3, chatKindMigrated: true, managerFigma: true, sandboxAllow: ["read_url(x)"] }
+  };
+}
+
+/** What the migrated database must contain: today's load() conversions, minus expired locks (they were never visible). */
+function expectedFrom(text: string): State {
+  const s = parseLegacy(text);
+  for (const [k, l] of Object.entries(s.locks)) if (l.expiresAt <= Date.now()) delete s.locks[k];
+  return s;
+}
+
+const snapshotOf = async (dir: string): Promise<State> => {
+  const b = openSql(dir);
+  try { return await b.read(st => st.snapshot(ALL)); } finally { b.close(); }
+};
+const backups = (dir: string) => readdirSync(dir).filter(f => /^state\.backup-\d{8}-\d{6}-pre-sqlite\.json$/.test(f));
+
+type Case = (dir: string) => Promise<void>;
+const cases: [string, Case][] = [];
+const it = (name: string, fn: Case) => { cases.push([name, fn]); };
+
+it("an empty folder starts fresh, then is ready", async dir => {
+  assert.equal(await migrateIfNeeded(dir, "dashboard"), "fresh");
+  assert.ok(existsSync(path.join(dir, "state.db")));
+  assert.equal(await migrateIfNeeded(dir, "dashboard"), "ready");
+  assert.equal(await migrateIfNeeded(dir, "mcp"), "ready");
+  assert.equal(existsSync(path.join(dir, "state.json")), false);
+});
+
+it("mcp may start fresh in an empty folder", async dir => {
+  assert.equal(await migrateIfNeeded(dir, "mcp"), "fresh");
+});
+
+it("round trip equals source", async dir => {
+  const text = JSON.stringify(legacySource(), null, 2);
+  writeFileSync(path.join(dir, "state.json"), text);
+  assert.equal(await migrateIfNeeded(dir, "dashboard"), "migrated");
+  assert.deepEqual(await snapshotOf(dir), expectedFrom(text));
+});
+
+it("backup hash matches and state.json becomes the note", async dir => {
+  const text = JSON.stringify(legacySource(), null, 2);
+  writeFileSync(path.join(dir, "state.json"), text);
+  await migrateIfNeeded(dir, "dashboard");
+  const b = backups(dir);
+  assert.equal(b.length, 1);
+  assert.equal(sha(readFileSync(path.join(dir, b[0]!))), sha(text));
+  const note = readFileSync(path.join(dir, "state.json"), "utf8");
+  assert.ok(note.includes("state.db") && note.includes(b[0]!), "the note names the database and the backup");
+  assert.throws(() => JSON.parse(note));
+  assert.equal(existsSync(path.join(dir, "state.db.tmp")), false);
+});
+
+it("old load() throws on the note", async dir => {
+  writeFileSync(path.join(dir, "state.json"), JSON.stringify(legacySource()));
+  await migrateIfNeeded(dir, "dashboard");
+  assert.throws(() => parseLegacy(readFileSync(path.join(dir, "state.json"), "utf8")), /state\.json is unreadable/);
+});
+
+it("unknown field aborts and leaves state.json untouched", async dir => {
+  const src = legacySource();
+  (src.tasks as Record<string, unknown>[])[0]!.surprise = 1;
+  const text = JSON.stringify(src);
+  writeFileSync(path.join(dir, "state.json"), text);
+  await assert.rejects(migrateIfNeeded(dir, "dashboard"));
+  assert.equal(readFileSync(path.join(dir, "state.json"), "utf8"), text);
+  assert.equal(existsSync(path.join(dir, "state.db")), false);
+  assert.equal(backups(dir).length, 0);
+});
+
+it("mcp refuses to migrate", async dir => {
+  const text = JSON.stringify(legacySource());
+  writeFileSync(path.join(dir, "state.json"), text);
+  await assert.rejects(migrateIfNeeded(dir, "mcp"), /Paneli bir kez açın/);
+  assert.equal(readFileSync(path.join(dir, "state.json"), "utf8"), text);
+  assert.equal(existsSync(path.join(dir, "state.db")), false);
+});
+
+it("resume after crash between rename and note", async dir => {
+  const text = JSON.stringify(legacySource(), null, 2);
+  writeFileSync(path.join(dir, "state.json"), text);
+  await migrateIfNeeded(dir, "dashboard");
+  const before = await snapshotOf(dir);
+  writeFileSync(path.join(dir, "state.json"), text); // the crash left a readable state.json next to state.db
+  assert.equal(await migrateIfNeeded(dir, "mcp"), "ready", "the database wins; mcp leaves the json alone");
+  assert.equal(readFileSync(path.join(dir, "state.json"), "utf8"), text);
+  assert.equal(await migrateIfNeeded(dir, "dashboard"), "resumed");
+  assert.throws(() => JSON.parse(readFileSync(path.join(dir, "state.json"), "utf8")));
+  assert.ok(backups(dir).length >= 1);
+  assert.ok(backups(dir).some(f => sha(readFileSync(path.join(dir, f))) === sha(text)));
+  assert.deepEqual(await snapshotOf(dir), before, "the database is not changed by the resume");
+});
+
+it("note without db is an error", async dir => {
+  writeFileSync(path.join(dir, "state.json"), JSON.stringify(legacySource()));
+  await migrateIfNeeded(dir, "dashboard");
+  rmSync(path.join(dir, "state.db"));
+  for (const f of readdirSync(dir)) if (f.startsWith("state.db-")) rmSync(path.join(dir, f)); // -wal / -shm
+  await assert.rejects(migrateIfNeeded(dir, "dashboard"));
+  await assert.rejects(migrateIfNeeded(dir, "mcp"));
+  assert.equal(existsSync(path.join(dir, "state.db")), false, "never silently starts empty");
+});
+
+it("newer user_version is refused", async dir => {
+  const db = new DatabaseSync(path.join(dir, "state.db"));
+  db.exec("PRAGMA user_version = 2");
+  db.close();
+  await assert.rejects(migrateIfNeeded(dir, "dashboard"), /daha yeni/);
+});
+
+it("export then parseLegacy equals snapshot, including writes after the move", async dir => {
+  writeFileSync(path.join(dir, "state.json"), JSON.stringify(legacySource()));
+  await migrateIfNeeded(dir, "dashboard");
+  const b = openSql(dir);
+  await b.write("you", "human", st => {
+    st.tasks.insert({ title: "after", description: "", status: "todo", assignee: null, createdBy: "you", createdAt: T0, updatedAt: T0, log: [] });
+    st.messages.insert({ from: "you", to: "all", text: "sonra", at: T0 });
+  });
+  b.close();
+  const out = path.join(dir, "export.json");
+  await exportState(dir, out);
+  assert.deepEqual(parseLegacy(readFileSync(out, "utf8")), await snapshotOf(dir));
+});
+
+/** Runs every migration case on its own temp folder. Returns the number of failed cases. */
+export async function migrateTests(): Promise<number> {
+  let failed = 0;
+  for (const [title, fn] of cases) {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "db-migrate-"));
+    try { await fn(dir); console.log(`  ok   migrate: ${title}`); }
+    catch (e) { failed++; console.error(`  FAIL migrate: ${title}\n       ${(e as Error).message.split("\n").join("\n       ")}`); }
+    finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+  return failed;
+}
