@@ -3,7 +3,7 @@ import { useApp } from "../../api/AppState";
 import { useModelCatalog } from "../../api/useModelCatalog";
 import { Dialog } from "../../components/Dialog";
 import { LEVEL_NAMES } from "../../lib/board";
-import { DEF_AGY, LEVEL_DESCRIPTIONS, defaultModel, levelModelOptions, levelSkillInfo, levelUsage, nextLevels } from "../../lib/models";
+import { DEF_AGY, EFFORT_OPTIONS, LEVEL_DESCRIPTIONS, claudeBaseOptions, claudeLabel, defaultModel, joinClaude, levelModelOptions, levelSkillInfo, levelUsage, nextLevels, splitAlias } from "../../lib/models";
 import { matchSkills, skillKb } from "../../lib/teams";
 
 const LEVELS = [1, 2, 3, 4, 5, 6];
@@ -46,9 +46,23 @@ export function LevelTable() {
                   </button>
                 ))}
               </div>
-              <select className="sel" value={slot.model} onChange={e => void save(lv, slot.engine, e.target.value)}>
-                {opts.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
-              </select>
+              {slot.engine === "claude" ? (() => {
+                const { base, effort } = splitAlias(slot.model);
+                return (
+                  <div className="lv-model">
+                    <select className="sel" value={base} onChange={e => void save(lv, "claude", joinClaude(e.target.value, effort))}>
+                      {claudeBaseOptions(cat.claude, slot.model).map(b => <option key={b} value={b}>{claudeLabel(b)}</option>)}
+                    </select>
+                    <select className="sel" value={effort} title="Bu seviyedeki Claude işçisinin eforu" onChange={e => void save(lv, "claude", joinClaude(base, e.target.value))}>
+                      {EFFORT_OPTIONS.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+                    </select>
+                  </div>
+                );
+              })() : (
+                <select className="sel" value={slot.model} onChange={e => void save(lv, slot.engine, e.target.value)}>
+                  {opts.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+                </select>
+              )}
               <div className="use" title="Bu seviyedeki görevler">
                 {use.open + " açık / " + use.total + " toplam"}
                 <div>

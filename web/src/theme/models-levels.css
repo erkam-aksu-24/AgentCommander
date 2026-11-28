@@ -20,3 +20,4 @@
 .lvskills .skill>span{min-width:0}
 .lvskills .skill b{color:var(--fg);font-weight:600}
 .lvskills .hint{font:400 11px/16px var(--sans);color:var(--mut)}
+.lv-model{display:flex;gap:8px;min-width:0}.lv-model select.sel{flex:1 1 0;min-width:0}
