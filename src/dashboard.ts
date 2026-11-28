@@ -15,19 +15,14 @@ import { getRequestListener } from "@hono/node-server";
 import { createApp } from "./http/app.js";
 import { HttpError } from "./http/body.js";
 import {
-  PORT, PREVIEW_PORT, HUMAN, DISPLAY_NAME, ALLOWED_HOSTS,
-  VERSION, BUILD_ID, act, cpuPct, viewer, preview
+  PORT, PREVIEW_PORT, ALLOWED_HOSTS, viewer, preview
 } from "./http/runtime.js";
-import { COLLAB_DIR, readState, withState, LEVELS, type Engine } from "./store.js";
-import { startDispatcher, stopRun, abandonTaskRuns, stopAll, isRunning, managerActive, startPlan, activeRunCount, setHoldNewWork } from "./dispatcher.js";
-import { refreshModels, allQualified, validModel, CLAUDE_ALIASES } from "./models.js";
+import { COLLAB_DIR, readState, withState } from "./store.js";
+import { startDispatcher, activeRunCount, setHoldNewWork } from "./dispatcher.js";
 import { resolveWebFile } from "./webstatic.js";
-import { pickFolder } from "./folderpick.js";
-import { sttStatus, sttStart, sttStop, transcribe } from "./stt.js";
-import { ensureAgyContext7 } from "./context7.js";
-import { syncClaudeSkills } from "./skillsync.js";
-import { resolveSource, listChanges, fileDiff, staticFile, previewInfo } from "./changes.js";
-import { addMessage, hasMessages, memoryKey, readChatLines, restoreProjectChat, setChatFrom } from "./chat.js";
+import { sttStop } from "./stt.js";
+import { staticFile } from "./changes.js";
+import { hasMessages, readChatLines, restoreProjectChat } from "./chat.js";
 
 const ASSET_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../public/assets");
 const WEB_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "web");
@@ -60,8 +55,7 @@ async function readBody(req: http.IncomingMessage, limit = 400_000): Promise<Rec
   if (typeof v !== "object" || v === null || Array.isArray(v)) throw new HttpError(400, "expected a JSON object");
   return v as Record<string, unknown>;
 }
-const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
-const bad = (res: http.ServerResponse, msg: string) => json(res, 400, { error: msg });
+
 
 /**
  * Second, read-only listener (PORT+1) that serves the selected source's folder as a normal website. It is a different origin than the
@@ -82,113 +76,6 @@ const previewServer = http.createServer(async (req, res) => {
 });
 previewServer.on("error", e => { preview.up = false; console.error(`Preview server not started: ${e.message}`); });
 previewServer.listen(PREVIEW_PORT, "127.0.0.1", () => { preview.up = true; });
-
-const COMMAND_HELP = [
-  "Komutlar (üst ajana gitmez, panel anında işler):",
-  "/durum — panonun özeti",
-  "/duraklat [simdi] — yeni iş başlatmayı durdurur; 'simdi' çalışanları da durdurur",
-  "/devam — devam ettirir",
-  "/planla <proje> — projeyi üst ajana planlatır",
-  "/triyaj — engelli görevleri üst ajana yeniden inceletir",
-  "/yeniden <görev no> — görevi yeniden açar (deneme sayacı sıfırlanır)",
-  "/not <görev no> <metin> — göreve not ekler",
-  "/model <haiku|sonnet|opus>[-low|-medium|-high|-xhigh|-max] — üst ajanın modeli ve eforu (ör. opus-high)",
-  "/dil <tr|en> — çıktı dili",
-  "/temizle — üst ajanın konuşma bağlamını sıfırlar (hafıza notu korunur)",
-  "/compact — üst ajan durumu özetleyip hafıza notuna yazar, sonra bağlam temizlenir",
-  "/senkronla [liste] — Claude Code'daki becerileri (Figma gibi eklentiler dahil) kütüphaneye ekler; 'liste' yalnızca eklenecekleri gösterir",
-  "/<beceri adı> <istek> — kütüphanedeki bir beceriyi üst ajana uygulatır (örn. /awwwards portfolyo sitesi yap). / yazınca beceriler listelenir."
-].join("\n");
-
-const fold = (v: string) => v.toLowerCase().replace(/ı/g, "i").replace(/ö/g, "o").replace(/ü/g, "u").replace(/ş/g, "s").replace(/ç/g, "c").replace(/ğ/g, "g");
-
-/** Dashboard slash commands: handled here, never sent to a model. `clear` resets the manager's chat context; `toManager` is a message for the manager. */
-async function runCommand(text: string, project?: string): Promise<{ text: string; clear?: boolean; toManager?: string; skill?: string }> {
-  const m = /^\/(\S+)\s*([\s\S]*)$/.exec(text.trim());
-  const cmd = fold(m?.[1] ?? ""), arg = (m?.[2] ?? "").trim();
-  const s = await readState();
-  const mine = <T>(fn: Parameters<typeof withState<T>>[2]) => withState(HUMAN, "human", fn);
-  switch (cmd) {
-    case "yardim": case "help": case "?": return { text: COMMAND_HELP };
-    case "durum": case "status": {
-      const by = (st: string) => s.tasks.filter(t => t.status === st).length;
-      const running = s.runs.filter(r => r.kind === "worker" && r.status === "running" && isRunning(r.id));
-      const blocked = s.tasks.filter(t => t.status === "blocked").slice(0, 6).map(t => `#${t.id} ${t.title.slice(0, 50)}`);
-      return { text: [
-        `Durum: ${s.settings.paused ? "DURAKLATILMIŞ" : "çalışıyor"} · üst ajan ${s.settings.manager.model} · paralel ${s.settings.parallel}`,
-        `Görevler: yapılacak ${by("todo")}, devam ${by("in_progress")}, inceleme ${by("review")}, engelli ${by("blocked")}, bitti ${by("done")}`,
-        `Çalışan işçi: ${running.length}${running.length ? " (" + running.map(r => "#" + r.taskId).join(", ") + ")" : ""}`,
-        ...(blocked.length ? ["Engelli: " + blocked.join(" · ")] : [])
-      ].join("\n") };
-    }
-    case "duraklat": case "pause": {
-      const now = ["simdi", "now"].includes(fold(arg));
-      await mine(st => { st.settings.paused = true; st.settings.pausedAt = new Date().toISOString(); });
-      let stopped = 0;
-      if (now) for (const r of s.runs) if (r.status === "running" && isRunning(r.id)) { stopRun(r.id); stopped++; }
-      return { text: now ? `Duraklatıldı; ${stopped} çalışma durduruldu, görevler yapılacaklara döndü.` : "Duraklatıldı: yeni iş başlamayacak; çalışanlar bitince duracak." };
-    }
-    case "devam": case "resume": {
-      await mine(st => { st.settings.paused = false; delete st.settings.pausedAt; });
-      return { text: "Devam edildi: kaldığı yerden sürüyor." };
-    }
-    case "planla": case "plan": {
-      if (!arg) return { text: "Kullanım: /planla <proje>. Projeler: " + (Object.keys(s.projects).join(", ") || "yok") };
-      const r = await startPlan(arg);
-      return { text: r.ok ? `"${arg}" için plan başlatıldı.` : "Plan başlatılamadı: " + r.error };
-    }
-    case "triyaj": case "triage": {
-      const n = await mine(st => { let c = 0; for (const t of st.tasks) if (t.status === "blocked") { t.triages = 0; delete t.triagedLog; c++; } return c; });
-      return { text: n ? `${n} engelli görev üst ajana yeniden inceletilecek (duraklatılmış değilse birkaç saniye içinde).` : "Engelli görev yok." };
-    }
-    case "yeniden": case "reopen": {
-      const id = Number(arg);
-      if (!Number.isInteger(id) || !s.tasks.some(t => t.id === id)) return { text: "Kullanım: /yeniden <görev no>" };
-      abandonTaskRuns(id);
-      await mine(st => { const t = st.tasks.find(x => x.id === id)!; t.status = "todo"; t.assignee = null; t.attemptsSince = st.nextRunId; t.updatedAt = new Date().toISOString(); t.log.push({ by: HUMAN, at: new Date().toISOString(), note: "Komutla yeniden açıldı." }); });
-      return { text: `#${id} yeniden açıldı.` };
-    }
-    case "not": case "note": {
-      const nm = /^(\d+)\s+([\s\S]+)$/.exec(arg);
-      if (!nm || !s.tasks.some(t => t.id === Number(nm[1]))) return { text: "Kullanım: /not <görev no> <metin>" };
-      const id = Number(nm[1]), note = nm[2]!.slice(0, 2000);
-      await mine(st => { const t = st.tasks.find(x => x.id === id)!; t.log.push({ by: HUMAN, at: new Date().toISOString(), note }); t.updatedAt = new Date().toISOString(); });
-      return { text: `#${id} görevine not eklendi.` };
-    }
-    case "model": {
-      const a = fold(arg);
-      if (!CLAUDE_ALIASES.includes(a)) return { text: "Kullanım: /model <haiku|sonnet|opus>[-low|-medium|-high|-xhigh|-max] (ör. opus-high). Şu an: " + s.settings.manager.model };
-      await mine(st => { st.settings.manager.model = a; });
-      return { text: `Üst ajan modeli: ${a}` };
-    }
-    case "dil": case "lang": {
-      const a = fold(arg);
-      if (a !== "tr" && a !== "en") return { text: "Kullanım: /dil <tr|en>. Şu an: " + s.settings.language };
-      await mine(st => { st.settings.language = a as "tr" | "en"; });
-      return { text: a === "tr" ? "Çıktı dili: Türkçe" : "Output language: English" };
-    }
-    case "senkronla": case "sync": case "esitle": {
-      const dry = ["liste", "list", "dry"].includes(fold(arg));
-      const r = await syncClaudeSkills(HUMAN, { dry });
-      const names = r.added.slice(0, 12).join(", ") + (r.added.length > 12 ? ` … (+${r.added.length - 12})` : "");
-      return { text: r.added.length
-        ? `${dry ? "Eklenecek" : "Eklendi"}: ${r.added.length} beceri${!dry && r.refs ? " ve " + r.refs + " referans dosyası" : ""}. Kütüphanede zaten olan: ${r.present}.\n${names}`
-        : `Yeni beceri yok: Claude Code'daki ${r.present} becerinin hepsi kütüphanede.` };
-    }
-    case "temizle": case "clear":
-      return { text: "Üst ajanın konuşma bağlamı sıfırlandı: eski mesajlar ona bir daha gösterilmez. Hafıza notu (varsa) korunur.", clear: true };
-    case "compact": case "ozet": case "ozetle": {
-      const memKey = memoryKey(project ?? null);
-      return { text: "Üst ajan durumu ve kararları özetleyip hafıza notuna yazacak; bitince konuşma bağlamı temizlenir.",
-        toManager: `[/compact] Şu ana kadarki konuşmamızı, projenin durumunu, aldığımız kararları ve açık işleri özetle. Özeti collab_write_note ile key="${memKey}" (append=false) olarak yaz: kısa, maddeli, en fazla 3000 karakter. Sonra bana tek cümlelik bir yanıt ver.` };
-    }
-    default: {
-      const real = Object.keys(s.skills).find(n => n.toLowerCase() === (m?.[1] ?? "").toLowerCase());
-      if (real) return { text: "", skill: real, toManager: text.trim() }; // a library skill: the message goes to the manager
-      return { text: `Bilinmeyen komut: /${cmd || "?"}. Komutlar için /yardim yazın; beceriler için / yazınca listelenir.` };
-    }
-  }
-}
 
 /**
  * Panel lifecycle. The server exists for the panel: the page polls /api/state every 1.5 s and sends a goodbye beacon when its window closes.
@@ -230,10 +117,6 @@ async function legacyHandler(req: http.IncomingMessage, res: http.ServerResponse
           return void res.end(buf);
         } catch { return send(res, 404, path.basename(f.file) === "index.html" ? "Arayüz derlenmemiş: npm run build" : "not found", "text/plain"); }
       }
-      if (url.pathname === "/api/stt") { // microphone: is local Whisper available? (?warm=1 loads the model in the background)
-        if (url.searchParams.get("warm") === "1") void sttStart();
-        return json(res, 200, sttStatus());
-      }
       if (url.pathname.startsWith("/assets/")) {
         const file = url.pathname.slice("/assets/".length);
         const type = ASSET_TYPES[path.extname(file)];
@@ -244,28 +127,6 @@ async function legacyHandler(req: http.IncomingMessage, res: http.ServerResponse
           return void res.end(buf);
         } catch { return send(res, 404, "not found", "text/plain"); }
       }
-      if (url.pathname === "/api/state") {
-        if (url.searchParams.has("panel")) viewer.polled(); // only the open panel counts (the launcher's own checks do not)
-        const s = await readState();
-        const running = s.runs.filter(r => r.status === "running" && isRunning(r.id)).map(r => r.id);
-        return json(res, 200, { dir: COLLAB_DIR, me: HUMAN, displayName: DISPLAY_NAME, version: VERSION, buildId: BUILD_ID, cpu: cpuPct(), now: Date.now(), running, managerBusy: managerActive(), ...s });
-      }
-      if (url.pathname === "/api/changes" || url.pathname === "/api/changes/diff") {
-        const s = await readState();
-        const src = await resolveSource(s, url.searchParams.get("src") ?? "");
-        if ("error" in src) return json(res, 404, { error: src.error });
-        if (url.pathname === "/api/changes") {
-          const c = await listChanges(src);
-          return json(res, 200, { ...c, source: { label: src.label, live: src.live, git: src.git, head: src.head, base: src.base } });
-        }
-        const d = await fileDiff(src, url.searchParams.get("file") ?? "");
-        return "error" in d ? json(res, 404, { error: d.error }) : json(res, 200, d);
-      }
-      if (url.pathname === "/api/preview") return json(res, 200, { up: preview.up, port: PREVIEW_PORT, url: preview.up ? `http://127.0.0.1:${PREVIEW_PORT}/` : "", src: preview.src });
-      if (url.pathname === "/api/models") {
-        const agy = await refreshModels(HUMAN, url.searchParams.get("refresh") === "1");
-        return json(res, 200, { agy, all: allQualified(agy), claude: CLAUDE_ALIASES });
-      }
     }
 
     if (req.method === "POST") {
@@ -275,133 +136,8 @@ async function legacyHandler(req: http.IncomingMessage, res: http.ServerResponse
         try { originHost = new URL(origin).host; } catch { return send(res, 403, "bad origin", "text/plain"); }
         if (!ALLOWED_HOSTS.has(originHost)) return send(res, 403, "bad origin", "text/plain");
       }
-      if (url.pathname === "/api/viewer/bye") { viewer.bye(); return send(res, 204, "", "text/plain"); } // sent by the page on pagehide (sendBeacon)
-      if (url.pathname === "/api/transcribe") { // raw recorded audio from the microphone -> text (local Whisper)
-        const ct = String(req.headers["content-type"] ?? "");
-        if (!/^audio\/(webm|ogg|wav|mp4)/.test(ct)) return send(res, 415, "audio only", "text/plain");
-        const chunks: Buffer[] = []; let size = 0;
-        for await (const c of req) { size += (c as Buffer).length; if (size > 25_000_000) return json(res, 413, { error: "kayıt çok uzun" }); chunks.push(c as Buffer); }
-        try { return json(res, 200, { text: await transcribe(Buffer.concat(chunks), /^audio\/(\w+)/.exec(ct)![1]!, url.searchParams.get("interim") === "1") }); }
-        catch (e) { return json(res, 503, { error: (e as Error).message }); }
-      }
       if (!(req.headers["content-type"] ?? "").startsWith("application/json")) return send(res, 415, "json only", "text/plain");
-      const b = await readBody(req);
-
-      if (url.pathname === "/api/pause" || url.pathname === "/api/resume") {
-        const pausing = url.pathname === "/api/pause", now = b.mode === "now";
-        await act(s => {
-          s.settings.paused = pausing;
-          if (pausing) s.settings.pausedAt = new Date().toISOString(); else delete s.settings.pausedAt;
-          addMessage(s, { from: "dispatcher", to: "all",
-            text: pausing ? (now ? "Duraklatıldı: çalışan işler durduruldu, yapılacaklara döndü." : "Duraklatıldı: yeni iş başlamayacak; çalışanlar bitince duracak.") : "Devam edildi: kaldığı yerden sürüyor." });
-        });
-        if (pausing && now) { const s = await readState(); for (const r of s.runs) if (r.status === "running" && isRunning(r.id)) stopRun(r.id); }
-        return json(res, 200, { ok: true });
-      }
-
-      if (url.pathname === "/api/command") {
-        const text = str(b.text, 2000);
-        if (!text.startsWith("/")) return bad(res, "Komut / ile başlamalı.");
-        const project = str(b.project, 60) || undefined;
-        if (project && !Object.hasOwn((await readState()).projects, project)) return bad(res, `Bilinmeyen proje: ${project}`);
-        const reply = await runCommand(text, project);
-        const scope = project ? { project } : {};
-        if (reply.skill) { // /<skill-name> ...: the user's own message goes to the manager, which applies the skill
-          await act(s => { addMessage(s, { from: HUMAN, to: "manager", text: reply.toManager!, ...scope }); });
-          return json(res, 200, { ok: true, skill: reply.skill });
-        }
-        await act(s => {
-          addMessage(s, { from: HUMAN, to: "dispatcher", text, ...scope });
-          addMessage(s, { from: "dispatcher", to: "all", text: reply.text, ...scope });
-          if (reply.toManager) addMessage(s, { from: HUMAN, to: "manager", text: reply.toManager, ...scope });
-          if (reply.clear) setChatFrom(s, project ?? null, s.nextMessageId);
-        });
-        return json(res, 200, { ok: true });
-      }
-      if (url.pathname === "/api/preview/select") {
-        const srcId = str(b.src, 80);
-        if (!preview.up) return bad(res, `Önizleme sunucusu çalışmıyor (port ${PREVIEW_PORT} kullanımda olabilir).`);
-        const r = await resolveSource(await readState(), srcId);
-        if ("error" in r) return bad(res, r.error);
-        if (r.head) return bad(res, "Bu çalışmanın klasörü artık yok; önizleme yapılamaz.");
-        const info = await previewInfo(r.dir);
-        preview.dir = info.root; preview.src = srcId;
-        return json(res, 200, { ok: true, url: `http://127.0.0.1:${PREVIEW_PORT}/`, label: r.label, hasIndex: info.hasIndex, ...(info.suggestedUrl ? { suggestedUrl: info.suggestedUrl } : {}) });
-      }
-
-      if (url.pathname === "/api/shutdown") {
-        json(res, 200, { ok: true });
-        setTimeout(() => { stopAll(); sttStop(); process.exit(0); }, 250);
-        return;
-      }
-
-      if (url.pathname === "/api/message") {
-        const text = str(b.text, 8000), to = str(b.to, 64) || "all";
-        if (!text) return bad(res, "text required");
-        const project = str(b.project, 60) || undefined;
-        if (project && !Object.hasOwn((await readState()).projects, project)) return bad(res, `Bilinmeyen proje: ${project}`);
-        const id = await act(s => addMessage(s, { from: HUMAN, to, text, ...(project ? { project } : {}) }).id);
-        return json(res, 200, { ok: true, id });
-      }
-
-      if (url.pathname === "/api/settings") {
-        let sbxAllow: string[] | undefined;
-        if (Array.isArray(b.sandboxAllow)) { // extra Antigravity sandbox rules: read_url(host), read_file(path), write_file(path), command(...)
-          sbxAllow = [...new Set((b.sandboxAllow as unknown[]).filter((x): x is string => typeof x === "string").map(x => x.trim()).filter(Boolean))];
-          if (sbxAllow.length > 60) return bad(res, "En fazla 60 kural.");
-          const badRule = sbxAllow.find(x => x.length > 300 || !/^(read_url|read_file|write_file|command|mcp)\(.+\)$/.test(x));
-          if (badRule) return bad(res, "Geçersiz kural: " + badRule.slice(0, 80) + " — biçim: read_url(adres), read_file(yol), write_file(yol), command(komut)");
-        }
-        const agy = await refreshModels(HUMAN);
-        const team = (typeof b.team === "object" && b.team !== null ? b.team : {}) as Record<string, { engine?: unknown; model?: unknown }>;
-        const nextTeam: Record<string, { engine: Engine; model: string }> = {};
-        for (const l of LEVELS) {
-          const slot = team[String(l)];
-          if (!slot) continue;
-          const engine = slot.engine === "claude" ? "claude" : "agy", model = str(slot.model, 80);
-          if (!validModel(engine, model, agy)) return bad(res, `Seviye ${l}: bilinmeyen model "${model}"`);
-          nextTeam[String(l)] = { engine, model };
-        }
-        const mgr = b.manager as { model?: unknown } | undefined;
-        const mgrModel = str(mgr?.model, 40);
-        if (mgrModel && !CLAUDE_ALIASES.includes(mgrModel)) return bad(res, "Üst ajan modeli: haiku, sonnet veya opus olmalı (isteğe bağlı efor eki: -low, -medium, -high, -xhigh, -max).");
-        const par = Number(b.parallel);
-        if (b.parallel !== undefined && !(Number.isInteger(par) && par >= 0 && par <= 6)) return bad(res, "Paralel işçi sayısı 0–6 olmalı (0 = duraklat).");
-        const lang = b.language === "en" ? "en" : b.language === "tr" ? "tr" : undefined;
-        let cmds: string[] | undefined;
-        if (Array.isArray(b.managerCommands)) {
-          cmds = b.managerCommands.filter((x): x is string => typeof x === "string").map(x => x.trim()).filter(Boolean);
-          if (cmds.length > 20 || cmds.some(c => !/^[\w.-]{1,20}$/.test(c))) return bad(res, "Komutlar: en fazla 20 adet, yalnızca harf/rakam/. _ - (örn. dotnet, npm).");
-        }
-        const permRaw = str(b.permission, 10), perm = (permRaw === "edits" || permRaw === "sandbox" || permRaw === "full") ? permRaw : undefined;
-        if (permRaw && !perm) return bad(res, "İzin modu: edits, sandbox veya full.");
-        await act(s => {
-          Object.assign(s.settings.team, nextTeam);
-          if (mgrModel) s.settings.manager.model = mgrModel;
-          if (b.parallel !== undefined) s.settings.parallel = par;
-          for (const k of ["autoReview", "worktrees"] as const) if (typeof b[k] === "boolean") s.settings[k] = b[k] as boolean;
-          if (perm) s.settings.permission = perm;
-          if (lang) s.settings.language = lang;
-          if (typeof b.context7 === "boolean") s.settings.context7 = b.context7;
-          if (typeof b.managerFigma === "boolean") { if (b.managerFigma) s.settings.managerFigma = true; else delete s.settings.managerFigma; }
-          if (sbxAllow) { if (sbxAllow.length) s.settings.sandboxAllow = sbxAllow; else delete s.settings.sandboxAllow; }
-          if (cmds) s.settings.managerCommands = cmds;
-        });
-        if (typeof b.context7 === "boolean") { // keep the Antigravity CLI's own MCP list in step with the switch
-          const r = await ensureAgyContext7(b.context7);
-          if (!r.ok) return json(res, 200, { ok: true, warning: "Context7 Claude ajanlarında etkin; Antigravity tarafı: " + r.error });
-        }
-        return json(res, 200, { ok: true });
-      }
-
-      if (url.pathname === "/api/run/stop") return json(res, 200, { ok: stopRun(Number(b.id)) });
-
-      if (url.pathname === "/api/pick-folder") {
-        let r: string | null | "busy";
-        try { r = await pickFolder(str(b.start, 500)); } catch (e) { return bad(res, (e as Error).message); }
-        if (r === "busy") return json(res, 409, { error: "Klasör seçici zaten açık." });
-        return json(res, 200, { path: r });
-      }
+      await readBody(req); // keeps the 400/413 answers for unknown POST paths until this handler is removed
     }
     send(res, 404, NOT_FOUND_PAGE, "text/html; charset=utf-8");
   } catch (e) {
