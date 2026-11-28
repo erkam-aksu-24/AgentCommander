@@ -15,11 +15,11 @@ import { getRequestListener } from "@hono/node-server";
 import { createApp } from "./http/app.js";
 import { HttpError } from "./http/body.js";
 import {
-  PORT, PREVIEW_PORT, HUMAN, DISPLAY_NAME, ALLOWED_HOSTS, INDEX_JS, RESERVED,
-  NAME_RE, PROJECT_RE, FILE_RE, MODEL_LABEL_RE, MAX_UPLOAD,
+  PORT, PREVIEW_PORT, HUMAN, DISPLAY_NAME, ALLOWED_HOSTS,
+  PROJECT_RE, FILE_RE, MAX_UPLOAD,
   VERSION, BUILD_ID, act, cpuPct, viewer, preview
 } from "./http/runtime.js";
-import { COLLAB_DIR, longPath, readState, withState, LEVELS, type DraftTeam, type Engine, type InterviewDraft, type Profile } from "./store.js";
+import { COLLAB_DIR, longPath, readState, withState, LEVELS, type DraftTeam, type Engine, type InterviewDraft } from "./store.js";
 import { startDispatcher, stopRun, abandonTaskRuns, stopAll, isRunning, managerActive, startPlan, startInterviewTurn, listRequirementFiles, inboxDir, activeRunCount, setHoldNewWork } from "./dispatcher.js";
 import { INTERVIEW_FILES, checkDraftTeams, checkInterviewFiles, conflictingTeams, validateAnswers, writeInterviewFiles } from "./interview.js";
 import { refreshModels, allQualified, validModel, CLAUDE_ALIASES } from "./models.js";
@@ -30,7 +30,6 @@ import { ensureAgyContext7 } from "./context7.js";
 import { syncClaudeSkills } from "./skillsync.js";
 import { resolveSource, listChanges, fileDiff, staticFile, previewInfo } from "./changes.js";
 import { ensureBridge, peersOf } from "./teams.js";
-import { saveSkill, deleteSkill, readSkillContent, SKILL_NAME_RE } from "./skills.js";
 import { addMessage, hasMessages, memoryKey, projectFile, readChatLines, restoreProjectChat, setChatFrom } from "./chat.js";
 
 const ASSET_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../public/assets");
@@ -258,13 +257,6 @@ async function legacyHandler(req: http.IncomingMessage, res: http.ServerResponse
         const running = s.runs.filter(r => r.status === "running" && isRunning(r.id)).map(r => r.id);
         return json(res, 200, { dir: COLLAB_DIR, me: HUMAN, displayName: DISPLAY_NAME, version: VERSION, buildId: BUILD_ID, cpu: cpuPct(), now: Date.now(), running, managerBusy: managerActive(), ...s });
       }
-      if (url.pathname === "/api/skill") {
-        const name = url.searchParams.get("name") ?? "";
-        const s = await readState();
-        const k = s.skills[name];
-        if (!k) return json(res, 404, { error: "skill not found" });
-        return json(res, 200, { ...k, content: await readSkillContent(name, k) });
-      }
       if (url.pathname === "/api/changes" || url.pathname === "/api/changes/diff") {
         const s = await readState();
         const src = await resolveSource(s, url.searchParams.get("src") ?? "");
@@ -294,24 +286,6 @@ async function legacyHandler(req: http.IncomingMessage, res: http.ServerResponse
           const txt = await fs.readFile(await projectFile(p.path, which), "utf8");
           return json(res, 200, { file: which, content: txt.replace(/^\uFEFF/, "").slice(0, 200_000) });
         } catch { return json(res, 404, { error: `${which} henüz yok` }); }
-      }
-      if (url.pathname === "/api/profile/setup") {
-        const name = url.searchParams.get("name") ?? "";
-        const s = await readState();
-        const p = s.profiles[name];
-        if (!p) return json(res, 404, { error: "profile not found" });
-        const server = `collab-${p.name}`;
-        const mcp = { mcpServers: { [server]: { command: "node", args: [INDEX_JS], env: { AGENT_NAME: p.name, ROLE: "worker", COLLAB_DIR: COLLAB_DIR.replace(/\\/g, "/") } } } };
-        const prompt = [
-          `Sen "${p.name}" adlı işçi ajansın (model: ${p.model}). Yalnızca "${server}" MCP sunucusunun araçlarını kullan.`,
-          `1. collab_get_instructions çağır: talimatların, becerilerin ve proje klasörün orada.`,
-          `2. collab_wait_for_work çağır. "Nothing new" dönerse tekrar çağır.`,
-          `3. Sana atanan (veya atanmamış) todo görevi collab_update_task claim=true ile üstlen.`,
-          `4. Düzenleyeceğin dosyaları collab_lock_file ile kilitle, işi yap, kilitleri bırak.`,
-          `5. Bitince collab_update_task status="review" ve note'a neyi değiştirdiğini yaz. Kendin "done" yapamazsın.`,
-          `6. Takılırsan collab_send_message to="manager" ile sor, görevi "blocked" yap. Sonra 2. adıma dön.`
-        ].join("\n");
-        return json(res, 200, { server, mcp, prompt });
       }
     }
 
@@ -346,10 +320,6 @@ async function legacyHandler(req: http.IncomingMessage, res: http.ServerResponse
         return json(res, 200, { ok: true });
       }
 
-      if (url.pathname === "/api/skills/sync") {
-        const r = await syncClaudeSkills(HUMAN, { dry: b.dry === true });
-        return json(res, 200, { ok: true, ...r });
-      }
       if (url.pathname === "/api/command") {
         const text = str(b.text, 2000);
         if (!text.startsWith("/")) return bad(res, "Komut / ile başlamalı.");
@@ -446,61 +416,6 @@ async function legacyHandler(req: http.IncomingMessage, res: http.ServerResponse
       }
 
       if (url.pathname === "/api/run/stop") return json(res, 200, { ok: stopRun(Number(b.id)) });
-
-      if (url.pathname === "/api/profile") {
-        const name = str(b.name, 31), model = str(b.model, 80);
-        if (!NAME_RE.test(name)) return bad(res, "Ad: 2-31 karakter, harf/rakam/_/- (boşluksuz).");
-        if (RESERVED.has(name.toLowerCase())) return bad(res, `"${name}" ayrılmış bir ad.`);
-        if (!model || !MODEL_LABEL_RE.test(model)) return bad(res, "Model adı gerekli (harf, rakam, . _ : / - ve boşluk).");
-        const skills = Array.isArray(b.skills) ? b.skills.filter((x): x is string => typeof x === "string").slice(0, 50) : [];
-        const project = str(b.project, 60) || undefined;
-        const out = await act(s => {
-          const prev = s.profiles[name];
-          const p: Profile = {
-            name, model, mode: "manual", enabled: b.enabled === false ? false : true, skills, useWorktree: false,
-            extraInstructions: str(b.extraInstructions, 8000), createdAt: prev?.createdAt ?? new Date().toISOString(),
-            ...(project ? { project } : {})
-          };
-          s.profiles[name] = p;
-          return p;
-        });
-        return json(res, 200, { ok: true, profile: out });
-      }
-      if (url.pathname === "/api/profile/delete") {
-        const name = str(b.name, 31);
-        await act(s => { delete s.profiles[name]; });
-        return json(res, 200, { ok: true });
-      }
-
-      if (url.pathname === "/api/skill") {
-        const name = str(b.name, 60), content = typeof b.content === "string" ? b.content.slice(0, 120_000) : "";
-        if (!SKILL_NAME_RE.test(name)) return bad(res, "Beceri adı: harf, rakam, boşluk, . _ -");
-        if (!content.trim()) return bad(res, "İçerik boş.");
-        await saveSkill(HUMAN, { name, content, description: str(b.description, 600) || undefined, source: str(b.source, 60) || undefined, global: b.global === true });
-        return json(res, 200, { ok: true });
-      }
-      if (url.pathname === "/api/skill/targets") {
-        const name = str(b.name, 60);
-        const levels = Array.isArray(b.levels) ? [...new Set((b.levels as unknown[]).map(Number).filter(n => Number.isInteger(n) && n >= 1 && n <= 6))].sort() : undefined;
-        const ok = await act(s => {
-          const k = s.skills[name];
-          if (!k) return false;
-          if (typeof b.global === "boolean") k.global = b.global;
-          if (typeof b.manager === "boolean") { if (b.manager) k.manager = true; else delete k.manager; }
-          if (levels) { if (levels.length) k.levels = levels; else delete k.levels; }
-          return true;
-        });
-        return ok ? json(res, 200, { ok: true }) : json(res, 404, { error: "skill not found" });
-      }
-      if (url.pathname === "/api/skill/global") {
-        const name = str(b.name, 60);
-        const ok = await act(s => { const k = s.skills[name]; if (!k) return false; k.global = b.global === true; return true; });
-        return ok ? json(res, 200, { ok: true }) : json(res, 404, { error: "skill not found" });
-      }
-      if (url.pathname === "/api/skill/delete") {
-        await deleteSkill(HUMAN, str(b.name, 60));
-        return json(res, 200, { ok: true });
-      }
 
       if (url.pathname === "/api/pick-folder") {
         let r: string | null | "busy";
