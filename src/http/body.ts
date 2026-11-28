@@ -6,7 +6,7 @@ import * as z from "zod/v4";
 export type Env = { Bindings: HttpBindings };
 
 export class HttpError extends Error {
-  constructor(readonly status: 400 | 404 | 413, message: string) {
+  constructor(readonly status: 400 | 413, message: string) {
     super(message);
     this.name = "HttpError";
   }
@@ -15,8 +15,12 @@ export class HttpError extends Error {
 export const json = (c: Context, status: number, v: unknown): Response =>
   c.newResponse(JSON.stringify(v), status as StatusCode, { "Content-Type": "application/json; charset=utf-8" });
 
+export const bad = (c: Context, msg: string): Response => json(c, 400, { error: msg });
+
 export const text = (c: Context, status: number, body: string, type = "text/plain"): Response =>
   c.newResponse(status === 204 ? null : body, status as StatusCode, { "Content-Type": type });
+
+export const trimText = (v: unknown, max: number): string => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
 /** Reads a JSON object body up to `limit` bytes and parses it with `schema`. Empty body becomes `{}`. */
 export async function readJson<S extends z.ZodType>(c: Context, schema: S, limit = 400_000): Promise<z.output<S>> {
@@ -61,7 +65,7 @@ export async function readJson<S extends z.ZodType>(c: Context, schema: S, limit
 
 /** Lenient field parsers for z.object(...) schemas (never throw; coerce missing/wrong-type inputs to defaults). */
 export const f = {
-  text: (max: number) => z.unknown().optional().transform(v => (typeof v === "string" ? v.trim().slice(0, max) : "")),
+  text: (max: number) => z.unknown().optional().transform(v => trimText(v, max)),
   raw: (max: number) => z.unknown().optional().transform(v => (typeof v === "string" ? v.slice(0, max) : "")),
   list: () => z.unknown().optional().transform(v =>
     Array.isArray(v)

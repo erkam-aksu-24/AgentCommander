@@ -8,7 +8,7 @@
  *  - the dispatcher that runs workers and the manager
  */
 import http from "node:http";
-import { getRequestListener } from "@hono/node-server";
+import { RequestError, getRequestListener } from "@hono/node-server";
 import { createApp } from "./http/app.js";
 import { PORT, PREVIEW_PORT, viewer, preview } from "./http/runtime.js";
 import { COLLAB_DIR, readState, withState } from "./store.js";
@@ -61,7 +61,15 @@ setInterval(() => {
   if (goneAt && Date.now() - goneAt >= VIEWER_EXIT_GRACE_MS && activeRunCount() === 0) shutdownNow("panel closed, no running jobs");
 }, 3000).unref();
 
-const server = http.createServer(getRequestListener(createApp().fetch));
+const errorHandler = (err: unknown): Response =>
+  err instanceof RequestError
+    ? new Response("bad host", { status: 403, headers: { "Content-Type": "text/plain", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } })
+    : new Response(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }), {
+        status: 500,
+        headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
+      });
+
+const server = http.createServer({ requireHostHeader: false }, getRequestListener(createApp().fetch, { errorHandler }));
 
 async function restoreAllProjectChats(): Promise<void> {
   const s0 = await readState();

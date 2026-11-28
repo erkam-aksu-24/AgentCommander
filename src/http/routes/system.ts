@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import * as z from "zod/v4";
-import { f, json, readJson, text, type Env } from "../body.js";
+import { bad, f, json, readJson, text, trimText, type Env } from "../body.js";
 import { BUILD_ID, DISPLAY_NAME, HUMAN, VERSION, act, cpuPct, viewer } from "../runtime.js";
 import { COLLAB_DIR, LEVELS, readState, type Engine } from "../../store.js";
 import { abandonTaskRuns, isRunning, managerActive, startPlan, stopAll, stopRun } from "../../dispatcher.js";
@@ -51,9 +51,6 @@ const RunStopBody = z.object({
 const PickFolderBody = z.object({
   start: f.text(500)
 });
-
-const bad = (c: Parameters<typeof json>[0], msg: string) => json(c, 400, { error: msg });
-const trimStr = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
 const COMMAND_HELP = [
   "Komutlar (üst ajana gitmez, panel anında işler):",
@@ -192,7 +189,7 @@ systemRoutes.post("/api/transcribe", async c => { // raw recorded audio from the
   if (Number.isFinite(cl) && cl > 25_000_000) return json(c, 413, { error: "kayıt çok uzun" });
   const chunks: Buffer[] = [];
   let size = 0;
-  for await (const chunk of c.env.incoming) {
+  for await (const chunk of c.env.incoming.iterator({ destroyOnReturn: false })) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     size += buf.length;
     if (size > 25_000_000) return json(c, 413, { error: "kayıt çok uzun" });
@@ -284,12 +281,12 @@ systemRoutes.post("/api/settings", async c => {
   for (const l of LEVELS) {
     const slot = team[String(l)];
     if (!slot) continue;
-    const engine = slot.engine === "claude" ? "claude" : "agy", model = trimStr(slot.model, 80);
+    const engine = slot.engine === "claude" ? "claude" : "agy", model = trimText(slot.model, 80);
     if (!validModel(engine, model, agy)) return bad(c, `Seviye ${l}: bilinmeyen model "${model}"`);
     nextTeam[String(l)] = { engine, model };
   }
   const mgr = b.manager as { model?: unknown } | undefined;
-  const mgrModel = trimStr(mgr?.model, 40);
+  const mgrModel = trimText(mgr?.model, 40);
   if (mgrModel && !CLAUDE_ALIASES.includes(mgrModel)) return bad(c, "Üst ajan modeli: haiku, sonnet veya opus olmalı (isteğe bağlı efor eki: -low, -medium, -high, -xhigh, -max).");
   const par = Number(b.parallel);
   if (b.parallel !== undefined && !(Number.isInteger(par) && par >= 0 && par <= 6)) return bad(c, "Paralel işçi sayısı 0–6 olmalı (0 = duraklat).");

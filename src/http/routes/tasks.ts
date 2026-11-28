@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import * as z from "zod/v4";
-import { f, json, readJson, type Env } from "../body.js";
+import { bad, f, json, readJson, trimText, type Env } from "../body.js";
 import { HUMAN, PRIORITIES, act } from "../runtime.js";
 import { TASK_STATUSES, depsCreateCycle, readState, removeTask, type TaskStatus } from "../../store.js";
 import { abandonTaskRuns } from "../../dispatcher.js";
@@ -33,8 +33,6 @@ const TaskUpdateBody = z.object({
   model: f.any(),
   assignee: f.any()
 });
-
-const bad = (c: Parameters<typeof json>[0], msg: string) => json(c, 400, { error: msg });
 
 export const tasksRoutes = new Hono<Env>();
 
@@ -115,9 +113,9 @@ tasksRoutes.post("/api/task/:id{[0-9]+}", async c => {
     const cyc = depsCreateCycle(st.tasks, id, depIds);
     if (cyc !== null) return bad(c, "Bu bağımlılık döngü oluşturur (#" + cyc + ").");
   }
-  const hasTeam = typeof b.team === "string", teamV = hasTeam ? (b.team as string).trim().slice(0, 40) : "";
+  const hasTeam = typeof b.team === "string", teamV = trimText(b.team, 40);
   if (hasTeam && teamV && !(await readState()).teams[teamV]) return bad(c, "Bilinmeyen takım: " + teamV);
-  const hasModel = typeof b.model === "string", modelV = hasModel ? (b.model as string).trim().slice(0, 90) : "";
+  const hasModel = typeof b.model === "string", modelV = trimText(b.model, 90);
   if (hasModel && modelV) {
     const q = parseQualified(modelV);
     if (!q || !validModel(q.engine, q.model, await refreshModels(HUMAN))) return bad(c, "Bilinmeyen model: " + modelV);
@@ -134,7 +132,7 @@ tasksRoutes.post("/api/task/:id{[0-9]+}", async c => {
     if (hasTeam) { if (teamV) t.team = teamV; else delete t.team; }
     if (hasDeps) { if (depIds.length) t.dependsOn = depIds; else delete t.dependsOn; }
     if (hasSkills) { if (skillNames.length) t.skills = skillNames; else delete t.skills; }
-    if (typeof b.assignee === "string") t.assignee = b.assignee.trim().slice(0, 64) || null;
+    if (typeof b.assignee === "string") t.assignee = trimText(b.assignee, 64) || null;
     if (note) t.log.push({ by: HUMAN, at: new Date().toISOString(), note });
     t.updatedAt = new Date().toISOString();
     return true;

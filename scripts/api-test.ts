@@ -30,6 +30,7 @@ interface ReqOpts {
   headers?: Record<string, string>;
   body?: string | Buffer;
   json?: unknown;
+  noHost?: boolean;
 }
 
 interface Resp {
@@ -71,7 +72,7 @@ const RESET_CODES = new Set(["ECONNRESET", "EPIPE", "ECONNABORTED"]);
 function reqOnce(port: number, method: string, rawPath: string, opts: ReqOpts | undefined, pauseFirstMs: number): Promise<Resp> {
   return new Promise((resolve, reject) => {
     const headers: Record<string, string> = { ...(opts?.headers ?? {}) };
-    if (!hasHeader(headers, "host")) headers.Host = `127.0.0.1:${port}`;
+    if (!opts?.noHost && !hasHeader(headers, "host")) headers.Host = `127.0.0.1:${port}`;
 
     let buf: Buffer | undefined;
     if (opts?.json !== undefined) {
@@ -90,7 +91,15 @@ function reqOnce(port: number, method: string, rawPath: string, opts: ReqOpts | 
     const finish = (v: Resp) => { if (!done) { done = true; resolve(v); } };
     const fail = (e: Error) => { if (!done) { done = true; reject(e); } };
 
-    const r = http.request({ host: "127.0.0.1", port, method, path: rawPath, headers, agent: false });
+    const r = http.request({
+      host: "127.0.0.1",
+      port,
+      method,
+      path: rawPath,
+      headers,
+      agent: false,
+      ...(opts?.noHost ? { setHost: false } : {})
+    });
     r.setTimeout(45_000, () => r.destroy(new Error(`Request timed out: ${method} ${rawPath}`)));
 
     r.on("response", res => {
@@ -297,7 +306,7 @@ try {
     assert.equal(st.json.settings.paused, true);
   });
 
-  // Guards (G1–G10)
+  // Guards (G1–G11)
   await test("G1", async () => {
     const r = await req("GET", "/api/state", { headers: { Host: "evil:1" } });
     assertPlain(r, 403, "bad host", "G1");
@@ -358,6 +367,11 @@ try {
     assertHtml404(r1, "G10 GET /api/task");
     const r2 = await req("POST", "/api/state", { json: {} });
     assertHtml404(r2, "G10 POST /api/state");
+  });
+
+  await test("G11", async () => {
+    const r = await req("GET", "/api/state", { noHost: true });
+    assertPlain(r, 403, "bad host", "G11");
   });
 
   // Web routes (W1–W6)

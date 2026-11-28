@@ -2,7 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { Hono } from "hono";
 import * as z from "zod/v4";
-import { f, json, readJson, type Env } from "../body.js";
+import { bad, f, json, readJson, trimText, type Env } from "../body.js";
 import { FILE_RE, MAX_UPLOAD, PROJECT_RE, act } from "../runtime.js";
 import { longPath, readState, type DraftTeam, type InterviewDraft } from "../../store.js";
 import { inboxDir, isRunning, listRequirementFiles, startInterviewTurn, startPlan, stopRun } from "../../dispatcher.js";
@@ -75,8 +75,6 @@ const ProjectInterviewCancelBody = z.object({
   name: f.text(60)
 });
 
-const bad = (c: Parameters<typeof json>[0], msg: string) => json(c, 400, { error: msg });
-
 async function isGitRepo(dir: string): Promise<boolean> {
   try { await fs.stat(path.join(dir, ".git")); return true; } catch { return false; }
 }
@@ -126,8 +124,8 @@ projectsRoutes.post("/api/project/brief", async c => {
   const ok = await act(s => {
     const p = s.projects[b.name];
     if (!p) return false;
-    if (typeof b.brief === "string") { const v = b.brief.trim().slice(0, 8000); if (v) p.brief = v; else delete p.brief; }
-    if (typeof b.conventions === "string") { const v = b.conventions.trim().slice(0, 4000); if (v) p.conventions = v; else delete p.conventions; }
+    if (typeof b.brief === "string") { const v = trimText(b.brief, 8000); if (v) p.brief = v; else delete p.brief; }
+    if (typeof b.conventions === "string") { const v = trimText(b.conventions, 4000); if (v) p.conventions = v; else delete p.conventions; }
     return true;
   });
   return ok ? json(c, 200, { ok: true }) : json(c, 404, { error: "project not found" });

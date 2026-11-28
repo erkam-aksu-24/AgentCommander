@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import * as z from "zod/v4";
-import { f, json, readJson, type Env } from "../body.js";
+import { bad, f, json, readJson, type Env } from "../body.js";
 import { DISPLAY_NAME, act } from "../runtime.js";
 import { readState } from "../../store.js";
 import { appendChannel, bridgeOwner, checkTeam, ensureBridge, readBridge } from "../../teams.js";
@@ -25,8 +25,6 @@ const BridgeSayBody = z.object({
   b: f.text(40),
   text: f.text(1500)
 });
-
-const bad = (c: Parameters<typeof json>[0], msg: string) => json(c, 400, { error: msg });
 
 export const teamsRoutes = new Hono<Env>();
 

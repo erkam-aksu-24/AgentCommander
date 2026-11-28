@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import * as z from "zod/v4";
-import { f, json, readJson, type Env } from "../body.js";
+import { bad, f, json, readJson, type Env } from "../body.js";
 import { PREVIEW_PORT, preview } from "../runtime.js";
 import { readState } from "../../store.js";
 import { fileDiff, listChanges, previewInfo, resolveSource } from "../../changes.js";
@@ -8,8 +8,6 @@ import { fileDiff, listChanges, previewInfo, resolveSource } from "../../changes
 const PreviewSelectBody = z.object({
   src: f.text(80)
 });
-
-const bad = (c: Parameters<typeof json>[0], msg: string) => json(c, 400, { error: msg });
 
 export const liveRoutes = new Hono<Env>();
 
