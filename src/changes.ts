@@ -28,7 +28,7 @@ function git(cwd: string, args: string[]): Promise<string> {
 const exists = async (p: string) => { try { await fs.stat(p); return true; } catch { return false; } };
 const isGit = async (dir: string) => { try { await git(dir, ["rev-parse", "--is-inside-work-tree"]); return true; } catch { return false; } };
 
-export async function resolveSource(s: State, src: string): Promise<Source | { error: string }> {
+export async function resolveSource(s: Pick<State, "projects" | "runs">, src: string): Promise<Source | { error: string }> {
   const m = /^(proj|run):(.+)$/.exec(src);
   if (!m) return { error: "Geçersiz kaynak." };
   if (m[1] === "proj") {

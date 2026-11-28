@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import * as z from "zod/v4";
 import { bad, f, json, readJson, text, trimText, type Env } from "../body.js";
-import { BUILD_ID, DISPLAY_NAME, HUMAN, VERSION, act, cpuPct, viewer } from "../runtime.js";
-import { COLLAB_DIR, LEVELS, readState, type Engine } from "../../store.js";
+import { BUILD_ID, DISPLAY_NAME, HUMAN, VERSION, actStore, cpuPct, viewer } from "../runtime.js";
+import { COLLAB_DIR, LEVELS, type Engine } from "../../store.js";
 import { abandonTaskRuns, isRunning, managerActive, startPlan, stopAll, stopRun } from "../../dispatcher.js";
 import { CLAUDE_ALIASES, allQualified, refreshModels, validModel } from "../../models.js";
 import { pickFolder } from "../../folderpick.js";
@@ -10,7 +10,7 @@ import { sttStart, sttStatus, sttStop, transcribe } from "../../stt.js";
 import { ensureAgyContext7 } from "../../context7.js";
 import { syncClaudeSkills } from "../../skillsync.js";
 import { addMessage, memoryKey, setChatFrom } from "../../chat.js";
-import { storeOf } from "../../db/json/store.js";
+import { read } from "../../db/tx.js";
 
 const PauseBody = z.object({
   mode: f.any()
@@ -76,12 +76,18 @@ const fold = (v: string) => v.toLowerCase().replace(/ı/g, "i").replace(/ö/g, "
 async function runCommand(cmdText: string, project?: string): Promise<{ text: string; clear?: boolean; toManager?: string; skill?: string }> {
   const m = /^\/(\S+)\s*([\s\S]*)$/.exec(cmdText.trim());
   const cmd = fold(m?.[1] ?? ""), arg = (m?.[2] ?? "").trim();
-  const s = await readState();
+  const s = await read(st => ({
+    settings: st.settings.get(),
+    tasks: st.tasks.list(),
+    runs: st.runs.list({ status: "running" }),
+    projects: Object.keys(st.projects.all()),
+    skills: Object.keys(st.skills.all())
+  }));
   switch (cmd) {
     case "yardim": case "help": case "?": return { text: COMMAND_HELP };
     case "durum": case "status": {
       const by = (st: string) => s.tasks.filter(t => t.status === st).length;
-      const running = s.runs.filter(r => r.kind === "worker" && r.status === "running" && isRunning(r.id));
+      const running = s.runs.filter(r => r.kind === "worker" && isRunning(r.id));
       const blocked = s.tasks.filter(t => t.status === "blocked").slice(0, 6).map(t => `#${t.id} ${t.title.slice(0, 50)}`);
       return { text: [
         `Durum: ${s.settings.paused ? "DURAKLATILMIŞ" : "çalışıyor"} · üst ajan ${s.settings.manager.model} · paralel ${s.settings.parallel}`,
@@ -92,48 +98,81 @@ async function runCommand(cmdText: string, project?: string): Promise<{ text: st
     }
     case "duraklat": case "pause": {
       const now = ["simdi", "now"].includes(fold(arg));
-      await act(st => { st.settings.paused = true; st.settings.pausedAt = new Date().toISOString(); });
+      await actStore(st => {
+        const settings = st.settings.get();
+        settings.paused = true;
+        settings.pausedAt = new Date().toISOString();
+        st.settings.set(settings);
+      });
       let stopped = 0;
-      if (now) for (const r of s.runs) if (r.status === "running" && isRunning(r.id)) { stopRun(r.id); stopped++; }
+      if (now) {
+        const running = await read(st => st.runs.list({ status: "running" }));
+        for (const r of running) if (isRunning(r.id)) { stopRun(r.id); stopped++; }
+      }
       return { text: now ? `Duraklatıldı; ${stopped} çalışma durduruldu, görevler yapılacaklara döndü.` : "Duraklatıldı: yeni iş başlamayacak; çalışanlar bitince duracak." };
     }
     case "devam": case "resume": {
-      await act(st => { st.settings.paused = false; delete st.settings.pausedAt; });
+      await actStore(st => {
+        const settings = st.settings.get();
+        settings.paused = false;
+        delete settings.pausedAt;
+        st.settings.set(settings);
+      });
       return { text: "Devam edildi: kaldığı yerden sürüyor." };
     }
     case "planla": case "plan": {
-      if (!arg) return { text: "Kullanım: /planla <proje>. Projeler: " + (Object.keys(s.projects).join(", ") || "yok") };
+      if (!arg) return { text: "Kullanım: /planla <proje>. Projeler: " + (s.projects.join(", ") || "yok") };
       const r = await startPlan(arg);
       return { text: r.ok ? `"${arg}" için plan başlatıldı.` : "Plan başlatılamadı: " + r.error };
     }
     case "triyaj": case "triage": {
-      const n = await act(st => { let c = 0; for (const t of st.tasks) if (t.status === "blocked") { t.triages = 0; delete t.triagedLog; c++; } return c; });
+      const n = await actStore(st => {
+        const blocked = st.tasks.list({ status: "blocked" });
+        for (const t of blocked) st.tasks.update(t.id, { triages: 0, triagedLog: undefined });
+        return blocked.length;
+      });
       return { text: n ? `${n} engelli görev üst ajana yeniden inceletilecek (duraklatılmış değilse birkaç saniye içinde).` : "Engelli görev yok." };
     }
     case "yeniden": case "reopen": {
       const id = Number(arg);
       if (!Number.isInteger(id) || !s.tasks.some(t => t.id === id)) return { text: "Kullanım: /yeniden <görev no>" };
       abandonTaskRuns(id);
-      await act(st => { const t = st.tasks.find(x => x.id === id)!; t.status = "todo"; t.assignee = null; t.attemptsSince = st.nextRunId; t.updatedAt = new Date().toISOString(); t.log.push({ by: HUMAN, at: new Date().toISOString(), note: "Komutla yeniden açıldı." }); });
+      await actStore(st => {
+        const now = new Date().toISOString();
+        st.tasks.update(id, { status: "todo", assignee: null, attemptsSince: st.runs.nextId(), updatedAt: now });
+        st.tasks.addLog(id, { by: HUMAN, at: now, note: "Komutla yeniden açıldı." });
+      });
       return { text: `#${id} yeniden açıldı.` };
     }
     case "not": case "note": {
       const nm = /^(\d+)\s+([\s\S]+)$/.exec(arg);
       if (!nm || !s.tasks.some(t => t.id === Number(nm[1]))) return { text: "Kullanım: /not <görev no> <metin>" };
       const id = Number(nm[1]), note = nm[2]!.slice(0, 2000);
-      await act(st => { const t = st.tasks.find(x => x.id === id)!; t.log.push({ by: HUMAN, at: new Date().toISOString(), note }); t.updatedAt = new Date().toISOString(); });
+      await actStore(st => {
+        const now = new Date().toISOString();
+        st.tasks.addLog(id, { by: HUMAN, at: now, note });
+        st.tasks.update(id, { updatedAt: now });
+      });
       return { text: `#${id} görevine not eklendi.` };
     }
     case "model": {
       const a = fold(arg);
       if (!CLAUDE_ALIASES.includes(a)) return { text: "Kullanım: /model <haiku|sonnet|opus>[-low|-medium|-high|-xhigh|-max] (ör. opus-high). Şu an: " + s.settings.manager.model };
-      await act(st => { st.settings.manager.model = a; });
+      await actStore(st => {
+        const settings = st.settings.get();
+        settings.manager.model = a;
+        st.settings.set(settings);
+      });
       return { text: `Üst ajan modeli: ${a}` };
     }
     case "dil": case "lang": {
       const a = fold(arg);
       if (a !== "tr" && a !== "en") return { text: "Kullanım: /dil <tr|en>. Şu an: " + s.settings.language };
-      await act(st => { st.settings.language = a as "tr" | "en"; });
+      await actStore(st => {
+        const settings = st.settings.get();
+        settings.language = a as "tr" | "en";
+        st.settings.set(settings);
+      });
       return { text: a === "tr" ? "Çıktı dili: Türkçe" : "Output language: English" };
     }
     case "senkronla": case "sync": case "esitle": {
@@ -152,7 +191,7 @@ async function runCommand(cmdText: string, project?: string): Promise<{ text: st
         toManager: `[/compact] Şu ana kadarki konuşmamızı, projenin durumunu, aldığımız kararları ve açık işleri özetle. Özeti collab_write_note ile key="${memKey}" (append=false) olarak yaz: kısa, maddeli, en fazla 3000 karakter. Sonra bana tek cümlelik bir yanıt ver.` };
     }
     default: {
-      const real = Object.keys(s.skills).find(n => n.toLowerCase() === (m?.[1] ?? "").toLowerCase());
+      const real = s.skills.find(n => n.toLowerCase() === (m?.[1] ?? "").toLowerCase());
       if (real) return { text: "", skill: real, toManager: cmdText.trim() }; // a library skill: the message goes to the manager
       return { text: `Bilinmeyen komut: /${cmd || "?"}. Komutlar için /yardim yazın; beceriler için / yazınca listelenir.` };
     }
@@ -163,7 +202,7 @@ export const systemRoutes = new Hono<Env>();
 
 systemRoutes.get("/api/state", async c => {
   if (c.req.query("panel") !== undefined) viewer.polled(); // only the open panel counts (the launcher's own checks do not)
-  const s = await readState();
+  const s = await read(st => st.snapshot());
   const running = s.runs.filter(r => r.status === "running" && isRunning(r.id)).map(r => r.id);
   return json(c, 200, { dir: COLLAB_DIR, me: HUMAN, displayName: DISPLAY_NAME, version: VERSION, buildId: BUILD_ID, cpu: cpuPct(), now: Date.now(), running, managerBusy: managerActive(), ...s });
 });
@@ -206,28 +245,32 @@ systemRoutes.post("/api/transcribe", async c => { // raw recorded audio from the
 systemRoutes.post("/api/pause", async c => {
   const b = await readJson(c, PauseBody);
   const now = b.mode === "now";
-  await act(s => {
-    s.settings.paused = true;
-    s.settings.pausedAt = new Date().toISOString();
-    addMessage(storeOf(s), {
+  await actStore(st => {
+    const settings = st.settings.get();
+    settings.paused = true;
+    settings.pausedAt = new Date().toISOString();
+    st.settings.set(settings);
+    addMessage(st, {
       from: "dispatcher",
       to: "all",
       text: now ? "Duraklatıldı: çalışan işler durduruldu, yapılacaklara döndü." : "Duraklatıldı: yeni iş başlamayacak; çalışanlar bitince duracak."
     });
   });
   if (now) {
-    const s = await readState();
-    for (const r of s.runs) if (r.status === "running" && isRunning(r.id)) stopRun(r.id);
+    const running = await read(st => st.runs.list({ status: "running" }));
+    for (const r of running) if (isRunning(r.id)) stopRun(r.id);
   }
   return json(c, 200, { ok: true });
 });
 
 systemRoutes.post("/api/resume", async c => {
   await readJson(c, ResumeBody);
-  await act(s => {
-    s.settings.paused = false;
-    delete s.settings.pausedAt;
-    addMessage(storeOf(s), { from: "dispatcher", to: "all", text: "Devam edildi: kaldığı yerden sürüyor." });
+  await actStore(st => {
+    const settings = st.settings.get();
+    settings.paused = false;
+    delete settings.pausedAt;
+    st.settings.set(settings);
+    addMessage(st, { from: "dispatcher", to: "all", text: "Devam edildi: kaldığı yerden sürüyor." });
   });
   return json(c, 200, { ok: true });
 });
@@ -236,19 +279,18 @@ systemRoutes.post("/api/command", async c => {
   const b = await readJson(c, CommandBody);
   if (!b.text.startsWith("/")) return bad(c, "Komut / ile başlamalı.");
   const project = b.project || undefined;
-  if (project && !Object.hasOwn((await readState()).projects, project)) return bad(c, `Bilinmeyen proje: ${project}`);
+  if (project && !(await read(st => !!st.projects.get(project)))) return bad(c, `Bilinmeyen proje: ${project}`);
   const reply = await runCommand(b.text, project);
   const scope = project ? { project } : {};
   if (reply.skill) { // /<skill-name> ...: the user's own message goes to the manager, which applies the skill
-    await act(s => { addMessage(storeOf(s), { from: HUMAN, to: "manager", text: reply.toManager!, ...scope }); });
+    await actStore(st => { addMessage(st, { from: HUMAN, to: "manager", text: reply.toManager!, ...scope }); });
     return json(c, 200, { ok: true, skill: reply.skill });
   }
-  await act(s => {
-    const st = storeOf(s);
+  await actStore(st => {
     addMessage(st, { from: HUMAN, to: "dispatcher", text: b.text, ...scope });
     addMessage(st, { from: "dispatcher", to: "all", text: reply.text, ...scope });
     if (reply.toManager) addMessage(st, { from: HUMAN, to: "manager", text: reply.toManager, ...scope });
-    if (reply.clear) setChatFrom(st, project ?? null, s.nextMessageId);
+    if (reply.clear) setChatFrom(st, project ?? null, st.messages.nextId());
   });
   return json(c, 200, { ok: true });
 });
@@ -264,8 +306,8 @@ systemRoutes.post("/api/message", async c => {
   const to = b.to || "all";
   if (!b.text) return bad(c, "text required");
   const project = b.project || undefined;
-  if (project && !Object.hasOwn((await readState()).projects, project)) return bad(c, `Bilinmeyen proje: ${project}`);
-  const id = await act(s => addMessage(storeOf(s), { from: HUMAN, to, text: b.text, ...(project ? { project } : {}) }).id);
+  if (project && !(await read(st => !!st.projects.get(project)))) return bad(c, `Bilinmeyen proje: ${project}`);
+  const id = await actStore(st => addMessage(st, { from: HUMAN, to, text: b.text, ...(project ? { project } : {}) }).id);
   return json(c, 200, { ok: true, id });
 });
 
@@ -300,18 +342,20 @@ systemRoutes.post("/api/settings", async c => {
   }
   const permRaw = b.permission, perm = (permRaw === "edits" || permRaw === "sandbox" || permRaw === "full") ? permRaw : undefined;
   if (permRaw && !perm) return bad(c, "İzin modu: edits, sandbox veya full.");
-  await act(s => {
-    Object.assign(s.settings.team, nextTeam);
-    if (mgrModel) s.settings.manager.model = mgrModel;
-    if (b.parallel !== undefined) s.settings.parallel = par;
-    if (b.autoReview !== undefined) s.settings.autoReview = b.autoReview;
-    if (b.worktrees !== undefined) s.settings.worktrees = b.worktrees;
-    if (perm) s.settings.permission = perm;
-    if (lang) s.settings.language = lang;
-    if (b.context7 !== undefined) s.settings.context7 = b.context7;
-    if (b.managerFigma !== undefined) { if (b.managerFigma) s.settings.managerFigma = true; else delete s.settings.managerFigma; }
-    if (sbxAllow) { if (sbxAllow.length) s.settings.sandboxAllow = sbxAllow; else delete s.settings.sandboxAllow; }
-    if (cmds) s.settings.managerCommands = cmds;
+  await actStore(st => {
+    const settings = st.settings.get();
+    Object.assign(settings.team, nextTeam);
+    if (mgrModel) settings.manager.model = mgrModel;
+    if (b.parallel !== undefined) settings.parallel = par;
+    if (b.autoReview !== undefined) settings.autoReview = b.autoReview;
+    if (b.worktrees !== undefined) settings.worktrees = b.worktrees;
+    if (perm) settings.permission = perm;
+    if (lang) settings.language = lang;
+    if (b.context7 !== undefined) settings.context7 = b.context7;
+    if (b.managerFigma !== undefined) { if (b.managerFigma) settings.managerFigma = true; else delete settings.managerFigma; }
+    if (sbxAllow) { if (sbxAllow.length) settings.sandboxAllow = sbxAllow; else delete settings.sandboxAllow; }
+    if (cmds) settings.managerCommands = cmds;
+    st.settings.set(settings);
   });
   if (b.context7 !== undefined) { // keep the Antigravity CLI's own MCP list in step with the switch
     const r = await ensureAgyContext7(b.context7);
