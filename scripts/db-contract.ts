@@ -151,6 +151,16 @@ it("a write or read started inside another write or read is rejected", async b =
   assert.equal(await b.read(() => 2), 2, "backend still usable");
 });
 
+it("many reads and writes started at once in one process all succeed", async b => {
+  const jobs: Promise<unknown>[] = [];
+  for (let i = 0; i < 20; i++) {
+    jobs.push(b.write("w" + i, undefined, st => st.messages.insert(newMsg({ text: "c" + i }))));
+    jobs.push(b.read(st => st.messages.query().length));
+  }
+  await Promise.all(jobs);
+  await b.read(st => assert.deepEqual(st.messages.query().map(m => m.id), Array.from({ length: 20 }, (_, i) => i + 1)));
+});
+
 it("write marks the actor seen; read does not", async b => {
   await b.write("alice", "worker", () => undefined);
   await b.write("bob", undefined, () => undefined);
