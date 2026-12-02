@@ -1,5 +1,8 @@
 /** Engine status checks (cached 60 s) and login windows (one open window per engine). */
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { resolveCodexJs } from "./codex.js";
 import { getEngine } from "./index.js";
 import type { EngineStatus } from "./types.js";
 
@@ -14,11 +17,15 @@ const logins = new Set<string>();
 
 /**
  * Command that shows `exe args` in a new visible console window. Windows: `cmd.exe /d /c start "<title>" /wait "<exe>" args…`,
- * where /wait keeps cmd.exe alive until the window closes, so the panel knows when the login window is gone. Elsewhere: the command itself.
+ * where /wait keeps cmd.exe alive until the window closes, so the panel knows when the login window is gone.
+ * `start` would run a .cmd shim under `cmd /K` and keep the window open after the login ends, so a shim with a known JS entry
+ * (the one Codex runs use) is started as node + that entry instead. Elsewhere: the command itself.
  */
 export function consoleCommand(exe: string, args: string[]): { cmd: string; args: string[] } {
   if (process.platform !== "win32") return { cmd: exe, args };
-  return { cmd: "cmd.exe", args: ["/d", "/c", "start", `"${LOGIN_TITLE}"`, "/wait", `"${exe}"`, ...args] };
+  const js = resolveCodexJs(exe);
+  const target = js ? [process.execPath, js] : [exe];
+  return { cmd: "cmd.exe", args: ["/d", "/c", "start", `"${LOGIN_TITLE}"`, "/wait", ...target.map(t => `"${t}"`), ...args] };
 }
 
 /** Runs the login command in its own console. The panel never reads its input or output; it only waits for it to end. */
@@ -42,7 +49,11 @@ export function engineStatus(id: string, force = false): Promise<EngineStatus> {
   if (!engine) return Promise.resolve({ state: "missing" });
   const hit = cache.get(id);
   if (hit && !force && !logins.has(id) && Date.now() - hit.at < STATUS_TTL_MS) return hit.status;
-  const status = engine.status();
+  // A failed check is a status, never a cached rejection: no exe means "missing", anything else "logged-out".
+  const status = engine.status().catch((): EngineStatus => {
+    const exe = engine.exe();
+    return path.isAbsolute(exe) && !existsSync(exe) ? { state: "missing" } : { state: "logged-out" };
+  });
   cache.set(id, { at: Date.now(), status });
   return status;
 }

@@ -719,9 +719,27 @@ if (!process.argv.includes("--capture")) {
   }
 
   if (process.platform === "win32") {
-    assert.deepEqual(consoleCommand("C:\\p q\\codex.cmd", ["login"]), {
-      cmd: "cmd.exe",
-      args: ["/d", "/c", "start", '"AgentCommander giriş"', "/wait", '"C:\\p q\\codex.cmd"', "login"]
+    const q = (t: string) => `"${t}"`;
+    const head = ["/d", "/c", "start", '"AgentCommander giriş"', "/wait"];
+    // an .exe with spaces in its path runs as is
+    assert.deepEqual(consoleCommand("C:\p q\claude.exe", ["auth", "login"]), {
+      cmd: "cmd.exe", args: [...head, '"C:\p q\claude.exe"', "auth", "login"]
+    });
+    // a .cmd shim with a package entry runs as node + that entry, so the window closes when the login ends
+    const shimDir = path.join(os.tmpdir(), `shim dir-${process.pid}`);
+    const js = path.join(shimDir, "node_modules", "@openai", "codex", "bin", "codex.js");
+    mkdirSync(path.dirname(js), { recursive: true });
+    writeFileSync(js, "");
+    try {
+      assert.deepEqual(consoleCommand(path.join(shimDir, "codex.cmd"), ["login"]), {
+        cmd: "cmd.exe", args: [...head, q(process.execPath), q(js), "login"]
+      });
+    } finally {
+      rmSync(shimDir, { recursive: true, force: true });
+    }
+    // a shim without an entry stays as it is
+    assert.deepEqual(consoleCommand("C:\p q\codex.cmd", ["login"]), {
+      cmd: "cmd.exe", args: [...head, '"C:\p q\codex.cmd"', "login"]
     });
   }
 
@@ -761,6 +779,16 @@ if (!process.argv.includes("--capture")) {
     assert.equal(await startLogin("fake-missing"), "missing", "a missing tool does not leave the slot busy");
     assert.equal(await startLogin("ghost"), "unknown");
     assert.equal(opened.length, 2);
+
+    // a status() that rejects resolves to a status and is not cached as a rejection
+    let boom = 0;
+    const failing = { ...base, id: "fake-fail", exe: () => "tool-on-path", status: async (): Promise<never> => { boom++; throw new Error("boom"); } };
+    const failingGone = { ...base, id: "fake-fail-gone", exe: () => path.join(gone, "x.exe"), status: async (): Promise<never> => { throw new Error("boom"); } };
+    setEnginesForTest([failing, failingGone]);
+    assert.deepEqual(await engineStatus("fake-fail"), { state: "logged-out" });
+    assert.deepEqual(await engineStatus("fake-fail-gone"), { state: "missing" });
+    await engineStatus("fake-fail");
+    assert.equal(boom, 1, "the failed result is cached as a plain status");
   } finally {
     setEnginesForTest(null);
     setLoginLauncherForTest(null);

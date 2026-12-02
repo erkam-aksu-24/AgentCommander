@@ -29,7 +29,7 @@ if (process.env.COLLAB_FAKE_ENGINES === "1") {
     run: () => { throw new Error("fake engine"); },
     status: async () => ({ state })
   });
-  setEnginesForTest([...listEngines(), fake("fake-ready", "ready"), fake("fake-missing", "missing")]);
+  setEnginesForTest([...listEngines(), fake("fake-ready", "ready"), fake("fake-missing", "missing"), { ...fake("fake-fail", "ready"), exe: () => "tool-on-path", status: async () => { throw new Error("status check failed"); } }]);
   setLoginLauncherForTest(() => undefined);
 }
 

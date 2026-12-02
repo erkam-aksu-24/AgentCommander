@@ -1027,6 +1027,7 @@ try {
     const byId = new Map<string, any>(r.json.engines.map((e: { id: string }) => [e.id, e]));
     assert.equal(byId.get("fake-ready")?.state, "ready");
     assert.equal(byId.get("fake-missing")?.state, "missing");
+    assert.equal(byId.get("fake-fail")?.state, "logged-out", "E1 a failed status check is a status, not a failed list");
     for (const id of ["claude", "agy", "codex"]) assert.equal(byId.get(id)?.state, "missing", `E1 ${id} state`);
     const cl = byId.get("claude");
     assert.equal(cl.label, "Claude Code");
