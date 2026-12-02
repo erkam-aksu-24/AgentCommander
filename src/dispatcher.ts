@@ -17,7 +17,8 @@ import { COLLAB_DIR, type Message, type Permission, type Project, type Run, type
 import { APP_DIR, addMessage, chatContext, memoryKey, messagesFor, setChatFrom } from "./chat.js";
 import type { Store } from "./db/api.js";
 import { read, write } from "./db/tx.js";
-import { agyPath, claudePath, refreshModels, resolveRoute, splitClaude, type Route } from "./models.js";
+import { agyPath, claudePath, refreshModels, resolveRoute, type Route } from "./models.js";
+import { getEngine, type RunRequest } from "./engines/index.js";
 import { planPrompt, reviewPrompt, workerPrompt, chatPrompt, triagePrompt, interviewPrompt, invokedSkillsBlock, figmaBlock, type BridgeCtx, type WorkerTeamCtx } from "./prompts.js";
 import { INTERVIEW_SCHEMA, MAX_TURNS, readManagerJson, skillCatalog, validateTurn } from "./interview.js";
 import { loadWorkerSkills, loadSkillsForManager, migrateLegacySkills, skillDir, readSkillContent } from "./skills.js";
@@ -98,27 +99,20 @@ export function engineArgs(
   manager?: { mcpConfig: string; addDirs: string[]; commands: string[]; context7?: boolean; figma?: boolean }, addDirs: string[] = [], ctx7?: Ctx7Files, agySettings?: string,
   interview?: { schema: string }
 ): { args: string[]; stdin?: string } {
-  if (r.engine === "claude") {
-    const { model, effort } = splitClaude(r.model);
-    if (interview) {
-      return {
-        args: ["-p", "--model", model, ...(effort ? ["--effort", effort] : []), "--no-session-persistence", "--output-format", "json", "--json-schema", interview.schema, "--tools", "", "--setting-sources", "", "--disable-slash-commands", "--strict-mcp-config"],
-        stdin: prompt
-      };
-    }
-    const args = ["-p", prompt, "--model", model, ...(effort ? ["--effort", effort] : []), "--no-session-persistence", "--output-format", "text"];
-    if (manager) {
-      args.push("--permission-mode", "acceptEdits", "--mcp-config", manager.mcpConfig, "--strict-mcp-config",
-        "--allowedTools", "mcp__collab", ...(manager.context7 ? ["mcp__context7"] : []), ...(manager.figma ? [FIGMA_TOOLS] : []), ...manager.commands.map(c => `Bash(${c}:*)`), "--disallowedTools", "PowerShell", ...(manager.addDirs.length ? ["--add-dir", ...manager.addDirs] : []));
-    } else {
-      args.push(...(permission === "full" ? ["--dangerously-skip-permissions"] : ["--permission-mode", "acceptEdits"]));
-      if (ctx7) args.push("--mcp-config", ctx7.claudeConfig, "--strict-mcp-config", "--allowedTools", "mcp__context7");
-      if (addDirs.length) args.push("--add-dir", ...addDirs);
-    }
-    return { args };
-  }
-  const perm = permission === "full" ? ["--dangerously-skip-permissions"] : permission === "sandbox" ? ["--sandbox"] : ["--mode", "accept-edits"];
-  return { args: ["--model", r.model, ...perm, "--print-timeout", `${RUN_TIMEOUT_S}s`, ...addDirs.flatMap(d => ["--add-dir", d]), ...(agySettings ? ["--settings", agySettings] : []), "-p", prompt] };
+  const req: RunRequest = interview
+    ? { kind: "interview", model: r.model, prompt, cwd: "", permission, addDirs: [], schema: interview.schema }
+    : manager
+      ? {
+          kind: "manager", model: r.model, prompt, cwd: "", permission, addDirs: manager.addDirs,
+          mcp: {
+            configFile: manager.mcpConfig, servers: {},
+            allowTools: ["mcp__collab", ...(manager.context7 ? ["mcp__context7"] : []), ...(manager.figma ? [FIGMA_TOOLS] : [])]
+          },
+          managerCommands: manager.commands
+        }
+      : { kind: "worker", model: r.model, prompt, cwd: "", permission, addDirs, ctx7, agySettings };
+  const { args, stdin } = getEngine(r.engine)!.buildArgs(req);
+  return stdin !== undefined ? { args, stdin } : { args };
 }
 
 function spawnEngine(

@@ -1,0 +1,1282 @@
+[
+  {
+    "name": "worker/claude/sonnet/edits/plain",
+    "input": {
+      "engine": "claude",
+      "model": "sonnet",
+      "prompt": "PROMPT",
+      "permission": "edits"
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "sonnet",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--permission-mode",
+        "acceptEdits"
+      ]
+    }
+  },
+  {
+    "name": "worker/claude/sonnet/edits/addDirs",
+    "input": {
+      "engine": "claude",
+      "model": "sonnet",
+      "prompt": "PROMPT",
+      "permission": "edits",
+      "addDirs": [
+        "D:\\a",
+        "D:\\b"
+      ]
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "sonnet",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--permission-mode",
+        "acceptEdits",
+        "--add-dir",
+        "D:\\a",
+        "D:\\b"
+      ]
+    }
+  },
+  {
+    "name": "worker/claude/sonnet/edits/ctx7",
+    "input": {
+      "engine": "claude",
+      "model": "sonnet",
+      "prompt": "PROMPT",
+      "permission": "edits",
+      "ctx7": {
+        "claudeConfig": "C:\\c7.json",
+        "agySettings": "C:\\c7-agy.json"
+      }
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "sonnet",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--permission-mode",
+        "acceptEdits",
+        "--mcp-config",
+        "C:\\c7.json",
+        "--strict-mcp-config",
+        "--allowedTools",
+        "mcp__context7"
+      ]
+    }
+  },
+  {
+    "name": "worker/claude/sonnet/edits/agySettings",
+    "input": {
+      "engine": "claude",
+      "model": "sonnet",
+      "prompt": "PROMPT",
+      "permission": "edits",
+      "agySettings": "X:\\s.json"
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "sonnet",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--permission-mode",
+        "acceptEdits"
+      ]
+    }
+  },
+  {
+    "name": "worker/claude/sonnet/sandbox/plain",
+    "input": {
+      "engine": "claude",
+      "model": "sonnet",
+      "prompt": "PROMPT",
+      "permission": "sandbox"
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "sonnet",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--permission-mode",
+        "acceptEdits"
+      ]
+    }
+  },
+  {
+    "name": "worker/claude/sonnet/sandbox/addDirs",
+    "input": {
+      "engine": "claude",
+      "model": "sonnet",
+      "prompt": "PROMPT",
+      "permission": "sandbox",
+      "addDirs": [
+        "D:\\a",
+        "D:\\b"
+      ]
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "sonnet",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--permission-mode",
+        "acceptEdits",
+        "--add-dir",
+        "D:\\a",
+        "D:\\b"
+      ]
+    }
+  },
+  {
+    "name": "worker/claude/sonnet/sandbox/ctx7",
+    "input": {
+      "engine": "claude",
+      "model": "sonnet",
+      "prompt": "PROMPT",
+      "permission": "sandbox",
+      "ctx7": {
+        "claudeConfig": "C:\\c7.json",
+        "agySettings": "C:\\c7-agy.json"
+      }
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "sonnet",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--permission-mode",
+        "acceptEdits",
+        "--mcp-config",
+        "C:\\c7.json",
+        "--strict-mcp-config",
+        "--allowedTools",
+        "mcp__context7"
+      ]
+    }
+  },
+  {
+    "name": "worker/claude/sonnet/sandbox/agySettings",
+    "input": {
+      "engine": "claude",
+      "model": "sonnet",
+      "prompt": "PROMPT",
+      "permission": "sandbox",
+      "agySettings": "X:\\s.json"
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "sonnet",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--permission-mode",
+        "acceptEdits"
+      ]
+    }
+  },
+  {
+    "name": "worker/claude/sonnet/full/plain",
+    "input": {
+      "engine": "claude",
+      "model": "sonnet",
+      "prompt": "PROMPT",
+      "permission": "full"
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "sonnet",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--dangerously-skip-permissions"
+      ]
+    }
+  },
+  {
+    "name": "worker/claude/sonnet/full/addDirs",
+    "input": {
+      "engine": "claude",
+      "model": "sonnet",
+      "prompt": "PROMPT",
+      "permission": "full",
+      "addDirs": [
+        "D:\\a",
+        "D:\\b"
+      ]
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "sonnet",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--dangerously-skip-permissions",
+        "--add-dir",
+        "D:\\a",
+        "D:\\b"
+      ]
+    }
+  },
+  {
+    "name": "worker/claude/sonnet/full/ctx7",
+    "input": {
+      "engine": "claude",
+      "model": "sonnet",
+      "prompt": "PROMPT",
+      "permission": "full",
+      "ctx7": {
+        "claudeConfig": "C:\\c7.json",
+        "agySettings": "C:\\c7-agy.json"
+      }
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "sonnet",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--dangerously-skip-permissions",
+        "--mcp-config",
+        "C:\\c7.json",
+        "--strict-mcp-config",
+        "--allowedTools",
+        "mcp__context7"
+      ]
+    }
+  },
+  {
+    "name": "worker/claude/sonnet/full/agySettings",
+    "input": {
+      "engine": "claude",
+      "model": "sonnet",
+      "prompt": "PROMPT",
+      "permission": "full",
+      "agySettings": "X:\\s.json"
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "sonnet",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--dangerously-skip-permissions"
+      ]
+    }
+  },
+  {
+    "name": "worker/claude/opus-high/edits/plain",
+    "input": {
+      "engine": "claude",
+      "model": "opus-high",
+      "prompt": "PROMPT",
+      "permission": "edits"
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "opus",
+        "--effort",
+        "high",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--permission-mode",
+        "acceptEdits"
+      ]
+    }
+  },
+  {
+    "name": "worker/claude/opus-high/edits/addDirs",
+    "input": {
+      "engine": "claude",
+      "model": "opus-high",
+      "prompt": "PROMPT",
+      "permission": "edits",
+      "addDirs": [
+        "D:\\a",
+        "D:\\b"
+      ]
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "opus",
+        "--effort",
+        "high",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--permission-mode",
+        "acceptEdits",
+        "--add-dir",
+        "D:\\a",
+        "D:\\b"
+      ]
+    }
+  },
+  {
+    "name": "worker/claude/opus-high/edits/ctx7",
+    "input": {
+      "engine": "claude",
+      "model": "opus-high",
+      "prompt": "PROMPT",
+      "permission": "edits",
+      "ctx7": {
+        "claudeConfig": "C:\\c7.json",
+        "agySettings": "C:\\c7-agy.json"
+      }
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "opus",
+        "--effort",
+        "high",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--permission-mode",
+        "acceptEdits",
+        "--mcp-config",
+        "C:\\c7.json",
+        "--strict-mcp-config",
+        "--allowedTools",
+        "mcp__context7"
+      ]
+    }
+  },
+  {
+    "name": "worker/claude/opus-high/edits/agySettings",
+    "input": {
+      "engine": "claude",
+      "model": "opus-high",
+      "prompt": "PROMPT",
+      "permission": "edits",
+      "agySettings": "X:\\s.json"
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "opus",
+        "--effort",
+        "high",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--permission-mode",
+        "acceptEdits"
+      ]
+    }
+  },
+  {
+    "name": "worker/claude/opus-high/sandbox/plain",
+    "input": {
+      "engine": "claude",
+      "model": "opus-high",
+      "prompt": "PROMPT",
+      "permission": "sandbox"
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "opus",
+        "--effort",
+        "high",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--permission-mode",
+        "acceptEdits"
+      ]
+    }
+  },
+  {
+    "name": "worker/claude/opus-high/sandbox/addDirs",
+    "input": {
+      "engine": "claude",
+      "model": "opus-high",
+      "prompt": "PROMPT",
+      "permission": "sandbox",
+      "addDirs": [
+        "D:\\a",
+        "D:\\b"
+      ]
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "opus",
+        "--effort",
+        "high",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--permission-mode",
+        "acceptEdits",
+        "--add-dir",
+        "D:\\a",
+        "D:\\b"
+      ]
+    }
+  },
+  {
+    "name": "worker/claude/opus-high/sandbox/ctx7",
+    "input": {
+      "engine": "claude",
+      "model": "opus-high",
+      "prompt": "PROMPT",
+      "permission": "sandbox",
+      "ctx7": {
+        "claudeConfig": "C:\\c7.json",
+        "agySettings": "C:\\c7-agy.json"
+      }
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "opus",
+        "--effort",
+        "high",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--permission-mode",
+        "acceptEdits",
+        "--mcp-config",
+        "C:\\c7.json",
+        "--strict-mcp-config",
+        "--allowedTools",
+        "mcp__context7"
+      ]
+    }
+  },
+  {
+    "name": "worker/claude/opus-high/sandbox/agySettings",
+    "input": {
+      "engine": "claude",
+      "model": "opus-high",
+      "prompt": "PROMPT",
+      "permission": "sandbox",
+      "agySettings": "X:\\s.json"
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "opus",
+        "--effort",
+        "high",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--permission-mode",
+        "acceptEdits"
+      ]
+    }
+  },
+  {
+    "name": "worker/claude/opus-high/full/plain",
+    "input": {
+      "engine": "claude",
+      "model": "opus-high",
+      "prompt": "PROMPT",
+      "permission": "full"
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "opus",
+        "--effort",
+        "high",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--dangerously-skip-permissions"
+      ]
+    }
+  },
+  {
+    "name": "worker/claude/opus-high/full/addDirs",
+    "input": {
+      "engine": "claude",
+      "model": "opus-high",
+      "prompt": "PROMPT",
+      "permission": "full",
+      "addDirs": [
+        "D:\\a",
+        "D:\\b"
+      ]
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "opus",
+        "--effort",
+        "high",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--dangerously-skip-permissions",
+        "--add-dir",
+        "D:\\a",
+        "D:\\b"
+      ]
+    }
+  },
+  {
+    "name": "worker/claude/opus-high/full/ctx7",
+    "input": {
+      "engine": "claude",
+      "model": "opus-high",
+      "prompt": "PROMPT",
+      "permission": "full",
+      "ctx7": {
+        "claudeConfig": "C:\\c7.json",
+        "agySettings": "C:\\c7-agy.json"
+      }
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "opus",
+        "--effort",
+        "high",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--dangerously-skip-permissions",
+        "--mcp-config",
+        "C:\\c7.json",
+        "--strict-mcp-config",
+        "--allowedTools",
+        "mcp__context7"
+      ]
+    }
+  },
+  {
+    "name": "worker/claude/opus-high/full/agySettings",
+    "input": {
+      "engine": "claude",
+      "model": "opus-high",
+      "prompt": "PROMPT",
+      "permission": "full",
+      "agySettings": "X:\\s.json"
+    },
+    "output": {
+      "args": [
+        "-p",
+        "PROMPT",
+        "--model",
+        "opus",
+        "--effort",
+        "high",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--dangerously-skip-permissions"
+      ]
+    }
+  },
+  {
+    "name": "worker/agy/gemini-4-neon-high/edits/plain",
+    "input": {
+      "engine": "agy",
+      "model": "gemini-4-neon-high",
+      "prompt": "PROMPT",
+      "permission": "edits"
+    },
+    "output": {
+      "args": [
+        "--model",
+        "gemini-4-neon-high",
+        "--mode",
+        "accept-edits",
+        "--print-timeout",
+        "900s",
+        "-p",
+        "PROMPT"
+      ]
+    }
+  },
+  {
+    "name": "worker/agy/gemini-4-neon-high/edits/addDirs",
+    "input": {
+      "engine": "agy",
+      "model": "gemini-4-neon-high",
+      "prompt": "PROMPT",
+      "permission": "edits",
+      "addDirs": [
+        "D:\\a",
+        "D:\\b"
+      ]
+    },
+    "output": {
+      "args": [
+        "--model",
+        "gemini-4-neon-high",
+        "--mode",
+        "accept-edits",
+        "--print-timeout",
+        "900s",
+        "--add-dir",
+        "D:\\a",
+        "--add-dir",
+        "D:\\b",
+        "-p",
+        "PROMPT"
+      ]
+    }
+  },
+  {
+    "name": "worker/agy/gemini-4-neon-high/edits/ctx7",
+    "input": {
+      "engine": "agy",
+      "model": "gemini-4-neon-high",
+      "prompt": "PROMPT",
+      "permission": "edits",
+      "ctx7": {
+        "claudeConfig": "C:\\c7.json",
+        "agySettings": "C:\\c7-agy.json"
+      }
+    },
+    "output": {
+      "args": [
+        "--model",
+        "gemini-4-neon-high",
+        "--mode",
+        "accept-edits",
+        "--print-timeout",
+        "900s",
+        "-p",
+        "PROMPT"
+      ]
+    }
+  },
+  {
+    "name": "worker/agy/gemini-4-neon-high/edits/agySettings",
+    "input": {
+      "engine": "agy",
+      "model": "gemini-4-neon-high",
+      "prompt": "PROMPT",
+      "permission": "edits",
+      "agySettings": "X:\\s.json"
+    },
+    "output": {
+      "args": [
+        "--model",
+        "gemini-4-neon-high",
+        "--mode",
+        "accept-edits",
+        "--print-timeout",
+        "900s",
+        "--settings",
+        "X:\\s.json",
+        "-p",
+        "PROMPT"
+      ]
+    }
+  },
+  {
+    "name": "worker/agy/gemini-4-neon-high/sandbox/plain",
+    "input": {
+      "engine": "agy",
+      "model": "gemini-4-neon-high",
+      "prompt": "PROMPT",
+      "permission": "sandbox"
+    },
+    "output": {
+      "args": [
+        "--model",
+        "gemini-4-neon-high",
+        "--sandbox",
+        "--print-timeout",
+        "900s",
+        "-p",
+        "PROMPT"
+      ]
+    }
+  },
+  {
+    "name": "worker/agy/gemini-4-neon-high/sandbox/addDirs",
+    "input": {
+      "engine": "agy",
+      "model": "gemini-4-neon-high",
+      "prompt": "PROMPT",
+      "permission": "sandbox",
+      "addDirs": [
+        "D:\\a",
+        "D:\\b"
+      ]
+    },
+    "output": {
+      "args": [
+        "--model",
+        "gemini-4-neon-high",
+        "--sandbox",
+        "--print-timeout",
+        "900s",
+        "--add-dir",
+        "D:\\a",
+        "--add-dir",
+        "D:\\b",
+        "-p",
+        "PROMPT"
+      ]
+    }
+  },
+  {
+    "name": "worker/agy/gemini-4-neon-high/sandbox/ctx7",
+    "input": {
+      "engine": "agy",
+      "model": "gemini-4-neon-high",
+      "prompt": "PROMPT",
+      "permission": "sandbox",
+      "ctx7": {
+        "claudeConfig": "C:\\c7.json",
+        "agySettings": "C:\\c7-agy.json"
+      }
+    },
+    "output": {
+      "args": [
+        "--model",
+        "gemini-4-neon-high",
+        "--sandbox",
+        "--print-timeout",
+        "900s",
+        "-p",
+        "PROMPT"
+      ]
+    }
+  },
+  {
+    "name": "worker/agy/gemini-4-neon-high/sandbox/agySettings",
+    "input": {
+      "engine": "agy",
+      "model": "gemini-4-neon-high",
+      "prompt": "PROMPT",
+      "permission": "sandbox",
+      "agySettings": "X:\\s.json"
+    },
+    "output": {
+      "args": [
+        "--model",
+        "gemini-4-neon-high",
+        "--sandbox",
+        "--print-timeout",
+        "900s",
+        "--settings",
+        "X:\\s.json",
+        "-p",
+        "PROMPT"
+      ]
+    }
+  },
+  {
+    "name": "worker/agy/gemini-4-neon-high/full/plain",
+    "input": {
+      "engine": "agy",
+      "model": "gemini-4-neon-high",
+      "prompt": "PROMPT",
+      "permission": "full"
+    },
+    "output": {
+      "args": [
+        "--model",
+        "gemini-4-neon-high",
+        "--dangerously-skip-permissions",
+        "--print-timeout",
+        "900s",
+        "-p",
+        "PROMPT"
+      ]
+    }
+  },
+  {
+    "name": "worker/agy/gemini-4-neon-high/full/addDirs",
+    "input": {
+      "engine": "agy",
+      "model": "gemini-4-neon-high",
+      "prompt": "PROMPT",
+      "permission": "full",
+      "addDirs": [
+        "D:\\a",
+        "D:\\b"
+      ]
+    },
+    "output": {
+      "args": [
+        "--model",
+        "gemini-4-neon-high",
+        "--dangerously-skip-permissions",
+        "--print-timeout",
+        "900s",
+        "--add-dir",
+        "D:\\a",
+        "--add-dir",
+        "D:\\b",
+        "-p",
+        "PROMPT"
+      ]
+    }
+  },
+  {
+    "name": "worker/agy/gemini-4-neon-high/full/ctx7",
+    "input": {
+      "engine": "agy",
+      "model": "gemini-4-neon-high",
+      "prompt": "PROMPT",
+      "permission": "full",
+      "ctx7": {
+        "claudeConfig": "C:\\c7.json",
+        "agySettings": "C:\\c7-agy.json"
+      }
+    },
+    "output": {
+      "args": [
+        "--model",
+        "gemini-4-neon-high",
+        "--dangerously-skip-permissions",
+        "--print-timeout",
+        "900s",
+        "-p",
+        "PROMPT"
+      ]
+    }
+  },
+  {
+    "name": "worker/agy/gemini-4-neon-high/full/agySettings",
+    "input": {
+      "engine": "agy",
+      "model": "gemini-4-neon-high",
+      "prompt": "PROMPT",
+      "permission": "full",
+      "agySettings": "X:\\s.json"
+    },
+    "output": {
+      "args": [
+        "--model",
+        "gemini-4-neon-high",
+        "--dangerously-skip-permissions",
+        "--print-timeout",
+        "900s",
+        "--settings",
+        "X:\\s.json",
+        "-p",
+        "PROMPT"
+      ]
+    }
+  },
+  {
+    "name": "manager/claude/sonnet/ctx7-off/figma-off",
+    "input": {
+      "engine": "claude",
+      "model": "sonnet",
+      "prompt": "MANAGER-PROMPT",
+      "permission": "edits",
+      "manager": {
+        "mcpConfig": "M:\\m.json",
+        "addDirs": [
+          "D:\\a",
+          "D:\\b"
+        ],
+        "commands": [
+          "git",
+          "npm"
+        ],
+        "context7": false,
+        "figma": false
+      }
+    },
+    "output": {
+      "args": [
+        "-p",
+        "MANAGER-PROMPT",
+        "--model",
+        "sonnet",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--permission-mode",
+        "acceptEdits",
+        "--mcp-config",
+        "M:\\m.json",
+        "--strict-mcp-config",
+        "--allowedTools",
+        "mcp__collab",
+        "Bash(git:*)",
+        "Bash(npm:*)",
+        "--disallowedTools",
+        "PowerShell",
+        "--add-dir",
+        "D:\\a",
+        "D:\\b"
+      ]
+    }
+  },
+  {
+    "name": "manager/claude/sonnet/ctx7-off/figma-on",
+    "input": {
+      "engine": "claude",
+      "model": "sonnet",
+      "prompt": "MANAGER-PROMPT",
+      "permission": "edits",
+      "manager": {
+        "mcpConfig": "M:\\m.json",
+        "addDirs": [
+          "D:\\a",
+          "D:\\b"
+        ],
+        "commands": [
+          "git",
+          "npm"
+        ],
+        "context7": false,
+        "figma": true
+      }
+    },
+    "output": {
+      "args": [
+        "-p",
+        "MANAGER-PROMPT",
+        "--model",
+        "sonnet",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--permission-mode",
+        "acceptEdits",
+        "--mcp-config",
+        "M:\\m.json",
+        "--strict-mcp-config",
+        "--allowedTools",
+        "mcp__collab",
+        "mcp__plugin_design_figma",
+        "Bash(git:*)",
+        "Bash(npm:*)",
+        "--disallowedTools",
+        "PowerShell",
+        "--add-dir",
+        "D:\\a",
+        "D:\\b"
+      ]
+    }
+  },
+  {
+    "name": "manager/claude/sonnet/ctx7-on/figma-off",
+    "input": {
+      "engine": "claude",
+      "model": "sonnet",
+      "prompt": "MANAGER-PROMPT",
+      "permission": "edits",
+      "manager": {
+        "mcpConfig": "M:\\m.json",
+        "addDirs": [
+          "D:\\a",
+          "D:\\b"
+        ],
+        "commands": [
+          "git",
+          "npm"
+        ],
+        "context7": true,
+        "figma": false
+      }
+    },
+    "output": {
+      "args": [
+        "-p",
+        "MANAGER-PROMPT",
+        "--model",
+        "sonnet",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--permission-mode",
+        "acceptEdits",
+        "--mcp-config",
+        "M:\\m.json",
+        "--strict-mcp-config",
+        "--allowedTools",
+        "mcp__collab",
+        "mcp__context7",
+        "Bash(git:*)",
+        "Bash(npm:*)",
+        "--disallowedTools",
+        "PowerShell",
+        "--add-dir",
+        "D:\\a",
+        "D:\\b"
+      ]
+    }
+  },
+  {
+    "name": "manager/claude/sonnet/ctx7-on/figma-on",
+    "input": {
+      "engine": "claude",
+      "model": "sonnet",
+      "prompt": "MANAGER-PROMPT",
+      "permission": "edits",
+      "manager": {
+        "mcpConfig": "M:\\m.json",
+        "addDirs": [
+          "D:\\a",
+          "D:\\b"
+        ],
+        "commands": [
+          "git",
+          "npm"
+        ],
+        "context7": true,
+        "figma": true
+      }
+    },
+    "output": {
+      "args": [
+        "-p",
+        "MANAGER-PROMPT",
+        "--model",
+        "sonnet",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--permission-mode",
+        "acceptEdits",
+        "--mcp-config",
+        "M:\\m.json",
+        "--strict-mcp-config",
+        "--allowedTools",
+        "mcp__collab",
+        "mcp__context7",
+        "mcp__plugin_design_figma",
+        "Bash(git:*)",
+        "Bash(npm:*)",
+        "--disallowedTools",
+        "PowerShell",
+        "--add-dir",
+        "D:\\a",
+        "D:\\b"
+      ]
+    }
+  },
+  {
+    "name": "manager/claude/opus-high/minimal",
+    "input": {
+      "engine": "claude",
+      "model": "opus-high",
+      "prompt": "MANAGER-PROMPT",
+      "permission": "edits",
+      "manager": {
+        "mcpConfig": "M:\\m.json",
+        "addDirs": [],
+        "commands": [],
+        "context7": false,
+        "figma": false
+      }
+    },
+    "output": {
+      "args": [
+        "-p",
+        "MANAGER-PROMPT",
+        "--model",
+        "opus",
+        "--effort",
+        "high",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--permission-mode",
+        "acceptEdits",
+        "--mcp-config",
+        "M:\\m.json",
+        "--strict-mcp-config",
+        "--allowedTools",
+        "mcp__collab",
+        "--disallowedTools",
+        "PowerShell"
+      ]
+    }
+  },
+  {
+    "name": "manager/claude/opus-high/all-on",
+    "input": {
+      "engine": "claude",
+      "model": "opus-high",
+      "prompt": "MANAGER-PROMPT",
+      "permission": "edits",
+      "manager": {
+        "mcpConfig": "M:\\m.json",
+        "addDirs": [
+          "D:\\a",
+          "D:\\b"
+        ],
+        "commands": [
+          "git",
+          "npm"
+        ],
+        "context7": true,
+        "figma": true
+      }
+    },
+    "output": {
+      "args": [
+        "-p",
+        "MANAGER-PROMPT",
+        "--model",
+        "opus",
+        "--effort",
+        "high",
+        "--no-session-persistence",
+        "--output-format",
+        "text",
+        "--permission-mode",
+        "acceptEdits",
+        "--mcp-config",
+        "M:\\m.json",
+        "--strict-mcp-config",
+        "--allowedTools",
+        "mcp__collab",
+        "mcp__context7",
+        "mcp__plugin_design_figma",
+        "Bash(git:*)",
+        "Bash(npm:*)",
+        "--disallowedTools",
+        "PowerShell",
+        "--add-dir",
+        "D:\\a",
+        "D:\\b"
+      ]
+    }
+  },
+  {
+    "name": "interview/claude/sonnet",
+    "input": {
+      "engine": "claude",
+      "model": "sonnet",
+      "prompt": "INTERVIEW-PROMPT",
+      "permission": "edits",
+      "interview": {
+        "schema": "{}"
+      }
+    },
+    "output": {
+      "args": [
+        "-p",
+        "--model",
+        "sonnet",
+        "--no-session-persistence",
+        "--output-format",
+        "json",
+        "--json-schema",
+        "{}",
+        "--tools",
+        "",
+        "--setting-sources",
+        "",
+        "--disable-slash-commands",
+        "--strict-mcp-config"
+      ],
+      "stdin": "INTERVIEW-PROMPT"
+    }
+  },
+  {
+    "name": "interview/claude/opus-high",
+    "input": {
+      "engine": "claude",
+      "model": "opus-high",
+      "prompt": "INTERVIEW-PROMPT",
+      "permission": "edits",
+      "interview": {
+        "schema": "{}"
+      }
+    },
+    "output": {
+      "args": [
+        "-p",
+        "--model",
+        "opus",
+        "--effort",
+        "high",
+        "--no-session-persistence",
+        "--output-format",
+        "json",
+        "--json-schema",
+        "{}",
+        "--tools",
+        "",
+        "--setting-sources",
+        "",
+        "--disable-slash-commands",
+        "--strict-mcp-config"
+      ],
+      "stdin": "INTERVIEW-PROMPT"
+    }
+  }
+]

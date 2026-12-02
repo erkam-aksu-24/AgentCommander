@@ -590,4 +590,6 @@ r = await call(scoped, "collab_read_messages", { unread_only: false, limit: 100 
 assert.ok(r.t.includes("MSG-A-SCOPE") && r.t.includes("MSG-GEN-SCOPE") && !r.t.includes("MSG-B-SCOPE"), "collab_read_messages returns project + general only: " + r.t);
 await scoped.close();
 
+await import("./engines-smoke.ts");
+
 console.error("Smoke test passed");

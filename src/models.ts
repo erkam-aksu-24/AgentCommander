@@ -4,49 +4,15 @@
  * A task's model override is written "agy:<id>" or "claude:<alias>".
  */
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { read, write } from "./db/tx.js";
+import { agyPath } from "./engines/agy.js";
+import { CLAUDE_ALIASES, CLAUDE_EFFORTS, CLAUDE_MODELS, claudeLabel, claudePath, splitClaude } from "./engines/claude.js";
 import type { Engine, ModelInfo, Settings } from "./store.js";
+
+export { agyPath, CLAUDE_ALIASES, CLAUDE_EFFORTS, CLAUDE_MODELS, claudeLabel, claudePath, splitClaude };
 
 const MODELS_TTL_MS = 10 * 60_000;
 export const MODEL_ID_RE = /^[A-Za-z0-9._:/-]{1,80}$/;
-const CLAUDE_BASE = ["haiku", "sonnet", "opus"] as const;
-/** Effort levels accepted by `claude --effort`. */
-export const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
-/** Claude ids: a bare alias (CLI default effort) or "<alias>-<effort>", e.g. "opus-high". */
-export const CLAUDE_ALIASES: readonly string[] = CLAUDE_BASE.flatMap(a => [a, ...CLAUDE_EFFORTS.map(e => `${a}-${e}`)]);
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const EFFORT_LABEL: Record<string, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "XHigh", max: "Max" };
-/** Human label for a Claude id: "opus-high" -> "Claude Opus (High)", "opus" -> "Claude Opus". */
-export function claudeLabel(id: string): string {
-  const { model, effort } = splitClaude(id);
-  return `Claude ${cap(model)}${effort ? ` (${EFFORT_LABEL[effort]})` : ""}`;
-}
-export const CLAUDE_MODELS: ModelInfo[] = CLAUDE_ALIASES.map(id => ({ id, name: `${claudeLabel(id)} (Claude Code)` }));
-
-/** "opus-high" -> { model: "opus", effort: "high" }; "opus" -> { model: "opus" } (no --effort flag, CLI default). */
-export function splitClaude(id: string): { model: string; effort?: string } {
-  const m = /^(haiku|sonnet|opus)-(low|medium|high|xhigh|max)$/.exec(id);
-  return m ? { model: m[1]!, effort: m[2]! } : { model: id };
-}
-
-/** AGY_PATH env wins; else the default install location; else rely on PATH. */
-export function agyPath(): string {
-  if (process.env.AGY_PATH) return process.env.AGY_PATH;
-  const exe = process.platform === "win32" ? "agy.exe" : "agy";
-  const base = process.env.LOCALAPPDATA ?? path.join(os.homedir(), "AppData", "Local");
-  const local = path.join(base, "agy", "bin", exe);
-  return existsSync(local) ? local : "agy";
-}
-
-/** CLAUDE_PATH env wins; else ~/.local/bin/claude(.exe); else rely on PATH. */
-export function claudePath(): string {
-  if (process.env.CLAUDE_PATH) return process.env.CLAUDE_PATH;
-  const local = path.join(os.homedir(), ".local", "bin", process.platform === "win32" ? "claude.exe" : "claude");
-  return existsSync(local) ? local : "claude";
-}
 
 export function parseModels(stdout: string): ModelInfo[] {
   const out: ModelInfo[] = [];
