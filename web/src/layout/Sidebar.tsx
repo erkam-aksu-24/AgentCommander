@@ -69,14 +69,14 @@ export function Sidebar({ view, onView, projFilter, onProjFilter, onStopped }: P
             <div className="aglist">
               <div className="agrow">
                 <div className="nm"><span className={"dot " + (mgr ? "a" : "g")}></span><span>Üst ajan</span></div>
-                <div className="md" title={"Claude " + s.settings.manager.model}>
-                  {mgr ? (mgr.kind === "plan" ? "planlıyor" : mgr.kind === "interview" ? "soru hazırlıyor" : "inceliyor") : "claude-" + s.settings.manager.model}
+                <div className="md" title={s.settings.manager.engine + ":" + s.settings.manager.model}>
+                  {mgr ? (mgr.kind === "plan" ? "planlıyor" : mgr.kind === "interview" ? "soru hazırlıyor" : "inceliyor") : s.settings.manager.engine + "-" + s.settings.manager.model}
                 </div>
               </div>
               {workers.map(r => (
                 <div className="agrow" key={r.id}>
                   <div className="nm"><span className="dot s"></span><span>{"#" + r.taskId + " " + r.agent}</span></div>
-                  <div className="md" title={r.model}>{r.engine === "claude" ? "claude" : "agy"}</div>
+                  <div className="md" title={r.model}>{r.engine ?? "agy"}</div>
                 </div>
               ))}
               {!active.length && <div className="empty">Şu an çalışan işçi yok.</div>}

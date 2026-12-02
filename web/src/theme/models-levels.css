@@ -11,7 +11,6 @@
 .tm-row .use{font:400 10px/15px var(--mono);color:var(--mut2);white-space:nowrap}
 .tm-row select.sel{width:100%}
 @media(max-width:1100px){.tm-row{grid-template-columns:44px 1fr;row-gap:8px}}
-.lv-warn{margin-bottom:8px}
 .lv-skillbtn{margin-top:4px}
 .lvskills .info{margin:6px 0}
 .lvskills .search{width:100%}

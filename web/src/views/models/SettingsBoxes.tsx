@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { useApp } from "../../api/AppState";
-import { useModelCatalog } from "../../api/useModelCatalog";
-import { claudeBaseOptions, claudeLabel, EFFORT_OPTIONS, joinClaude, splitAlias, splitList } from "../../lib/models";
+import { useEngines } from "../../api/useEngines";
+import { managerEngines, splitList, stateBadge } from "../../lib/models";
 import type { Settings } from "../../api/types";
+import { ModelPicker } from "./ModelPicker";
 
 /** Saves a settings patch; a server warning (e.g. Context7 without agy) is shown like the old UI did. */
 function useSave() {
@@ -14,11 +15,11 @@ function useSave() {
   };
 }
 
-function Toggle({ label, hint, checked, onChange }: { label: string; hint?: string; checked: boolean; onChange(v: boolean): void }) {
+function Toggle({ label, hint, checked, disabled, onChange }: { label: string; hint?: string; checked: boolean; disabled?: boolean; onChange(v: boolean): void }) {
   return (
     <div className="set-toggle">
       <label className="chk">
-        <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} />{label}
+        <input type="checkbox" checked={checked} disabled={disabled} onChange={e => onChange(e.target.checked)} />{label}
       </label>
       {hint ? <div className="hint set-toggle-hint">{hint}</div> : null}
     </div>
@@ -32,12 +33,17 @@ function Field({ title, children }: { title: string; children: ReactNode }) {
 export function ManagerBox() {
   const { state } = useApp();
   const save = useSave();
-  const { claude } = useModelCatalog();
+  const { engines } = useEngines();
   if (!state) return null;
   const st = state.settings;
-  const { base, effort } = splitAlias(st.manager.model);
-  const bases = claudeBaseOptions(claude, st.manager.model);
-  const setManager = (b: string, e: string) => void save({ manager: { model: joinClaude(b, e) } });
+  const eng = engines.find(e => e.id === st.manager.engine);
+  // Engines that can manage, with their state; the stored engine stays visible even when it is not listed (yet).
+  const choices = managerEngines(engines).map(e => ({ id: e.id, label: e.label + (e.state === "ready" ? "" : " (" + stateBadge(e.state).text + ")") }));
+  if (!choices.some(c => c.id === st.manager.engine)) choices.push({ id: st.manager.engine, label: eng?.label ?? st.manager.engine });
+  const pickEngine = (id: string) => {
+    const next = engines.find(e => e.id === id);
+    if (next?.models.length && id !== st.manager.engine) void save({ manager: { engine: id, model: next.models[0].id } });
+  };
   return (
     <div className="box">
       <div className="boxh">
@@ -45,14 +51,15 @@ export function ManagerBox() {
         <span className={"bd " + (state.managerBusy ? "warn" : "ok")}>{state.managerBusy ? "çalışıyor" : "boşta"}</span>
       </div>
       <div className="row">
-        <select className="sel set-model" value={base} onChange={e => setManager(e.target.value, effort)}>
-          {bases.map(b => <option key={b} value={b}>{claudeLabel(b)}</option>)}
+        <select className="sel" value={st.manager.engine} title="Üst ajanın motoru" onChange={e => pickEngine(e.target.value)}>
+          {choices.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
         </select>
-        <select className="sel set-effort" value={effort} title="Üst ajanın düşünme eforu" onChange={e => setManager(base, e.target.value)}>
-          {EFFORT_OPTIONS.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
-        </select>
+        <ModelPicker eng={eng} value={st.manager.model} className="set-picker" effortTitle="Üst ajanın düşünme eforu"
+          onChange={m => void save({ manager: { engine: st.manager.engine, model: m } })} />
       </div>
-      <div className="hint set-hint-top8">Projeyi okur, yol haritasını yazar, görevleri 1–6 zorlukla açar ve biten işleri inceler. Claude kullanım hakkınızdan harcar.</div>
+      {eng && eng.state !== "ready" ? <div className="warnbox set-eng-warn">{eng.label + " hazır değil (" + stateBadge(eng.state).text + "): üst ajan çalışamaz. Motorlar bölümünden kurun veya bağlanın."}</div> : null}
+      {st.manager.engine === "codex" ? <div className="hint set-hint-top8">Codex'te komut izin listesi uygulanmaz; üst ajan proje klasörüne yazabilir ve komutları sandbox içinde çalıştırır.</div> : null}
+      <div className="hint set-hint-top8">{"Projeyi okur, yol haritasını yazar, görevleri 1–6 zorlukla açar ve biten işleri inceler." + (eng ? " " + eng.label + " kullanım hakkınızdan harcar." : "")}</div>
       <Toggle label="Biten işleri otomatik incele" hint={"Görevler \"İnceleme\"ye düşünce üst ajan kendiliğinden bakar (en fazla 2 deneme)."} checked={st.autoReview} onChange={v => void save({ autoReview: v })} />
     </div>
   );
@@ -119,7 +126,9 @@ export function WorkBox() {
       </div>
       <Toggle label="Git projelerinde her görev ayrı dalda çalışsın" hint="Ajan ana klasöre değil kendi worktree/dalına yazar; üst ajan onaylayınca birleştirir. Önerilir." checked={st.worktrees} onChange={v => void save({ worktrees: v })} />
       <Toggle label="Context7: güncel kütüphane dokümanları" hint="Tüm ajanlara (işçiler ve üst ajan) Context7 aracını verir: kütüphane ve API bilgisini hafızadan değil güncel dokümandan alırlar. Sorgular (kütüphane adı ve soru metni) internet üzerinden Context7 servisine gönderilir; ücretsiz kullanımda oran sınırı vardır." checked={st.context7} onChange={v => void save({ context7: v })} />
-      <Toggle label="Figma: üst ajan Figma araçlarını kullanabilsin" hint="Üst ajana yalnızca Figma MCP sunucusunu verir (başka hiçbir MCP açılmaz) ve Claude Code içindeki mevcut Figma girişinizi kullanır. Figma araçları hesabınızdaki dosyaları değiştirebilir (örn. use_figma); yalnızca güvendiğiniz işlerde açın. İşçi ajanlara verilmez." checked={!!st.managerFigma} onChange={v => void save({ managerFigma: v })} />
+      <Toggle label="Figma: üst ajan Figma araçlarını kullanabilsin"
+        hint={st.manager.engine === "claude" ? "Üst ajana yalnızca Figma MCP sunucusunu verir (başka hiçbir MCP açılmaz) ve Claude Code içindeki mevcut Figma girişinizi kullanır. Figma araçları hesabınızdaki dosyaları değiştirebilir (örn. use_figma); yalnızca güvendiğiniz işlerde açın. İşçi ajanlara verilmez." : "Yalnız üst ajan Claude'dayken."}
+        checked={!!st.managerFigma} disabled={st.manager.engine !== "claude"} onChange={v => void save({ managerFigma: v })} />
 
       <div className={"set-field" + (st.permission === "full" ? " warnbox" : "")}>
         <b className="set-title">İzin modu</b>
