@@ -9,7 +9,7 @@ import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { COLLAB_DIR } from "./store.js";
-import { agyPath } from "./models.js";
+import { agyPath } from "./engines/agy.js";
 import type { McpServer } from "./engines/types.js";
 
 export const CONTEXT7_URL = "https://mcp.context7.com/mcp";

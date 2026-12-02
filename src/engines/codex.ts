@@ -5,10 +5,9 @@ import { existsSync, mkdirSync, promises as fs, unlinkSync, writeFileSync } from
 import os from "node:os";
 import path from "node:path";
 import { CONTEXT7_URL } from "../context7.js";
-import { MODEL_ID_RE } from "../models.js";
 import { COLLAB_DIR, type ModelInfo } from "../store.js";
 import { OUTPUT_CAP, runShort, spawnBuilt, type BuiltProcess } from "./spawn.js";
-import type { BuiltArgs, EngineAdapter, EngineStatus, McpServer, RunRequest, Spawned } from "./types.js";
+import { MODEL_ID_RE, type BuiltArgs, type EngineAdapter, type EngineStatus, type McpServer, type RunRequest, type Spawned } from "./types.js";
 
 /** Reasoning effort levels accepted by Codex `-c model_reasoning_effort=...`. */
 export const CODEX_EFFORTS = ["low", "medium", "high", "xhigh"] as const;

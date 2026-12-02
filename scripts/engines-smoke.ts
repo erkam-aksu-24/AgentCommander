@@ -694,6 +694,15 @@ if (!process.argv.includes("--capture")) {
   const { parseAgyStatus } = await import("../dist/engines/agy.js");
   const { consoleCommand, engineStatus, setLoginLauncherForTest, startLogin } = await import("../dist/engines/status.js");
 
+  // import-cycle guard: every module must load when it is the FIRST import of a fresh process
+  const { execFileSync } = await import("node:child_process");
+  for (const rel of ["engines/index", "engines/claude", "engines/agy", "engines/codex", "engines/status", "engines/spawn", "models", "context7"]) {
+    const url = new URL(`../dist/${rel}.js`, import.meta.url).href;
+    assert.doesNotThrow(
+      () => execFileSync(process.execPath, ["--input-type=module", "-e", `await import(${JSON.stringify(url)})`], { stdio: "pipe" }),
+      `dist/${rel}.js must load first without an import cycle error`);
+  }
+
   // status parsers: detail never comes from CLI output
   assert.deepEqual(parseClaudeStatus(0, '{"loggedIn":true,"email":"a@b.c"}'), { state: "ready" });
   assert.deepEqual(parseClaudeStatus(0, '{"loggedIn":false}'), { state: "logged-out" });

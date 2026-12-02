@@ -1,13 +1,49 @@
 /** Antigravity CLI adapter (`agy`). */
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { MODEL_ID_RE, parseModels, refreshModels } from "../models.js";
+import { read, write } from "../db/tx.js";
 import type { ModelInfo } from "../store.js";
 import { runShort, spawnBuilt } from "./spawn.js";
-import type { BuiltArgs, EngineAdapter, EngineStatus, RunRequest, Spawned } from "./types.js";
+import { MODEL_ID_RE, type BuiltArgs, type EngineAdapter, type EngineStatus, type RunRequest, type Spawned } from "./types.js";
 
 export const RUN_TIMEOUT_S = 900;
+
+const MODELS_TTL_MS = 10 * 60_000;
+
+export function parseModels(stdout: string): ModelInfo[] {
+  const out: ModelInfo[] = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const [id, ...rest] = line.split("\t");
+    if (id && MODEL_ID_RE.test(id.trim()) && rest.length) out.push({ id: id.trim(), name: rest.join("\t").trim() });
+  }
+  return out;
+}
+
+export function fetchModels(): Promise<ModelInfo[]> {
+  return new Promise(resolve => {
+    execFile(agyPath(), ["models"], { timeout: 30_000, windowsHide: true, maxBuffer: 1_000_000 }, (err, stdout) =>
+      resolve(err ? [] : parseModels(String(stdout))));
+  });
+}
+
+/** Cached `agy models`; refreshes when stale (or `force`). Returns the cache if agy is unavailable. */
+export async function refreshModels(actor: string, force = false): Promise<ModelInfo[]> {
+  const settings = await read(st => st.settings.get());
+  const fresh = settings.models.length > 0 && Date.now() - (settings.modelsAt ?? 0) < MODELS_TTL_MS;
+  if (fresh && !force) return settings.models;
+  const models = await fetchModels();
+  if (!models.length) return settings.models;
+  await write(actor, undefined, st => {
+    const next = st.settings.get();
+    next.models = models;
+    next.modelsAt = Date.now();
+    st.settings.set(next);
+  });
+  return models;
+}
+
 
 const STATUS_TIMEOUT_MS = 30_000;
 
