@@ -5,7 +5,8 @@ import { codexEngine } from "./codex.js";
 import type { EngineAdapter } from "./types.js";
 
 export type * from "./types.js";
-export { agyEngine, agyPath, RUN_TIMEOUT_S } from "./agy.js";
+export { RUN_TIMEOUT_S } from "./types.js";
+export { agyEngine, agyPath } from "./agy.js";
 export { claudeEngine, claudePath } from "./claude.js";
 export { codexEngine, codexPath } from "./codex.js";
 

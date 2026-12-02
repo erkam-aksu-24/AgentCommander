@@ -6,9 +6,7 @@ import path from "node:path";
 import { read, write } from "../db/tx.js";
 import type { ModelInfo } from "../store.js";
 import { runShort, spawnBuilt } from "./spawn.js";
-import { MODEL_ID_RE, type BuiltArgs, type EngineAdapter, type EngineStatus, type RunRequest, type Spawned } from "./types.js";
-
-export const RUN_TIMEOUT_S = 900;
+import { MODEL_ID_RE, RUN_TIMEOUT_S, type BuiltArgs, type EngineAdapter, type EngineStatus, type RunRequest, type Spawned } from "./types.js";
 
 const MODELS_TTL_MS = 10 * 60_000;
 

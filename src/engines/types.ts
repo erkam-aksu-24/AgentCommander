@@ -4,6 +4,7 @@ import type { Ctx7Files } from "../context7.js";
 import type { ModelInfo, Permission } from "../store.js";
 
 export const MODEL_ID_RE = /^[A-Za-z0-9._:/-]{1,80}$/;
+export const RUN_TIMEOUT_S = 900;
 
 export type EngineId = string;
 export interface McpServer { command?: string; args?: string[]; env?: Record<string, string>; type?: "http"; url?: string; headers?: Record<string, string> }

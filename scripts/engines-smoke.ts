@@ -173,7 +173,12 @@ if (process.argv.includes("--capture")) {
   writeFileSync(GOLDEN_PATH, JSON.stringify(golden, null, 2) + "\n", "utf8");
   console.error(`Captured ${golden.length} golden cases to ${GOLDEN_PATH}`);
 } else {
-  const { getEngine, listEngines, setEnginesForTest } = await import("../dist/engines/index.js");
+  const { getEngine, listEngines, setEnginesForTest, RUN_TIMEOUT_S } = await import("../dist/engines/index.js");
+  const typesMod = await import("../dist/engines/types.js");
+  const agyMod = await import("../dist/engines/agy.js");
+  assert.equal(RUN_TIMEOUT_S, 900);
+  assert.equal((typesMod as Record<string, unknown>).RUN_TIMEOUT_S, 900, "RUN_TIMEOUT_S must live in engines/types.ts");
+  assert.equal("RUN_TIMEOUT_S" in agyMod, false, "RUN_TIMEOUT_S must not be exported from agy.ts");
   const { engineArgs } = await import("../dist/dispatcher.js");
   const golden: GoldenCase[] = JSON.parse(readFileSync(GOLDEN_PATH, "utf8"));
   assert.ok(golden.length >= 30, `expected >= 30 golden cases, got ${golden.length}`);
@@ -374,6 +379,31 @@ if (process.argv.includes("--capture")) {
     }, tmp, true);
     assert.equal(await waitClose(huge.child), 0);
     assert.equal(huge.stdout().length, INTERVIEW_OUT_CAP);
+
+    // M9: spawnBuilt supports verbatim=true for Windows cmd.exe /d /s /c shims (reused by codex instead of a duplicate spawnCmd)
+    if (process.platform === "win32") {
+      const { buildCmdLine } = await import("../dist/engines/codex.js");
+      const vDir = path.join(tmp, "verb dir (1)");
+      mkdirSync(vDir, { recursive: true });
+      const vJs = path.join(vDir, "echo.js");
+      const vCmd = path.join(vDir, "shim.cmd");
+      writeFileSync(vJs, 'let s=""; process.stdin.setEncoding("utf8"); process.stdin.on("data",c=>s+=c); process.stdin.on("end",()=>process.stdout.write(s+":"+process.argv[2]));\n', "utf8");
+      writeFileSync(vCmd, `@echo off\r\n"${process.execPath}" "${vJs}" %*\r\n`, "utf8");
+      const verbProc = (spawnBuilt as (...a: unknown[]) => ReturnType<typeof spawnBuilt>)(
+        process.env.ComSpec ?? "cmd.exe",
+        { args: ["/d", "/s", "/c", buildCmdLine(vCmd, ["hello world"])], stdin: "VERBATIM" },
+        tmp,
+        false,
+        true
+      );
+      assert.equal(await waitClose(verbProc.child), 0, "spawnBuilt verbatim=true must run cmd.exe /d /s /c cleanly");
+      assert.equal(verbProc.read(), "VERBATIM:hello world");
+    }
+    assert.equal(
+      readFileSync(new URL("../dist/engines/codex.js", import.meta.url), "utf8").includes("spawnCmd"),
+      false,
+      "codex must reuse spawnBuilt instead of keeping a duplicate spawnCmd"
+    );
 
     // runShort: default SHORT_CAP truncates both stdout and stderr; larger maxOut returns output whole (no split UTF-8)
     const capBytes = SHORT_CAP + 80_000;
