@@ -36,7 +36,6 @@ export function parseQualified(q: string | undefined): { engine: Engine; model: 
 
 /** True when `engine`+`model` is something we may launch. */
 export function validModel(engine: Engine, model: string, known: Record<string, ModelInfo[]>): boolean {
-  if (!MODEL_ID_RE.test(model)) return false;
   const adapter = getEngine(engine);
   if (!adapter) return false;
   return adapter.validModel(model, Object.hasOwn(known, engine) ? known[engine]! : []);

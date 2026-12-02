@@ -293,13 +293,15 @@ if (process.argv.includes("--capture")) {
   assert.equal(fallback.engine, "agy");
   assert.equal(fallback.model, "gemini-3.8-flash-high");
 
-  // validModel checks MODEL_ID_RE first, then delegates to the registered engine adapter
+  // validModel delegates to the registered engine adapter, which owns its id format
   assert.equal(validModel("claude", "opus-high", known), true);
   assert.equal(validModel("claude", "nope", known), false);
   assert.equal(validModel("agy", "gemini-4-neon-high", known), true);
   assert.equal(validModel("agy", "other-id", known), false);
   assert.equal(validModel("agy", "other-id", {}), true);                    // empty agy list keeps accepting any valid id
-  assert.equal(validModel("agy", "bad id", {}), false);                     // MODEL_ID_RE fails first
+  assert.equal(validModel("agy", "bad id", {}), false);                     // agy rejects ids outside MODEL_ID_RE
+  assert.equal(validModel("codex", "gpt-5.5@high", known), true);            // codex effort suffix uses "@"
+  assert.equal(validModel("codex", "bad@model@high", known), false);
   assert.equal(validModel("ghost", "x", known), false);                     // unregistered engine
 
   // allQualified formats "<id>:<model>" and "<name> (<label>)" across registered engines
