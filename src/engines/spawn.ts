@@ -43,25 +43,40 @@ export function spawnBuilt(exe: string, built: BuiltArgs, cwd: string, captureSt
   };
 }
 
-const SHORT_CAP = 4096;
+export const SHORT_CAP = 4096;
 
 export interface ShortRun { code: number | null; stdout: string; stderr: string; errCode?: string }
 
 /**
- * Runs a short hidden command (e.g. a status check) without a shell and resolves, never rejects, with its exit code and the first
- * few KB of output. A spawn error yields `errCode` (ENOENT = not installed); after `timeoutMs` the process is killed and `code` is null.
+ * Runs a short hidden command (e.g. a status check) without a shell and resolves, never rejects, with its exit code and up to
+ * `maxOut` bytes (default `SHORT_CAP`) of each stream. A spawn error yields `errCode` (ENOENT = not installed); after `timeoutMs`
+ * the process is killed and `code` is null.
  */
-export function runShort(exe: string, args: string[], timeoutMs: number, verbatim = false): Promise<ShortRun> {
+export function runShort(exe: string, args: string[], timeoutMs: number, verbatim = false, maxOut = SHORT_CAP): Promise<ShortRun> {
   return new Promise(resolve => {
-    let out = "";
-    let err = "";
+    const cap = maxOut > 0 ? maxOut : 0;
+    const collect = () => {
+      const chunks: Buffer[] = [];
+      let bytes = 0;
+      return {
+        push: (b: Buffer) => {
+          if (bytes >= cap) return;
+          const slice = bytes + b.length <= cap ? b : b.subarray(0, cap - bytes);
+          chunks.push(slice);
+          bytes += slice.length;
+        },
+        text: () => Buffer.concat(chunks, bytes).toString("utf8")
+      };
+    };
+    const out = collect();
+    const err = collect();
     let done = false;
     let timer: NodeJS.Timeout | undefined;
     const finish = (code: number | null, errCode?: string) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
-      resolve({ code, stdout: out, stderr: err, ...(errCode ? { errCode } : {}) });
+      resolve({ code, stdout: out.text(), stderr: err.text(), ...(errCode ? { errCode } : {}) });
     };
     let child: ChildProcess;
     try {
@@ -73,8 +88,8 @@ export function runShort(exe: string, args: string[], timeoutMs: number, verbati
       try { child.kill(); } catch { /* ignore */ }
       finish(null);
     }, timeoutMs);
-    child.stdout!.on("data", (b: Buffer) => { if (out.length < SHORT_CAP) out += b.toString("utf8"); });
-    child.stderr!.on("data", (b: Buffer) => { if (err.length < SHORT_CAP) err += b.toString("utf8"); });
+    child.stdout!.on("data", out.push);
+    child.stderr!.on("data", err.push);
     child.once("error", (e: NodeJS.ErrnoException) => finish(null, e.code));
     child.once("close", code => finish(code));
   });

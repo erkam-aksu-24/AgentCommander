@@ -10,21 +10,15 @@ import { OUTPUT_CAP, runShort, spawnBuilt, type BuiltProcess } from "./spawn.js"
 import { MODEL_ID_RE, type BuiltArgs, type EngineAdapter, type EngineStatus, type McpServer, type RunRequest, type Spawned } from "./types.js";
 
 /** Reasoning effort levels accepted by Codex `-c model_reasoning_effort=...`. */
-export const CODEX_EFFORTS = ["low", "medium", "high", "xhigh"] as const;
+export const CODEX_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 
-/** Static catalog of current Codex base models (unlisted valid base ids are also accepted by `validModel`). */
-export const CODEX_MODELS: ModelInfo[] = [
-  { id: "gpt-5.5", name: "GPT-5.5" },
-  { id: "gpt-5.4", name: "GPT-5.4" },
-  { id: "gpt-5.3-codex", name: "GPT-5.3 Codex" },
-  { id: "gpt-5.2-codex", name: "GPT-5.2 Codex" },
-  { id: "gpt-5.1-codex-mini", name: "GPT-5.1 Codex Mini" }
-];
-
-const CODEX_EFFORT_RE = /^([^@]+)@(low|medium|high|xhigh)$/;
+const CODEX_EFFORT_RE = /^([^@]+)@(low|medium|high|xhigh|max)$/;
 const TOML_BARE_KEY_RE = /^[A-Za-z0-9_-]+$/;
 const CMD_META_RE = /([()\][%!^"`<>&|;, *?])/g;
 const STATUS_TIMEOUT_MS = 15_000;
+const MODELS_TIMEOUT_MS = 15_000;
+const MODELS_TTL_MS = 10 * 60_000;
+const MODELS_MAX_OUT = 4 * 1024 * 1024;
 
 /** "gpt-5.5@high" -> { model: "gpt-5.5", effort: "high" }; bare id -> { model: id }. */
 export function splitCodex(id: string): { model: string; effort?: string } {
@@ -129,27 +123,42 @@ export function parseCodexStatus(code: number | null, stdout: string, stderr: st
   return { state: "logged-out" };
 }
 
-function runStatusCheck(exe: string): Promise<EngineStatus> {
-  if ((path.isAbsolute(exe) || /\.(cmd|bat|exe)$/i.test(exe)) && !existsSync(exe)) {
-    return Promise.resolve({ state: "missing" });
+/** Parses `codex debug models` JSON into visible `ModelInfo` entries; never throws. */
+export function parseCodexModels(stdout: string): ModelInfo[] {
+  let parsed: unknown;
+  try { parsed = JSON.parse(stdout); } catch { return []; }
+  const list = parsed && typeof parsed === "object" ? (parsed as { models?: unknown }).models : undefined;
+  if (!Array.isArray(list)) return [];
+  const out: ModelInfo[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const { slug, display_name, visibility } = item as { slug?: unknown; display_name?: unknown; visibility?: unknown };
+    if (visibility !== "list" || typeof slug !== "string" || slug.includes("@") || !MODEL_ID_RE.test(slug)) continue;
+    const name = typeof display_name === "string" && display_name.trim() ? display_name.trim() : slug;
+    out.push({ id: slug, name });
   }
-  const statusArgs = ["login", "status"];
-  let bin = exe;
-  let args = statusArgs;
-  let verbatim = false;
+  return out;
+}
+
+/** Resolves a short Codex subcommand for `runShort` (Windows `.cmd` shim -> node codex.js, else cmd.exe /d /s /c); null if exe is missing. */
+function resolveShortCmd(exe: string, subArgs: string[]): { bin: string; args: string[]; verbatim: boolean } | null {
+  if ((path.isAbsolute(exe) || /\.(cmd|bat|exe)$/i.test(exe)) && !existsSync(exe)) return null;
   if (process.platform === "win32" && /\.(cmd|bat)$/i.test(exe)) {
     const js = resolveCodexJs(exe);
-    if (js) {
-      bin = process.execPath;
-      args = [js, ...statusArgs];
-    } else {
-      bin = process.env.ComSpec ?? "cmd.exe";
-      args = ["/d", "/s", "/c", buildCmdLine(exe, statusArgs)];
-      verbatim = true;
-    }
+    if (js) return { bin: process.execPath, args: [js, ...subArgs], verbatim: false };
+    return { bin: process.env.ComSpec ?? "cmd.exe", args: ["/d", "/s", "/c", buildCmdLine(exe, subArgs)], verbatim: true };
   }
-  return runShort(bin, args, STATUS_TIMEOUT_MS, verbatim).then(r => parseCodexStatus(r.code, r.stdout, r.stderr, r.errCode));
+  return { bin: exe, args: subArgs, verbatim: false };
 }
+
+function runStatusCheck(exe: string): Promise<EngineStatus> {
+  const cmd = resolveShortCmd(exe, ["login", "status"]);
+  if (!cmd) return Promise.resolve({ state: "missing" });
+  return runShort(cmd.bin, cmd.args, STATUS_TIMEOUT_MS, cmd.verbatim)
+    .then(r => parseCodexStatus(r.code, r.stdout, r.stderr, r.errCode));
+}
+
+let modelsCache: { exe: string; at: number; models: ModelInfo[] } | null = null;
 
 export const codexEngine: EngineAdapter = {
   id: "codex",
@@ -166,9 +175,11 @@ export const codexEngine: EngineAdapter = {
   join(model: string, effort?: string): string {
     return effort ? `${model}@${effort}` : model;
   },
-  validModel(id: string): boolean {
-    const { model } = splitCodex(id);
-    return !model.includes("@") && MODEL_ID_RE.test(model);
+  validModel(id: string, known: ModelInfo[]): boolean {
+    const { model, effort } = splitCodex(id);
+    if (model.includes("@") || !MODEL_ID_RE.test(model)) return false;
+    if (effort !== undefined && !(CODEX_EFFORTS as readonly string[]).includes(effort)) return false;
+    return known.length === 0 || known.some(m => m.id === model);
   },
 
   buildArgs(req: RunRequest): BuiltArgs {
@@ -264,7 +275,19 @@ export const codexEngine: EngineAdapter = {
   loginCommand(): string[] {
     return ["login"];
   },
-  async models(): Promise<ModelInfo[]> {
-    return [...CODEX_MODELS];
+  async models(force = false): Promise<ModelInfo[]> {
+    const exe = (this ?? codexEngine).exe();
+    const cmd = resolveShortCmd(exe, ["debug", "models"]);
+    if (!cmd) return [];
+    const hit = modelsCache && modelsCache.exe === exe ? modelsCache : null;
+    if (hit && !force && Date.now() - hit.at < MODELS_TTL_MS) return [...hit.models];
+    const r = await runShort(cmd.bin, cmd.args, MODELS_TIMEOUT_MS, cmd.verbatim, MODELS_MAX_OUT);
+    if (r.errCode === "ENOENT") return [];
+    const parsed = r.code === 0 ? parseCodexModels(r.stdout) : [];
+    if (parsed.length) {
+      modelsCache = { exe, at: Date.now(), models: parsed };
+      return [...parsed];
+    }
+    return hit ? [...hit.models] : [];
   }
 };

@@ -329,8 +329,8 @@ if (process.argv.includes("--capture")) {
     setEnginesForTest(null);
   }
 
-  // Task 3: spawnBuilt, normalizeClaudeInterview, adapter run()/result(), workerLabel, teamTable
-  const { spawnBuilt, OUTPUT_CAP, INTERVIEW_OUT_CAP } = await import("../dist/engines/spawn.js");
+  // Task 3: spawnBuilt, runShort, normalizeClaudeInterview, adapter run()/result(), workerLabel, teamTable
+  const { spawnBuilt, runShort, OUTPUT_CAP, INTERVIEW_OUT_CAP, SHORT_CAP } = await import("../dist/engines/spawn.js");
   const { normalizeClaudeInterview } = await import("../dist/engines/claude.js");
   const { readManagerJson } = await import("../dist/interview.js");
   const { workerLabel } = await import("../dist/dispatcher.js");
@@ -374,6 +374,30 @@ if (process.argv.includes("--capture")) {
     }, tmp, true);
     assert.equal(await waitClose(huge.child), 0);
     assert.equal(huge.stdout().length, INTERVIEW_OUT_CAP);
+
+    // runShort: default SHORT_CAP truncates both stdout and stderr; larger maxOut returns output whole (no split UTF-8)
+    const capBytes = SHORT_CAP + 80_000;
+    const shortScript = [
+      `process.stdout.write("A".repeat(${capBytes}) + "Z");`,
+      `process.stderr.write("E".repeat(${capBytes}) + "W");`
+    ].join(" ");
+    const capped = await runShort(process.execPath, ["-e", shortScript], 10_000);
+    assert.equal(capped.code, 0);
+    assert.equal(capped.stdout.length, SHORT_CAP);
+    assert.equal(capped.stderr.length, SHORT_CAP);
+    const whole = await runShort(process.execPath, ["-e", shortScript], 10_000, false, capBytes + 1024);
+    assert.equal(whole.code, 0);
+    assert.equal(whole.stdout.length, capBytes + 1);
+    assert.ok(whole.stdout.endsWith("Z"));
+    assert.equal(whole.stderr.length, capBytes + 1);
+    assert.ok(whole.stderr.endsWith("W"));
+
+    const utf8Run = await runShort(process.execPath, [
+      "-e",
+      'const b = Buffer.from("ğüşöçı", "utf8"); process.stdout.write(b.subarray(0, 1)); setTimeout(() => process.stdout.write(b.subarray(1)), 15);'
+    ], 10_000);
+    assert.equal(utf8Run.code, 0);
+    assert.equal(utf8Run.stdout, "ğüşöçı");
 
     // normalizeClaudeInterview (pure helper)
     assert.equal(normalizeClaudeInterview(JSON.stringify({ type: "result", structured_output: { kind: "ready" } })), '{"kind":"ready"}');
@@ -451,7 +475,7 @@ if (process.argv.includes("--capture")) {
   // EngineInfo metadata
   assert.equal(cx.id, "codex");
   assert.equal(cx.label, "Codex");
-  assert.deepEqual(cx.efforts, ["low", "medium", "high", "xhigh"]);
+  assert.deepEqual(cx.efforts, ["low", "medium", "high", "xhigh", "max"]);
   assert.equal(cx.effortSep, "@");
   assert.equal(cx.canManage, true);
   assert.equal(cx.mcp, true);
@@ -523,27 +547,59 @@ if (process.argv.includes("--capture")) {
   assert.equal(iv.args.at(-1), "-");
   assert.equal(existsSync(iv.schemaFile!), false, "buildArgs must be pure and not create temp files");
 
-  // split / join / validModel / parseQualified / models / loginCommand
+  // split / join / validModel / parseQualified / loginCommand
   assert.deepEqual(cx.split("gpt-5.5@xhigh"), { model: "gpt-5.5", effort: "xhigh" });
+  assert.deepEqual(cx.split("gpt-6-luna@max"), { model: "gpt-6-luna", effort: "max" });
   assert.deepEqual(cx.split("gpt-5.5"), { model: "gpt-5.5" });
   assert.equal(cx.join("gpt-5.5", "high"), "gpt-5.5@high");
   assert.equal(cx.join("gpt-5.5"), "gpt-5.5");
   assert.equal(cx.validModel("gpt-5.5", []), true);
   assert.equal(cx.validModel("gpt-5.5@high", []), true);
+  assert.equal(cx.validModel("gpt-6-luna@max", []), true);
   assert.equal(cx.validModel("custom-unlisted-model@low", []), true);
+  assert.equal(cx.validModel("gpt-6-luna@ultra", []), false);
   assert.equal(cx.validModel("bad@model@x", []), false);
   assert.equal(cx.validModel("bad@model@high", []), false);
-  assert.equal(cx.validModel("gpt-5.5@max", []), false);
   assert.equal(cx.validModel("bad id", []), false);
+  const cxKnown = [{ id: "gpt-6-luna", name: "GPT-6-Luna" }, { id: "gpt-5.6-luna", name: "GPT-5.6-Luna" }];
+  assert.equal(cx.validModel("gpt-6-luna", cxKnown), true);
+  assert.equal(cx.validModel("gpt-6-luna@high", cxKnown), true);
+  assert.equal(cx.validModel("gpt-6-luna@max", cxKnown), true);
+  assert.equal(cx.validModel("gpt-5.5", cxKnown), false);
+  assert.equal(cx.validModel("gpt-5.5@high", cxKnown), false);
+  assert.equal(cx.validModel("gpt-6-luna@ultra", cxKnown), false);
+  assert.equal(cx.validModel("bad@model@high", cxKnown), false);
   assert.deepEqual(parseQualified("codex:gpt-5.5@high"), { engine: "codex", model: "gpt-5.5@high" });
-
-  const codexModels = await cx.models();
-  assert.ok(codexModels.length >= 1 && codexModels.every(item => cx.validModel(item.id, codexModels)));
   assert.deepEqual(cx.loginCommand(), ["login"]);
 
   // Pure Codex helpers + run()/result() via fake node executables (never spawns real codex)
-  const { CODEX_MODELS, tomlString, parseCodexStatus, resolveCodexJs } = await import("../dist/engines/codex.js");
-  assert.ok(CODEX_MODELS.length >= 1);
+  const codexMod = await import("../dist/engines/codex.js");
+  const { tomlString, parseCodexStatus, parseCodexModels, resolveCodexJs } = codexMod;
+  assert.equal("CODEX_MODELS" in codexMod, false, "static CODEX_MODELS must be removed");
+  assert.deepEqual(
+    parseCodexModels(JSON.stringify({
+      models: [
+        { slug: "gpt-6-luna", display_name: "GPT-6-Luna", visibility: "list", supported_reasoning_levels: [{ effort: "max" }] },
+        { slug: "gpt-reserve", display_name: "GPT-Reserve", visibility: "hide" },
+        { slug: "gpt-5.6-luna", visibility: "list" },
+        { slug: "gpt-empty-name", display_name: "", visibility: "list" },
+        { slug: "bad@slug", display_name: "Bad At", visibility: "list" },
+        { slug: "bad slug", display_name: "Bad Space", visibility: "list" },
+        { slug: "", display_name: "Empty", visibility: "list" },
+        { slug: "no-vis", display_name: "No Vis" }
+      ]
+    })),
+    [
+      { id: "gpt-6-luna", name: "GPT-6-Luna" },
+      { id: "gpt-5.6-luna", name: "gpt-5.6-luna" },
+      { id: "gpt-empty-name", name: "gpt-empty-name" }
+    ]
+  );
+  assert.deepEqual(parseCodexModels("not json"), []);
+  assert.deepEqual(parseCodexModels(""), []);
+  assert.deepEqual(parseCodexModels("{}"), []);
+  assert.deepEqual(parseCodexModels("null"), []);
+  assert.deepEqual(parseCodexModels('{"models":"nope"}'), []);
   assert.equal(tomlString('a\\b"c\nd'), '"a\\\\b\\"c\\nd"');
   assert.deepEqual(parseCodexStatus(null, "", "", "ENOENT"), { state: "missing" });
   assert.deepEqual(parseCodexStatus(0, "Logged in using ChatGPT\n", ""), { state: "ready", detail: "ChatGPT hesabıyla giriş yapılmış" });
@@ -663,7 +719,83 @@ if (process.argv.includes("--capture")) {
       assert.ok(cmdOut.argv.includes('mcp_servers.collab.command="C:\\\\node\\\\node.exe"'));
       assert.ok(cmdOut.argv.includes('mcp_servers.collab.env={ROLE="manager",SPEC="a&b|c"}'));
       assert.ok(cmdOut.argv.includes("C:\\My Dir (x86)"));
+
+      // 4. models() + status() via shared exe resolution: large >260 KB output, 10 min cache, force refresh, failure fallback, missing exe
+      const mDir = path.join(cxTmp, "models-prefix");
+      const mJs = path.join(mDir, "node_modules", "@openai", "codex", "bin", "codex.js");
+      const mCmd = path.join(mDir, "codex.cmd");
+      const mModeFile = path.join(cxTmp, "models-mode.txt");
+      const mCountFile = path.join(cxTmp, "models-count.txt");
+      mkdirSync(path.dirname(mJs), { recursive: true });
+      writeFileSync(mModeFile, "ok1", "utf8");
+      writeFileSync(mCountFile, "0", "utf8");
+      writeFileSync(mJs, [
+        'const fs = require("node:fs");',
+        'const a = process.argv.slice(2).join(" ");',
+        'if (a === "login status") { process.stdout.write("Logged in using ChatGPT\\n"); process.exit(0); }',
+        'if (a !== "debug models") process.exit(2);',
+        `const n = Number(fs.readFileSync(${JSON.stringify(mCountFile)}, "utf8")) + 1;`,
+        `fs.writeFileSync(${JSON.stringify(mCountFile)}, String(n), "utf8");`,
+        `const mode = fs.readFileSync(${JSON.stringify(mModeFile)}, "utf8").trim();`,
+        'if (mode === "fail") { process.stderr.write("boom\\n"); process.exit(1); }',
+        'if (mode === "empty") { process.stdout.write("{not json"); process.exit(0); }',
+        'const pad = "x".repeat(260_000);',
+        'const payload = mode === "ok1" ? { models: [',
+        '  { slug: "gpt-reserve", display_name: "Reserve", visibility: "hide", pad },',
+        '  { slug: "gpt-6-luna", display_name: "GPT-6-Luna", visibility: "list" },',
+        '  { slug: "gpt-5.6-luna", visibility: "list" }',
+        '] } : { models: [{ slug: "gpt-6-luna", display_name: "GPT-6-Luna v2", visibility: "list" }] };',
+        'process.stdout.write(JSON.stringify(payload));'
+      ].join("\n"), "utf8");
+      writeFileSync(mCmd, "@echo off\r\nexit /b 99\r\n", "utf8");
+
+      const fakeModelsCx = { ...cx, exe: () => mCmd };
+      assert.deepEqual(await fakeModelsCx.status(), { state: "ready", detail: "ChatGPT hesabıyla giriş yapılmış" });
+      assert.deepEqual(await fakeModelsCx.models(), [
+        { id: "gpt-6-luna", name: "GPT-6-Luna" },
+        { id: "gpt-5.6-luna", name: "gpt-5.6-luna" }
+      ]);
+      assert.equal(readFileSync(mCountFile, "utf8"), "1");
+      // Second call within TTL uses cache without spawning
+      assert.deepEqual(await fakeModelsCx.models(), [
+        { id: "gpt-6-luna", name: "GPT-6-Luna" },
+        { id: "gpt-5.6-luna", name: "gpt-5.6-luna" }
+      ]);
+      assert.equal(readFileSync(mCountFile, "utf8"), "1");
+      // force=true bypasses TTL and updates cache
+      writeFileSync(mModeFile, "ok2", "utf8");
+      assert.deepEqual(await fakeModelsCx.models(true), [{ id: "gpt-6-luna", name: "GPT-6-Luna v2" }]);
+      assert.equal(readFileSync(mCountFile, "utf8"), "2");
+      // Failure / empty parse return the last good cache
+      writeFileSync(mModeFile, "fail", "utf8");
+      assert.deepEqual(await fakeModelsCx.models(true), [{ id: "gpt-6-luna", name: "GPT-6-Luna v2" }]);
+      assert.equal(readFileSync(mCountFile, "utf8"), "3");
+      writeFileSync(mModeFile, "empty", "utf8");
+      assert.deepEqual(await fakeModelsCx.models(true), [{ id: "gpt-6-luna", name: "GPT-6-Luna v2" }]);
+      assert.equal(readFileSync(mCountFile, "utf8"), "4");
+
+      // Cold cache failure returns []
+      const failDir = path.join(cxTmp, "models-fail");
+      const failJs = path.join(failDir, "node_modules", "@openai", "codex", "bin", "codex.js");
+      const failCmd = path.join(failDir, "codex.cmd");
+      mkdirSync(path.dirname(failJs), { recursive: true });
+      writeFileSync(failJs, "process.exit(1);\n", "utf8");
+      writeFileSync(failCmd, "@echo off\r\nexit /b 99\r\n", "utf8");
+      assert.deepEqual(await ({ ...cx, exe: () => failCmd }).models(), []);
+
+      // Fallback .cmd shim without sibling codex.js works for models() too
+      const fbModelsDir = path.join(cxTmp, "fb-models");
+      mkdirSync(fbModelsDir, { recursive: true });
+      const fbModelsJs = path.join(fbModelsDir, "m.js");
+      const fbModelsCmd = path.join(fbModelsDir, "codex.cmd");
+      writeFileSync(fbModelsJs, 'if (process.argv.slice(2).join(" ") === "debug models") process.stdout.write(JSON.stringify({ models: [{ slug: "gpt-6-luna", display_name: "GPT-6-Luna", visibility: "list" }] }));\n', "utf8");
+      writeFileSync(fbModelsCmd, `@echo off\r\n"${process.execPath}" "${fbModelsJs}" %*\r\n`, "utf8");
+      assert.deepEqual(await ({ ...cx, exe: () => fbModelsCmd }).models(), [{ id: "gpt-6-luna", name: "GPT-6-Luna" }]);
     }
+
+    // Missing exe returns [] without spawning
+    const missingCx = { ...cx, exe: () => path.join(cxTmp, "does-not-exist", "codex.cmd") };
+    assert.deepEqual(await missingCx.models(), []);
   } finally {
     rmSync(cxTmp, { recursive: true, force: true });
   }
