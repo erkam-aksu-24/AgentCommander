@@ -444,6 +444,226 @@ if (process.argv.includes("--capture")) {
   assert.ok(tt.includes("Claude Code / sonnet"), "teamTable claude label: " + tt);
   assert.ok(tt.includes("custom-eng / m3"), "teamTable fallback id: " + tt);
 
+  // Task 5: Codex engine module
+  const cx = getEngine("codex")!;
+  assert.ok(cx, "codex engine must be registered");
+
+  // EngineInfo metadata
+  assert.equal(cx.id, "codex");
+  assert.equal(cx.label, "Codex");
+  assert.deepEqual(cx.efforts, ["low", "medium", "high", "xhigh"]);
+  assert.equal(cx.effortSep, "@");
+  assert.equal(cx.canManage, true);
+  assert.equal(cx.mcp, true);
+  assert.deepEqual(cx.permissions, ["edits", "sandbox", "full"]);
+  assert.equal(cx.installHint, "npm i -g @openai/codex");
+
+  // exe() honors CODEX_PATH env override
+  const prevCodex = process.env.CODEX_PATH;
+  try {
+    process.env.CODEX_PATH = "C:\\fake\\codex.cmd";
+    assert.equal(cx.exe(), "C:\\fake\\codex.cmd");
+  } finally {
+    if (prevCodex === undefined) delete process.env.CODEX_PATH; else process.env.CODEX_PATH = prevCodex;
+  }
+
+  // buildArgs: worker with effort, large prompt via stdin, edits/sandbox/full permissions, addDirs, context7
+  const w = cx.buildArgs({ kind: "worker", model: "gpt-5.5@high", prompt: "P".repeat(40_000), cwd: "C:\\w", permission: "edits", addDirs: ["D:\\a"] });
+  assert.equal(w.args[0], "exec");
+  assert.ok(w.args.includes("--model") && w.args[w.args.indexOf("--model") + 1] === "gpt-5.5");
+  assert.ok(w.args.includes('model_reasoning_effort="high"'));
+  assert.ok(w.args.includes("--ephemeral") && w.args.includes("--skip-git-repo-check"));
+  assert.ok(w.args.includes("--add-dir") && w.args[w.args.indexOf("--add-dir") + 1] === "D:\\a");
+  assert.ok(!w.args.some(a => a.includes("PPPP")));            // prompt via stdin
+  assert.equal(w.stdin?.length, 40_000);
+  assert.ok(w.args.includes('sandbox_mode="workspace-write"'));
+  assert.ok(w.args.includes('approval_policy="never"'));
+  assert.equal(w.args.at(-1), "-");
+
+  const sbx = cx.buildArgs({ kind: "worker", model: "gpt-5.5", prompt: "x", cwd: "C:\\w", permission: "sandbox", addDirs: [], ctx7: { claudeConfig: "C:\\c7.json", agySettings: "C:\\c7-agy.json" } });
+  assert.ok(sbx.args.includes('sandbox_mode="workspace-write"') && sbx.args.includes('approval_policy="never"'));
+  assert.ok(sbx.args.includes('mcp_servers.context7.url="https://mcp.context7.com/mcp"'));
+  assert.equal(sbx.args.at(-1), "-");
+
+  const f = cx.buildArgs({ kind: "worker", model: "gpt-5.5", prompt: "x", cwd: "C:\\w", permission: "full", addDirs: [] });
+  assert.ok(f.args.includes("--dangerously-bypass-approvals-and-sandbox"));
+  assert.ok(!f.args.some(a => a.startsWith("model_reasoning_effort")));
+  assert.ok(!f.args.some(a => a.startsWith("sandbox_mode")));
+
+  // buildArgs: manager MCP servers (stdio + http + quoted non-bare key)
+  const m = cx.buildArgs({
+    kind: "manager", model: "gpt-5.5", prompt: "x", cwd: "C:\\w", permission: "edits", addDirs: [],
+    mcp: {
+      servers: {
+        collab: { command: "C:\\node\\node.exe", args: ["C:\\x\\index.js"], env: { ROLE: "manager" } },
+        context7: { type: "http", url: "https://mcp.context7.com/mcp" },
+        "plugin:design:figma": { type: "http", url: "https://mcp.figma.com/mcp" }
+      },
+      allowTools: []
+    }
+  });
+  assert.ok(m.args.includes('mcp_servers.collab.command="C:\\\\node\\\\node.exe"'));
+  assert.ok(m.args.includes('mcp_servers.collab.args=["C:\\\\x\\\\index.js"]'));
+  assert.ok(m.args.includes('mcp_servers.collab.env={ROLE="manager"}'));
+  assert.ok(m.args.includes('mcp_servers.context7.url="https://mcp.context7.com/mcp"'));
+  assert.ok(m.args.includes('mcp_servers."plugin:design:figma".url="https://mcp.figma.com/mcp"'));
+  assert.equal(m.args.at(-1), "-");
+
+  // buildArgs: interview (--output-schema, -o, pure: no files created yet)
+  const { existsSync } = await import("node:fs");
+  const { COLLAB_DIR } = await import("../dist/store.js");
+  const iv = cx.buildArgs({ kind: "interview", model: "gpt-5.5", prompt: "x", cwd: "C:\\w", permission: "edits", addDirs: [], schema: "{}" });
+  assert.ok(iv.args.includes("--output-schema") && iv.args.includes("-o") && iv.outFile && iv.schemaFile);
+  assert.equal(path.dirname(iv.schemaFile!), path.join(COLLAB_DIR, "tmp"));
+  assert.equal(path.dirname(iv.outFile!), path.join(COLLAB_DIR, "tmp"));
+  assert.match(path.basename(iv.schemaFile!), /^codex-.*\.json$/);
+  assert.match(path.basename(iv.outFile!), /^codex-.*\.json$/);
+  assert.equal(iv.args[iv.args.indexOf("--output-schema") + 1], iv.schemaFile);
+  assert.equal(iv.args[iv.args.indexOf("-o") + 1], iv.outFile);
+  assert.equal(iv.args.at(-1), "-");
+  assert.equal(existsSync(iv.schemaFile!), false, "buildArgs must be pure and not create temp files");
+
+  // split / join / validModel / parseQualified / models / loginCommand
+  assert.deepEqual(cx.split("gpt-5.5@xhigh"), { model: "gpt-5.5", effort: "xhigh" });
+  assert.deepEqual(cx.split("gpt-5.5"), { model: "gpt-5.5" });
+  assert.equal(cx.join("gpt-5.5", "high"), "gpt-5.5@high");
+  assert.equal(cx.join("gpt-5.5"), "gpt-5.5");
+  assert.equal(cx.validModel("gpt-5.5", []), true);
+  assert.equal(cx.validModel("gpt-5.5@high", []), true);
+  assert.equal(cx.validModel("custom-unlisted-model@low", []), true);
+  assert.equal(cx.validModel("bad@model@x", []), false);
+  assert.equal(cx.validModel("bad@model@high", []), false);
+  assert.equal(cx.validModel("gpt-5.5@max", []), false);
+  assert.equal(cx.validModel("bad id", []), false);
+  assert.deepEqual(parseQualified("codex:gpt-5.5@high"), { engine: "codex", model: "gpt-5.5@high" });
+
+  const codexModels = await cx.models();
+  assert.ok(codexModels.length >= 1 && codexModels.every(item => cx.validModel(item.id, codexModels)));
+  assert.deepEqual(cx.loginCommand(), ["login"]);
+
+  // Pure Codex helpers + run()/result() via fake node executables (never spawns real codex)
+  const { CODEX_MODELS, tomlString, parseCodexStatus, resolveCodexJs } = await import("../dist/engines/codex.js");
+  assert.ok(CODEX_MODELS.length >= 1);
+  assert.equal(tomlString('a\\b"c\nd'), '"a\\\\b\\"c\\nd"');
+  assert.deepEqual(parseCodexStatus(null, "", "", "ENOENT"), { state: "missing" });
+  assert.deepEqual(parseCodexStatus(0, "Logged in using ChatGPT\n", ""), { state: "ready", detail: "Logged in using ChatGPT" });
+  assert.deepEqual(parseCodexStatus(1, "", "Not logged in\n"), { state: "logged-out", detail: "Not logged in" });
+
+  const cxTmp = mkdtempSync(path.join(os.tmpdir(), "codex-smoke-"));
+  try {
+    // 1. Interview run: writes schemaFile, reads outFile, deletes both temp files after close
+    const ivScript = path.join(cxTmp, "fake-iv.mjs");
+    writeFileSync(ivScript, [
+      'import fs from "node:fs";',
+      'const a = process.argv.slice(2);',
+      'const sFile = a[a.indexOf("--output-schema") + 1];',
+      'const oFile = a[a.indexOf("-o") + 1];',
+      'const schema = JSON.parse(fs.readFileSync(sFile, "utf8"));',
+      'let stdin = "";',
+      'process.stdin.setEncoding("utf8");',
+      'process.stdin.on("data", c => { stdin += c; });',
+      'process.stdin.on("end", () => {',
+      '  fs.writeFileSync(oFile, JSON.stringify({ kind: "ready", sawSchema: schema.type, sawStdin: stdin }), "utf8");',
+      '});'
+    ].join("\n"), "utf8");
+    const ivFiles: { schemaFile?: string; outFile?: string } = {};
+    const fakeCxIv = {
+      ...cx,
+      exe: () => process.execPath,
+      buildArgs: (req: Parameters<typeof cx.buildArgs>[0]) => {
+        const built = cx.buildArgs(req);
+        const schemaFile = path.join(cxTmp, "codex-iv-schema.json");
+        const outFile = path.join(cxTmp, "codex-iv-out.json");
+        ivFiles.schemaFile = schemaFile;
+        ivFiles.outFile = outFile;
+        const args = built.args.map(a => (a === built.schemaFile ? schemaFile : a === built.outFile ? outFile : a));
+        return { ...built, args: [ivScript, ...args], schemaFile, outFile };
+      }
+    };
+    const cxIvRun = fakeCxIv.run({ kind: "interview", model: "gpt-5.5", prompt: "HELLO-STDIN", cwd: cxTmp, permission: "edits", addDirs: [], schema: '{"type":"object"}' });
+    assert.equal(await waitClose(cxIvRun.child), 0);
+    const cxIvRes = await cxIvRun.result();
+    assert.deepEqual(JSON.parse(cxIvRes!), { kind: "ready", sawSchema: "object", sawStdin: "HELLO-STDIN" });
+    assert.equal(existsSync(ivFiles.schemaFile!), false, "schemaFile must be deleted after close");
+    assert.equal(existsSync(ivFiles.outFile!), false, "outFile must be deleted after close");
+
+    // 2. Interview run with empty/missing outFile returns null and still deletes schemaFile
+    const ivEmptyFiles: { schemaFile?: string; outFile?: string } = {};
+    const fakeCxEmpty = {
+      ...cx,
+      exe: () => process.execPath,
+      buildArgs: (req: Parameters<typeof cx.buildArgs>[0]) => {
+        const built = cx.buildArgs(req);
+        const schemaFile = path.join(cxTmp, "codex-empty-schema.json");
+        const outFile = path.join(cxTmp, "codex-empty-out.json");
+        ivEmptyFiles.schemaFile = schemaFile;
+        ivEmptyFiles.outFile = outFile;
+        return { ...built, args: ["-e", "process.exit(0)"], schemaFile, outFile };
+      }
+    };
+    const emptyRun = fakeCxEmpty.run({ kind: "interview", model: "gpt-5.5", prompt: "x", cwd: cxTmp, permission: "edits", addDirs: [], schema: "{}" });
+    assert.equal(await waitClose(emptyRun.child), 0);
+    assert.equal(await emptyRun.result(), null);
+    assert.equal(existsSync(ivEmptyFiles.schemaFile!), false, "schemaFile must be deleted even when outFile is missing");
+
+    // 3. Windows .cmd launch paths: preferred npm JS entry via process.execPath + cmd.exe /d /s /c fallback
+    const npmPrefix = path.join(cxTmp, "npm-prefix");
+    const jsEntry = path.join(npmPrefix, "node_modules", "@openai", "codex", "bin", "codex.js");
+    const cmdShim = path.join(npmPrefix, "codex.cmd");
+    mkdirSync(path.dirname(jsEntry), { recursive: true });
+    writeFileSync(jsEntry, [
+      'let stdin = "";',
+      'process.stdin.setEncoding("utf8");',
+      'process.stdin.on("data", c => { stdin += c; });',
+      'process.stdin.on("end", () => { process.stdout.write(JSON.stringify({ argv: process.argv.slice(2), stdin })); });'
+    ].join("\n"), "utf8");
+    writeFileSync(cmdShim, "@echo off\r\nexit /b 99\r\n", "utf8"); // if .cmd ran instead of JS, exit would be 99
+
+    assert.equal(resolveCodexJs(cmdShim), jsEntry);
+    assert.equal(resolveCodexJs(path.join(cxTmp, "no-js.cmd")), null);
+
+    if (process.platform === "win32") {
+      // Preferred path: runs codex.js directly via process.execPath (ignores failing .cmd shim)
+      const fakeViaJs = { ...cx, exe: () => cmdShim };
+      const jsRun = fakeViaJs.run({
+        kind: "manager", model: "gpt-5.5@high", prompt: "VIA-JS-STDIN", cwd: cxTmp, permission: "edits", addDirs: ["C:\\My Dir"],
+        mcp: { servers: { collab: { command: "C:\\node\\node.exe", args: ["C:\\x\\index.js"], env: { ROLE: "manager" } } }, allowTools: [] }
+      });
+      assert.equal(await waitClose(jsRun.child), 0);
+      const jsOut = JSON.parse((await jsRun.result())!);
+      assert.equal(jsOut.stdin, "VIA-JS-STDIN");
+      assert.ok(jsOut.argv.includes('mcp_servers.collab.command="C:\\\\node\\\\node.exe"'));
+      assert.ok(jsOut.argv.includes("C:\\My Dir"));
+
+      // Fallback path: .cmd without sibling node_modules/@openai/codex/bin/codex.js uses cmd.exe /d /s /c
+      const fbDir = path.join(cxTmp, "fallback dir (1)");
+      mkdirSync(fbDir, { recursive: true });
+      const echoJs = path.join(fbDir, "echo.js");
+      const fbCmd = path.join(fbDir, "codex.cmd");
+      writeFileSync(echoJs, [
+        'let stdin = "";',
+        'process.stdin.setEncoding("utf8");',
+        'process.stdin.on("data", c => { stdin += c; });',
+        'process.stdin.on("end", () => { process.stdout.write(JSON.stringify({ argv: process.argv.slice(2), stdin })); });'
+      ].join("\n"), "utf8");
+      writeFileSync(fbCmd, `@echo off\r\n"${process.execPath}" "${echoJs}" %*\r\n`, "utf8");
+      const fakeViaCmd = { ...cx, exe: () => fbCmd };
+      const cmdRun = fakeViaCmd.run({
+        kind: "manager", model: "gpt-5.5@high", prompt: "VIA-CMD-STDIN", cwd: cxTmp, permission: "edits", addDirs: ["C:\\My Dir (x86)"],
+        mcp: { servers: { collab: { command: "C:\\node\\node.exe", args: ["C:\\x\\index.js"], env: { ROLE: "manager", SPEC: "a&b|c" } } }, allowTools: [] }
+      });
+      assert.equal(await waitClose(cmdRun.child), 0);
+      const cmdOut = JSON.parse((await cmdRun.result())!);
+      assert.equal(cmdOut.stdin, "VIA-CMD-STDIN");
+      assert.ok(cmdOut.argv.includes('model_reasoning_effort="high"'));
+      assert.ok(cmdOut.argv.includes('mcp_servers.collab.command="C:\\\\node\\\\node.exe"'));
+      assert.ok(cmdOut.argv.includes('mcp_servers.collab.env={ROLE="manager",SPEC="a&b|c"}'));
+      assert.ok(cmdOut.argv.includes("C:\\My Dir (x86)"));
+    }
+  } finally {
+    rmSync(cxTmp, { recursive: true, force: true });
+  }
+
   console.error(`Engine adapter smoke passed (${golden.length} golden cases)`);
 }
 

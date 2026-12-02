@@ -1,13 +1,15 @@
 /** Engine adapter registry: lists built-in engines and looks them up by id. */
 import { agyEngine } from "./agy.js";
 import { claudeEngine } from "./claude.js";
+import { codexEngine } from "./codex.js";
 import type { EngineAdapter } from "./types.js";
 
 export type * from "./types.js";
 export { agyEngine, agyPath, RUN_TIMEOUT_S } from "./agy.js";
 export { claudeEngine, claudePath } from "./claude.js";
+export { codexEngine, codexPath } from "./codex.js";
 
-const BUILTIN: EngineAdapter[] = [claudeEngine, agyEngine];
+const BUILTIN: EngineAdapter[] = [claudeEngine, agyEngine, codexEngine];
 let override: EngineAdapter[] | null = null;
 
 /** Returns every registered engine adapter. */
