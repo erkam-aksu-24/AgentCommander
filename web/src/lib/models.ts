@@ -6,8 +6,13 @@ const EFFORT_LABEL: Record<string, string> = { low: "Low", medium: "Medium", hig
 /** "opus-high" / "gpt-5.5@high" -> base + effort, using the engine's separator; an id without a known effort suffix is all base. */
 export function splitModel(id: string, eng: EngineView): { base: string; effort: string } {
   const sep = eng.effortSep ?? "";
-  const effort = sep && eng.efforts.find(e => id.endsWith(sep + e) && id.length > sep.length + e.length);
-  return effort ? { base: id.slice(0, -(sep.length + effort.length)), effort } : { base: id, effort: "" };
+  if (!sep) return { base: id, effort: "" };
+  const effort = [...eng.efforts]
+    .sort((a, b) => b.length - a.length)
+    .find(e => e.length > 0 && id.endsWith(sep + e) && id.length > sep.length + e.length);
+  if (!effort) return { base: id, effort: "" };
+  const base = id.slice(0, -(sep.length + effort.length));
+  return sep === "@" && base.includes("@") ? { base: id, effort: "" } : { base, effort };
 }
 
 /** Inverse of splitModel; an engine without an effort separator ignores the effort. */
@@ -31,6 +36,12 @@ export function effortOptions(eng: EngineView): { id: string; label: string }[] 
 
 export function managerEngines(list: EngineView[]): EngineView[] {
   return list.filter(e => e.canManage);
+}
+
+/** Display label of an engine from `/api/engines`, falling back to its id (legacy runs without `engine` are "agy"). */
+export function engineLabel(list: EngineView[], id: string | undefined): string {
+  const key = id || "agy";
+  return list.find(e => e.id === key)?.label ?? key;
 }
 
 const BADGES = {

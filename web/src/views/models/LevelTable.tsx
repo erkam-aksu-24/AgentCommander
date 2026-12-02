@@ -28,8 +28,9 @@ export function LevelTable() {
       </div>
       <div>
         {LEVELS.map(lv => {
-          const slot = state.settings.team[String(lv)];
+          const slot = state.settings.team[String(lv)] ?? { engine: "agy", model: "" };
           const use = levelUsage(state, lv);
+          const curEng = engines.find(e => e.id === slot.engine);
           return (
             <div className="tm-row" key={lv}>
               <div className={"lvbadge lv-" + lv}>{lv}</div>
@@ -42,8 +43,9 @@ export function LevelTable() {
                     {e.label}
                   </button>
                 ))}
+                {!curEng && <button type="button" className="on" disabled>{slot.engine}</button>}
               </div>
-              <ModelPicker eng={engines.find(e => e.id === slot.engine)} value={slot.model} className="lv-model"
+              <ModelPicker eng={curEng} value={slot.model} className="lv-model"
                 effortTitle="Bu seviyedeki işçinin eforu" onChange={m => void save(lv, slot.engine, m)} />
               <div className="use" title="Bu seviyedeki görevler">
                 {use.open + " açık / " + use.total + " toplam"}

@@ -17,7 +17,8 @@ function load(): Promise<void> {
   pending ??= fetch("/api/engines")
     .then((r): Record<string, unknown> | Promise<Record<string, unknown>> => (r.ok ? r.json() : {}))
     .then(j => publish(Array.isArray(j.engines) ? (j.engines as EngineView[]) : []))
-    .catch(() => publish([]));
+    .catch(() => publish([]))
+    .finally(() => { if (!cache?.length) pending = null; });
   return pending;
 }
 
@@ -26,7 +27,7 @@ export async function refreshEngine(id: string): Promise<EngineView | null> {
   const r = await postJson("/api/engines/" + encodeURIComponent(id) + "/refresh", {});
   if (!r.ok) return null;
   const e = r.data as EngineView;
-  publish((cache ?? []).map(x => (x.id === e.id ? e : x)));
+  if (cache) publish(cache.map(x => (x.id === e.id ? e : x)));
   return e;
 }
 
@@ -35,7 +36,7 @@ export function useEngines(): Engines {
   const [list, setList] = useState<EngineView[] | null>(cache);
   useEffect(() => {
     subscribers.add(setList);
-    if (cache) setList(cache); else void load();
+    if (cache?.length) setList(cache); else void load();
     return () => { subscribers.delete(setList); };
   }, []);
   return { engines: list ?? [], loaded: list !== null };

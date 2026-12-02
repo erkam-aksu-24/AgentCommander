@@ -38,8 +38,14 @@ export function ManagerBox() {
   const st = state.settings;
   const eng = engines.find(e => e.id === st.manager.engine);
   // Engines that can manage, with their state; the stored engine stays visible even when it is not listed (yet).
-  const choices = managerEngines(engines).map(e => ({ id: e.id, label: e.label + (e.state === "ready" ? "" : " (" + stateBadge(e.state).text + ")") }));
-  if (!choices.some(c => c.id === st.manager.engine)) choices.push({ id: st.manager.engine, label: eng?.label ?? st.manager.engine });
+  const choices = managerEngines(engines).map(e => ({
+    id: e.id,
+    label: e.label + (e.state === "ready" ? "" : " (" + stateBadge(e.state).text + ")"),
+    disabled: !e.models.length,
+  }));
+  if (!choices.some(c => c.id === st.manager.engine)) {
+    choices.push({ id: st.manager.engine, label: eng?.label ?? st.manager.engine, disabled: false });
+  }
   const pickEngine = (id: string) => {
     const next = engines.find(e => e.id === id);
     if (next?.models.length && id !== st.manager.engine) void save({ manager: { engine: id, model: next.models[0].id } });
@@ -52,7 +58,7 @@ export function ManagerBox() {
       </div>
       <div className="row">
         <select className="sel" value={st.manager.engine} title="Üst ajanın motoru" onChange={e => pickEngine(e.target.value)}>
-          {choices.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+          {choices.map(c => <option key={c.id} value={c.id} disabled={c.disabled}>{c.label}</option>)}
         </select>
         <ModelPicker eng={eng} value={st.manager.model} className="set-picker" effortTitle="Üst ajanın düşünme eforu"
           onChange={m => void save({ manager: { engine: st.manager.engine, model: m } })} />

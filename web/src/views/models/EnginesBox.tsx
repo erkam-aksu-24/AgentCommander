@@ -25,9 +25,9 @@ export function EnginesBox() {
 
   // The server opens the tool's own login in a visible window; the panel only re-checks the status until it is ready.
   async function connect(id: string) {
-    const r = await postJson("/api/engines/" + encodeURIComponent(id) + "/login", {});
-    if (!r.ok) { alert(r.error); return; }
     mark(id, "login");
+    const r = await postJson("/api/engines/" + encodeURIComponent(id) + "/login", {});
+    if (!r.ok) { mark(id); alert(r.error); return; }
     for (let i = 0; i < POLL_MAX && alive.current; i++) {
       await sleep(POLL_MS);
       if (!alive.current) return;
