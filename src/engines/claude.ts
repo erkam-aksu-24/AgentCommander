@@ -25,7 +25,7 @@ export function claudeLabel(id: string): string {
   return `Claude ${cap(model)}${effort ? ` (${EFFORT_LABEL[effort]})` : ""}`;
 }
 
-export const CLAUDE_MODELS: ModelInfo[] = CLAUDE_ALIASES.map(id => ({ id, name: `${claudeLabel(id)} (Claude Code)` }));
+export const CLAUDE_MODELS: ModelInfo[] = CLAUDE_ALIASES.map(id => ({ id, name: claudeLabel(id) }));
 
 /** CLAUDE_PATH env wins; else ~/.local/bin/claude(.exe); else rely on PATH. */
 export function claudePath(): string {

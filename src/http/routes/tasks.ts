@@ -4,7 +4,7 @@ import { bad, f, json, readJson, trimText, type Env } from "../body.js";
 import { HUMAN, PRIORITIES, act } from "../runtime.js";
 import { TASK_STATUSES, depsCreateCycle, type Task, type TaskStatus } from "../../store.js";
 import { abandonTaskRuns } from "../../dispatcher.js";
-import { parseQualified, refreshModels, validModel } from "../../models.js";
+import { knownModels, parseQualified, validModel } from "../../models.js";
 import { MAX_SKILLS_PER_TASK } from "../../skills.js";
 import { read } from "../../db/tx.js";
 
@@ -50,7 +50,7 @@ tasksRoutes.post("/api/task", async c => {
   if (teamIn && !(await read(st => st.teams.get(teamIn)))) return bad(c, "Bilinmeyen takım: " + teamIn);
   if (model) {
     const q = parseQualified(model);
-    if (!q || !validModel(q.engine, q.model, await refreshModels(HUMAN))) return bad(c, "Bilinmeyen model: " + model);
+    if (!q || !validModel(q.engine, q.model, await knownModels())) return bad(c, "Bilinmeyen model: " + model);
   }
   const id = await act(st => {
     const now = new Date().toISOString();
@@ -109,7 +109,7 @@ tasksRoutes.post("/api/task/:id{[0-9]+}", async c => {
   const hasModel = typeof b.model === "string", modelV = trimText(b.model, 90);
   if (hasModel && modelV) {
     const q = parseQualified(modelV);
-    if (!q || !validModel(q.engine, q.model, await refreshModels(HUMAN))) return bad(c, "Bilinmeyen model: " + modelV);
+    if (!q || !validModel(q.engine, q.model, await knownModels())) return bad(c, "Bilinmeyen model: " + modelV);
   }
   const r = await act(st => {
     const t = st.tasks.get(id);

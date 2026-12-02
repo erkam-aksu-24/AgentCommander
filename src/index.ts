@@ -15,7 +15,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod/v4";
 import { COLLAB_DIR, depsCreateCycle, TASK_STATUSES, LEVELS, LEVEL_LABELS, type Message, type Task } from "./store.js";
-import { refreshModels, allQualified, parseQualified, validModel } from "./models.js";
+import { knownModels, allQualified, parseQualified, validModel } from "./models.js";
 import { readSkillContent, MAX_SKILLS_PER_TASK } from "./skills.js";
 import { addMessage, inboxFor, projectForSender, unreadFor } from "./chat.js";
 import type { Store } from "./db/api.js";
@@ -152,8 +152,7 @@ Set unread_only=false to review recent history (does not move your read cursor).
     }
     if (model) {
       const q = parseQualified(model);
-      const known = await refreshModels(AGENT_NAME);
-      if (!q || !validModel(q.engine, q.model, known))
+      if (!q || !validModel(q.engine, q.model, await knownModels()))
         return fail(`Unknown model "${model}". Call collab_list_models and pass one of its qualified ids (agy:<id> or claude:<alias>), or just set level.`);
     }
     if (dependsOn?.length) {
@@ -215,8 +214,7 @@ Example: id=3, claim=true → you own task 3 and it becomes in_progress. Later: 
     if ((description !== undefined || model !== undefined || retry || dependsOn !== undefined) && ROLE !== "manager") return fail("Only the manager can change a task's description, model or dependencies, or retry it.");
     if (model) {
       const q = parseQualified(model);
-      const known = await refreshModels(AGENT_NAME);
-      if (!q || !validModel(q.engine, q.model, known)) return fail(`Unknown model "${model}". Use agy:<id> or claude:<alias> from collab_list_models.`);
+      if (!q || !validModel(q.engine, q.model, await knownModels())) return fail(`Unknown model "${model}". Use agy:<id> or claude:<alias> from collab_list_models.`);
     }
     const r = await tx(st => {
       const t = st.tasks.get(id);
@@ -371,16 +369,16 @@ If it returns "Nothing new", simply call it again.`,
     inputSchema: z.strictObject({ refresh: z.boolean().default(false).describe("Re-query agy instead of using the cache") }),
     annotations: { ...RO, openWorldHint: true }
   }, async ({ refresh }) => {
-    const agy = await refreshModels(AGENT_NAME, refresh);
+    const known = await knownModels(refresh);
     const settings = await read(st => st.settings.get());
-    const all = allQualified(agy);
+    const all = allQualified(known);
     return text([
       "# Team (difficulty level -> engine / model)",
       ...LEVELS.map(l => { const t = settings.team[String(l)]; return `- Level ${l} (${LEVEL_LABELS[l]}): ${t ? `${t.engine} / ${t.model}` : "unset"}`; }),
       `Manager (you): claude / ${settings.manager.model}. Parallel workers: ${settings.parallel}.`, "",
       `# Models you may name in collab_create_task model= (${all.length})`,
       ...all.map(m => `- ${m.id} - ${m.name}`),
-      ...(agy.length ? [] : ["", "(agy models could not be listed: is the Antigravity CLI installed and signed in?)"]),
+      ...((known.agy?.length ?? 0) ? [] : ["", "(agy models could not be listed: is the Antigravity CLI installed and signed in?)"]),
       "", "Set level (1-6) in collab_create_task; set model only to override."
     ].join("\n"));
   });

@@ -6,7 +6,7 @@ import { MODEL_ID_RE, refreshModels } from "../models.js";
 import type { ModelInfo } from "../store.js";
 import type { BuiltArgs, EngineAdapter, EngineStatus, RunRequest, Spawned } from "./types.js";
 
-const RUN_TIMEOUT_S = 900;
+export const RUN_TIMEOUT_S = 900;
 
 /** AGY_PATH env wins; else the default install location; else rely on PATH. */
 export function agyPath(): string {

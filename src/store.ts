@@ -16,7 +16,7 @@ export const TASK_STATUSES = ["todo", "in_progress", "review", "blocked", "done"
 /** Task difficulty 1 (trivial) … 6 (hardest). The manager rates each task; settings.team maps a level to an engine + model. */
 export const LEVELS = [1, 2, 3, 4, 5, 6] as const;
 export const LEVEL_LABELS: Record<number, string> = { 1: "Çok basit", 2: "Basit", 3: "Orta", 4: "Zor", 5: "Çok zor", 6: "En zor" };
-export type Engine = "agy" | "claude";
+export type Engine = string;
 export type Permission = "edits" | "sandbox" | "full";
 export interface ModelInfo { id: string; name: string }
 /** Who does the work for a level: the Antigravity CLI (any `agy models` id) or Claude Code headless (alias haiku | sonnet | opus, optionally "-<effort>", e.g. "opus-high"). */

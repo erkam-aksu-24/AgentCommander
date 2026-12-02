@@ -4,7 +4,7 @@ import { claudeEngine } from "./claude.js";
 import type { EngineAdapter } from "./types.js";
 
 export type * from "./types.js";
-export { agyEngine, agyPath } from "./agy.js";
+export { agyEngine, agyPath, RUN_TIMEOUT_S } from "./agy.js";
 export { claudeEngine, claudePath } from "./claude.js";
 
 const BUILTIN: EngineAdapter[] = [claudeEngine, agyEngine];

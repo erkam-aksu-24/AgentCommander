@@ -4,7 +4,8 @@ import { bad, f, json, readJson, text, trimText, type Env } from "../body.js";
 import { BUILD_ID, DISPLAY_NAME, HUMAN, VERSION, act, cpuPct, viewer } from "../runtime.js";
 import { COLLAB_DIR, LEVELS, type Engine } from "../../store.js";
 import { abandonTaskRuns, isRunning, managerActive, startPlan, stopAll, stopRun } from "../../dispatcher.js";
-import { CLAUDE_ALIASES, allQualified, refreshModels, validModel } from "../../models.js";
+import { CLAUDE_ALIASES, allQualified, knownModels, validModel } from "../../models.js";
+import { getEngine } from "../../engines/index.js";
 import { pickFolder } from "../../folderpick.js";
 import { sttStart, sttStatus, sttStop, transcribe } from "../../stt.js";
 import { ensureAgyContext7 } from "../../context7.js";
@@ -213,8 +214,8 @@ systemRoutes.get("/api/stt", c => { // microphone: is local Whisper available? (
 });
 
 systemRoutes.get("/api/models", async c => {
-  const agy = await refreshModels(HUMAN, c.req.query("refresh") === "1");
-  return json(c, 200, { agy, all: allQualified(agy), claude: CLAUDE_ALIASES });
+  const known = await knownModels(c.req.query("refresh") === "1");
+  return json(c, 200, { agy: known.agy ?? [], all: allQualified(known), claude: CLAUDE_ALIASES });
 });
 
 systemRoutes.post("/api/viewer/bye", c => { // sent by the page on pagehide (sendBeacon)
@@ -319,14 +320,16 @@ systemRoutes.post("/api/settings", async c => {
     const badRule = sbxAllow.find(x => x.length > 300 || !/^(read_url|read_file|write_file|command|mcp)\(.+\)$/.test(x));
     if (badRule) return bad(c, "Geçersiz kural: " + badRule.slice(0, 80) + " — biçim: read_url(adres), read_file(yol), write_file(yol), command(komut)");
   }
-  const agy = await refreshModels(HUMAN);
   const team = (typeof b.team === "object" && b.team !== null ? b.team : {}) as Record<string, { engine?: unknown; model?: unknown }>;
+  const known = LEVELS.some(l => team[String(l)]) ? await knownModels() : {};
   const nextTeam: Record<string, { engine: Engine; model: string }> = {};
   for (const l of LEVELS) {
     const slot = team[String(l)];
     if (!slot) continue;
-    const engine = slot.engine === "claude" ? "claude" : "agy", model = trimText(slot.model, 80);
-    if (!validModel(engine, model, agy)) return bad(c, `Seviye ${l}: bilinmeyen model "${model}"`);
+    const engine = typeof slot.engine === "string" && getEngine(slot.engine) ? slot.engine : null;
+    if (!engine) return bad(c, "Bilinmeyen motor");
+    const model = trimText(slot.model, 80);
+    if (!validModel(engine, model, known)) return bad(c, `Seviye ${l}: bilinmeyen model "${model}"`);
     nextTeam[String(l)] = { engine, model };
   }
   const mgr = b.manager as { model?: unknown } | undefined;

@@ -540,7 +540,8 @@ try {
       [{ permission: "x" }, "İzin modu: edits, sandbox veya full."],
       [{ sandboxAllow: ["bad"] }, "Geçersiz kural: bad — biçim: read_url(adres), read_file(yol), write_file(yol), command(komut)"],
       [{ managerCommands: ["a b"] }, "Komutlar: en fazla 20 adet, yalnızca harf/rakam/. _ - (örn. dotnet, npm)."],
-      [{ team: { "1": { engine: "claude", model: "nope" } } }, 'Seviye 1: bilinmeyen model "nope"']
+      [{ team: { "1": { engine: "claude", model: "nope" } } }, 'Seviye 1: bilinmeyen model "nope"'],
+      [{ team: { "1": { engine: "ghost", model: "x" } } }, "Bilinmeyen motor"]
     ];
     for (const [payload, expectedErr] of badCases) {
       const r = await post("/api/settings", payload);

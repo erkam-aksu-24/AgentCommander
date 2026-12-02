@@ -49,14 +49,14 @@ export const LEVEL_DESCRIPTIONS: Record<number, string> = {
   6: "Açık uçlu tasarım, derin yeniden yapılandırma",
 };
 
-export function defaultModel(engine: "agy" | "claude", level: number, agy: { id: string }[]): string {
+export function defaultModel(engine: string, level: number, agy: { id: string }[]): string {
   if (engine === "claude") return DEF_CLAUDE[level] ?? "sonnet";
   const want = DEF_AGY[level];
   return agy.some(m => m.id === want) || !agy.length ? want : agy[0].id;
 }
 
 /** Choices for a level's model select; a current model missing from the list stays selectable. */
-export function levelModelOptions(engine: "agy" | "claude", current: string, agy: ModelOption[], claude: string[]): ModelOption[] {
+export function levelModelOptions(engine: string, current: string, agy: ModelOption[], claude: string[]): ModelOption[] {
   if (engine === "claude") {
     const ids = !current || claude.includes(current) ? claude : [...claude, current];
     return ids.map(id => ({ id, name: claudeLabel(id) }));

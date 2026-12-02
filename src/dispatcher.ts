@@ -13,12 +13,12 @@ import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { COLLAB_DIR, type Message, type Permission, type Project, type Run, type State, type Task } from "./store.js";
+import { COLLAB_DIR, type Engine, type Message, type Permission, type Project, type Run, type State, type Task } from "./store.js";
 import { APP_DIR, addMessage, chatContext, memoryKey, messagesFor, setChatFrom } from "./chat.js";
 import type { Store } from "./db/api.js";
 import { read, write } from "./db/tx.js";
-import { agyPath, claudePath, refreshModels, resolveRoute, type Route } from "./models.js";
-import { getEngine, type RunRequest } from "./engines/index.js";
+import { knownModels, resolveRoute, type Route } from "./models.js";
+import { RUN_TIMEOUT_S, getEngine, type RunRequest } from "./engines/index.js";
 import { planPrompt, reviewPrompt, workerPrompt, chatPrompt, triagePrompt, interviewPrompt, invokedSkillsBlock, figmaBlock, type BridgeCtx, type WorkerTeamCtx } from "./prompts.js";
 import { INTERVIEW_SCHEMA, MAX_TURNS, readManagerJson, skillCatalog, validateTurn } from "./interview.js";
 import { loadWorkerSkills, loadSkillsForManager, migrateLegacySkills, skillDir, readSkillContent } from "./skills.js";
@@ -26,7 +26,6 @@ import { peersOf, bridgeOwner, readBridge, channelSince, teamWaiting } from "./t
 import { prepareContext7Files, context7Server, type Ctx7Files } from "./context7.js";
 import { prepareAgySettings, neutralCwd } from "./sandbox.js";
 
-const RUN_TIMEOUT_S = 900;
 const MAX_ATTEMPTS = 3;
 const MANAGER_TIMEOUT_S = 1500;
 const INTERVIEW_TIMEOUT_S = 300;
@@ -95,7 +94,7 @@ interface Spawned { child: ChildProcess; read: () => string; readStdout?: () => 
 
 /** Builds CLI arguments (and stdin payload for interview runs) without spawning a process. */
 export function engineArgs(
-  r: { engine: "agy" | "claude"; model: string }, prompt: string, permission: Permission,
+  r: { engine: Engine; model: string }, prompt: string, permission: Permission,
   manager?: { mcpConfig: string; addDirs: string[]; commands: string[]; context7?: boolean; figma?: boolean }, addDirs: string[] = [], ctx7?: Ctx7Files, agySettings?: string,
   interview?: { schema: string }
 ): { args: string[]; stdin?: string } {
@@ -116,11 +115,11 @@ export function engineArgs(
 }
 
 function spawnEngine(
-  r: { engine: "agy" | "claude"; model: string }, prompt: string, cwd: string, permission: Permission,
+  r: { engine: Engine; model: string }, prompt: string, cwd: string, permission: Permission,
   manager?: { mcpConfig: string; addDirs: string[]; commands: string[]; context7?: boolean; figma?: boolean }, addDirs: string[] = [], ctx7?: Ctx7Files, agySettings?: string,
   interview?: { schema: string }
 ): Spawned {
-  const cmd = r.engine === "claude" ? claudePath() : agyPath();
+  const cmd = getEngine(r.engine)!.exe();
   const { args, stdin } = engineArgs(r, prompt, permission, manager, addDirs, ctx7, agySettings, interview);
   const child = spawn(cmd, args, { cwd, shell: false, windowsHide: true, stdio: [stdin !== undefined ? "pipe" : "ignore", "pipe", "pipe"] });
   if (stdin !== undefined) {
@@ -282,7 +281,7 @@ const depsDone = (s: Pick<State, "tasks">, t: Task) => (t.dependsOn ?? []).every
 
 /** Claim up to `slots` eligible tasks atomically and start them. */
 async function startWorkers(slots: number) {
-  const known = await refreshModels("dispatcher");
+  const known = await knownModels();
   for (let i = 0; i < slots; i++) {
     const claimed = await write("dispatcher", "system", st => {
       const tasks = st.tasks.list();

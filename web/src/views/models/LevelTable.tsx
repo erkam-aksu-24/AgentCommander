@@ -7,7 +7,7 @@ import { DEF_AGY, EFFORT_OPTIONS, LEVEL_DESCRIPTIONS, claudeBaseOptions, claudeL
 import { matchSkills, skillKb } from "../../lib/teams";
 
 const LEVELS = [1, 2, 3, 4, 5, 6];
-type Engine = "agy" | "claude";
+type Engine = string;
 
 export function LevelTable() {
   const { state, act } = useApp();

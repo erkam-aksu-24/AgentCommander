@@ -275,5 +275,60 @@ if (process.argv.includes("--capture")) {
   assert.equal(listEngines().length, origCount);
   assert.ok(getEngine("agy"));
 
+  // model routing via the engine registry
+  const { parseQualified, validModel, allQualified, resolveRoute, knownModels } = await import("../dist/models.js");
+  assert.deepEqual(parseQualified("agy:gemini-4-neon-high"), { engine: "agy", model: "gemini-4-neon-high" });
+  assert.deepEqual(parseQualified("claude:opus-high"), { engine: "claude", model: "opus-high" });
+  assert.equal(parseQualified("ghost:x"), null);                            // unregistered engine
+  assert.deepEqual(parseQualified("claude:a:b"), { engine: "claude", model: "a:b" }); // split at the first ':'
+  assert.equal(parseQualified("weird"), null);
+  assert.equal(parseQualified(undefined), null);
+  assert.equal(parseQualified("claude:"), null);
+  assert.equal(parseQualified(":sonnet"), null);
+
+  const known = { agy: [{ id: "gemini-4-neon-high", name: "N" }], claude: [] };
+  // unknown engine in a team slot falls back to level 3, then the built-in default
+  const s = { team: { "4": { engine: "ghost", model: "x" }, "3": { engine: "claude", model: "sonnet" } } } as never;
+  assert.equal(resolveRoute({ level: 4 }, s, known).engine, "claude");
+  assert.equal(resolveRoute({ level: 4, model: "claude:opus-high" }, s, known).model, "opus-high");
+  const sAllBad = { team: { "4": { engine: "ghost", model: "x" }, "3": { engine: "ghost", model: "y" } } } as never;
+  const fallback = resolveRoute({ level: 4 }, sAllBad, known);
+  assert.equal(fallback.engine, "agy");
+  assert.equal(fallback.model, "gemini-3.8-flash-high");
+
+  // validModel checks MODEL_ID_RE first, then delegates to the registered engine adapter
+  assert.equal(validModel("claude", "opus-high", known), true);
+  assert.equal(validModel("claude", "nope", known), false);
+  assert.equal(validModel("agy", "gemini-4-neon-high", known), true);
+  assert.equal(validModel("agy", "other-id", known), false);
+  assert.equal(validModel("agy", "other-id", {}), true);                    // empty agy list keeps accepting any valid id
+  assert.equal(validModel("agy", "bad id", {}), false);                     // MODEL_ID_RE fails first
+  assert.equal(validModel("ghost", "x", known), false);                     // unregistered engine
+
+  // allQualified formats "<id>:<model>" and "<name> (<label>)" across registered engines
+  assert.deepEqual(
+    allQualified({ agy: [{ id: "gemini-4-neon-high", name: "N" }], claude: [{ id: "sonnet", name: "Claude Sonnet" }] }),
+    [
+      { id: "claude:sonnet", name: "Claude Sonnet (Claude Code)" },
+      { id: "agy:gemini-4-neon-high", name: "N (Antigravity)" }
+    ]
+  );
+  const claudeQual = allQualified({ claude: await claude.models(), agy: [] });
+  assert.ok(claudeQual.some(m => m.id === "claude:opus-high" && m.name === "Claude Opus (High) (Claude Code)"));
+
+  // knownModels collects models() from every registered engine; errors become [] (never spawns a real CLI)
+  try {
+    setEnginesForTest([
+      { ...claude, id: "ok-eng", label: "Ok Engine", async models() { return [{ id: "m1", name: "Model One" }]; } },
+      { ...agy, id: "bad-eng", label: "Bad Engine", async models() { throw new Error("boom"); } }
+    ]);
+    const km = await knownModels();
+    assert.deepEqual(km, { "ok-eng": [{ id: "m1", name: "Model One" }], "bad-eng": [] });
+    assert.deepEqual(parseQualified("ok-eng:m1"), { engine: "ok-eng", model: "m1" });
+    assert.deepEqual(allQualified(km), [{ id: "ok-eng:m1", name: "Model One (Ok Engine)" }]);
+  } finally {
+    setEnginesForTest(null);
+  }
+
   console.error(`Engine adapter smoke passed (${golden.length} golden cases)`);
 }
