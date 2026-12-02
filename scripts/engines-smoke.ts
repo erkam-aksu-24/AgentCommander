@@ -256,11 +256,9 @@ if (process.argv.includes("--capture")) {
   assert.ok(claudeModels.some(m => m.id === "sonnet") && claudeModels.some(m => m.id === "opus-high"));
   assert.equal(typeof agy.models, "function");
 
-  // stubbed methods throw "not implemented"
-  for (const e of [claude, agy]) {
-    await assert.rejects(() => e.status(), /not implemented/);
-    assert.throws(() => e.loginCommand(), /not implemented/);
-  }
+  // login commands (args after the exe; [] opens the tool itself)
+  assert.deepEqual(claude.loginCommand(), ["auth", "login"]);
+  assert.deepEqual(agy.loginCommand(), []);
 
   // setEnginesForTest override and restore
   const origCount = listEngines().length;
@@ -687,4 +685,85 @@ if (!process.argv.includes("--capture")) {
     setEnginesForTest(null);
   }
   console.error("Manager engine routing smoke passed");
+}
+
+// Task 6: engine status (60 s cache) and login windows; fake engines and a fake launcher, nothing is opened
+if (!process.argv.includes("--capture")) {
+  const { getEngine, setEnginesForTest } = await import("../dist/engines/index.js");
+  const { parseClaudeStatus } = await import("../dist/engines/claude.js");
+  const { parseAgyStatus } = await import("../dist/engines/agy.js");
+  const { consoleCommand, engineStatus, setLoginLauncherForTest, startLogin } = await import("../dist/engines/status.js");
+
+  // status parsers: detail never comes from CLI output
+  assert.deepEqual(parseClaudeStatus(0, '{"loggedIn":true,"email":"a@b.c"}'), { state: "ready" });
+  assert.deepEqual(parseClaudeStatus(0, '{"loggedIn":false}'), { state: "logged-out" });
+  assert.deepEqual(parseClaudeStatus(1, '{"loggedIn":true}'), { state: "logged-out" });
+  assert.deepEqual(parseClaudeStatus(0, "not json"), { state: "logged-out" });
+  assert.deepEqual(parseClaudeStatus(null, "", "ENOENT"), { state: "missing" });
+  assert.deepEqual(parseAgyStatus(0, "gemini-x\tGemini X\n"), { state: "ready" });
+  assert.deepEqual(parseAgyStatus(0, "Please sign in\n"), { state: "logged-out" });
+  assert.deepEqual(parseAgyStatus(1, "gemini-x\tGemini X\n"), { state: "logged-out" });
+  assert.deepEqual(parseAgyStatus(null, "", "ENOENT"), { state: "missing" });
+
+  // status() of a tool that is not installed: "missing" (the exe does not exist, so no process starts)
+  const prev = { c: process.env.CLAUDE_PATH, a: process.env.AGY_PATH };
+  const gone = path.join(os.tmpdir(), `no-such-dir-${process.pid}`);
+  try {
+    process.env.CLAUDE_PATH = path.join(gone, "claude.exe");
+    process.env.AGY_PATH = path.join(gone, "agy.exe");
+    assert.deepEqual(await getEngine("claude")!.status(), { state: "missing" });
+    assert.deepEqual(await getEngine("agy")!.status(), { state: "missing" });
+  } finally {
+    if (prev.c === undefined) delete process.env.CLAUDE_PATH; else process.env.CLAUDE_PATH = prev.c;
+    if (prev.a === undefined) delete process.env.AGY_PATH; else process.env.AGY_PATH = prev.a;
+  }
+
+  if (process.platform === "win32") {
+    assert.deepEqual(consoleCommand("C:\\p q\\codex.cmd", ["login"]), {
+      cmd: "cmd.exe",
+      args: ["/d", "/c", "start", '"AgentCommander giriş"', "/wait", '"C:\\p q\\codex.cmd"', "login"]
+    });
+  }
+
+  let calls = 0;
+  const base = getEngine("claude")!;
+  const fake = { ...base, id: "fake-login", status: async () => { calls++; return { state: "ready" as const }; } };
+  const fakeMissing = { ...base, id: "fake-missing", status: async () => ({ state: "missing" as const }) };
+  const opened: { exe: string; args: string[]; end: () => void }[] = [];
+  try {
+    setEnginesForTest([fake, fakeMissing]);
+    setLoginLauncherForTest((exe, args, end) => { opened.push({ exe, args, end }); });
+
+    // 60 s cache; force bypasses it
+    assert.deepEqual(await engineStatus("fake-login"), { state: "ready" });
+    await engineStatus("fake-login");
+    assert.equal(calls, 1, "second read within 60 s comes from the cache");
+    await engineStatus("fake-login", true);
+    assert.equal(calls, 2, "force bypasses the cache");
+    assert.deepEqual(await engineStatus("ghost"), { state: "missing" });
+
+    // one login window per engine; freed when its process ends
+    assert.equal(await startLogin("fake-login"), "started");
+    assert.equal(opened.length, 1);
+    assert.equal(opened[0]!.exe, base.exe());
+    assert.deepEqual(opened[0]!.args, ["auth", "login"]);
+    assert.equal(await startLogin("fake-login"), "busy");
+    assert.equal(opened.length, 1);
+    const during = calls;
+    await engineStatus("fake-login");
+    assert.equal(calls, during + 1, "status is not cached while the login window is open");
+    opened[0]!.end();
+    opened[0]!.end(); // a second end (exit after error) is harmless
+    assert.equal(await startLogin("fake-login"), "started");
+    assert.equal(opened.length, 2);
+
+    assert.equal(await startLogin("fake-missing"), "missing");
+    assert.equal(await startLogin("fake-missing"), "missing", "a missing tool does not leave the slot busy");
+    assert.equal(await startLogin("ghost"), "unknown");
+    assert.equal(opened.length, 2);
+  } finally {
+    setEnginesForTest(null);
+    setLoginLauncherForTest(null);
+  }
+  console.error("Engine status and login smoke passed");
 }

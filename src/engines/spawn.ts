@@ -1,4 +1,4 @@
-/** Shared headless process spawner with capped combined tail and optional stdout capture. */
+/** Shared process helpers: headless run spawner (capped combined tail, optional stdout capture) and a short status-command runner. */
 import { spawn, type ChildProcess } from "node:child_process";
 import type { BuiltArgs } from "./types.js";
 
@@ -41,4 +41,41 @@ export function spawnBuilt(exe: string, built: BuiltArgs, cwd: string, captureSt
     read: () => tail,
     stdout: () => Buffer.concat(outChunks).toString("utf8")
   };
+}
+
+const SHORT_CAP = 4096;
+
+export interface ShortRun { code: number | null; stdout: string; stderr: string; errCode?: string }
+
+/**
+ * Runs a short hidden command (e.g. a status check) without a shell and resolves, never rejects, with its exit code and the first
+ * few KB of output. A spawn error yields `errCode` (ENOENT = not installed); after `timeoutMs` the process is killed and `code` is null.
+ */
+export function runShort(exe: string, args: string[], timeoutMs: number, verbatim = false): Promise<ShortRun> {
+  return new Promise(resolve => {
+    let out = "";
+    let err = "";
+    let done = false;
+    let timer: NodeJS.Timeout | undefined;
+    const finish = (code: number | null, errCode?: string) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve({ code, stdout: out, stderr: err, ...(errCode ? { errCode } : {}) });
+    };
+    let child: ChildProcess;
+    try {
+      child = spawn(exe, args, { shell: false, windowsHide: true, windowsVerbatimArguments: verbatim, stdio: ["ignore", "pipe", "pipe"] });
+    } catch (e) {
+      return finish(null, (e as NodeJS.ErrnoException).code ?? "ERR");
+    }
+    timer = setTimeout(() => {
+      try { child.kill(); } catch { /* ignore */ }
+      finish(null);
+    }, timeoutMs);
+    child.stdout!.on("data", (b: Buffer) => { if (out.length < SHORT_CAP) out += b.toString("utf8"); });
+    child.stderr!.on("data", (b: Buffer) => { if (err.length < SHORT_CAP) err += b.toString("utf8"); });
+    child.once("error", (e: NodeJS.ErrnoException) => finish(null, e.code));
+    child.once("close", code => finish(code));
+  });
 }

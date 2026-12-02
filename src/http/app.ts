@@ -8,6 +8,7 @@ import { skillsRoutes } from "./routes/skills.js";
 import { profilesRoutes } from "./routes/profiles.js";
 import { projectsRoutes } from "./routes/projects.js";
 import { liveRoutes } from "./routes/live.js";
+import { enginesRoutes } from "./routes/engines.js";
 import { notFound, webRoutes } from "./routes/web.js";
 
 /** Builds the dashboard Hono app with Host/POST guards, API/web routes, and HTML 404 fallback. */
@@ -53,6 +54,7 @@ export function createApp(): Hono<Env> {
   app.route("/", profilesRoutes);
   app.route("/", projectsRoutes);
   app.route("/", liveRoutes);
+  app.route("/", enginesRoutes);
   app.route("/", webRoutes);
 
   app.all("*", notFound);

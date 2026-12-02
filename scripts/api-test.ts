@@ -241,7 +241,14 @@ async function startServer(): Promise<ServerHandle> {
     cwd: ROOT,
     windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, PORT: String(port), PREVIEW_PORT: String(previewPort), COLLAB_DIR: dir, HUMAN_NAME: "you" }
+    env: {
+      ...process.env, PORT: String(port), PREVIEW_PORT: String(previewPort), COLLAB_DIR: dir, HUMAN_NAME: "you",
+      // Engines: add the fake ones and point the real tools at files that do not exist, so no claude/agy/codex process starts.
+      COLLAB_FAKE_ENGINES: "1",
+      CLAUDE_PATH: path.join(dir, "no-tools", "claude.exe"),
+      AGY_PATH: path.join(dir, "no-tools", "agy.exe"),
+      CODEX_PATH: path.join(dir, "no-tools", "codex.cmd")
+    }
   });
   proc.stdout?.on("data", (d: Buffer) => { errBuf = (errBuf + d.toString("utf8")).slice(-8000); });
   proc.stderr?.on("data", (d: Buffer) => { errBuf = (errBuf + d.toString("utf8")).slice(-8000); });
@@ -1011,6 +1018,46 @@ try {
     });
 
     await post("/api/project/delete", { name: "p1" });
+  });
+
+  // Engines (E1) — fake-ready / fake-missing come from COLLAB_FAKE_ENGINES; their login opens nothing
+  await test("E1", async () => {
+    const r = await get("/api/engines");
+    assert.equal(r.status, 200);
+    const byId = new Map<string, any>(r.json.engines.map((e: { id: string }) => [e.id, e]));
+    assert.equal(byId.get("fake-ready")?.state, "ready");
+    assert.equal(byId.get("fake-missing")?.state, "missing");
+    for (const id of ["claude", "agy", "codex"]) assert.equal(byId.get(id)?.state, "missing", `E1 ${id} state`);
+    const cl = byId.get("claude");
+    assert.equal(cl.label, "Claude Code");
+    assert.equal(cl.installHint, "https://claude.com/claude-code");
+    assert.equal(cl.effortSep, "-");
+    assert.ok(cl.efforts.includes("max"));
+    assert.equal(cl.canManage, true);
+    assert.deepEqual(cl.permissions, ["edits", "full"]);
+    assert.ok(cl.models.some((m: { id: string }) => m.id === "sonnet"));
+    assert.equal(byId.get("codex").effortSep, "@");
+
+    const l1 = await post("/api/engines/fake-ready/login", {});
+    assert.equal(l1.status, 202);
+    assert.deepEqual(l1.json, { ok: true });
+    const l2 = await post("/api/engines/fake-ready/login", {});
+    assert.equal(l2.status, 409);
+    assert.deepEqual(l2.json, { error: "Giriş penceresi zaten açık" });
+    const l3 = await post("/api/engines/fake-missing/login", {});
+    assert.equal(l3.status, 409);
+    assert.deepEqual(l3.json, { error: "Araç kurulu değil" });
+    const l4 = await post("/api/engines/ghost/login", {});
+    assert.equal(l4.status, 404);
+    assert.deepEqual(l4.json, { error: "Bilinmeyen motor" });
+
+    const f1 = await post("/api/engines/fake-ready/refresh", {});
+    assert.equal(f1.status, 200);
+    assert.equal(f1.json.id, "fake-ready");
+    assert.equal(f1.json.state, "ready");
+    const f2 = await post("/api/engines/ghost/refresh", {});
+    assert.equal(f2.status, 404);
+    assert.deepEqual(f2.json, { error: "Bilinmeyen motor" });
   });
 
   // Z: MUST be last — shuts down the temporary server cleanly.

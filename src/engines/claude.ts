@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { readManagerJson } from "../interview.js";
 import type { ModelInfo } from "../store.js";
-import { spawnBuilt } from "./spawn.js";
+import { runShort, spawnBuilt } from "./spawn.js";
 import type { BuiltArgs, EngineAdapter, EngineStatus, RunRequest, Spawned } from "./types.js";
 
 const CLAUDE_BASE = ["haiku", "sonnet", "opus"] as const;
@@ -33,6 +33,19 @@ export const CLAUDE_MODELS: ModelInfo[] = CLAUDE_ALIASES.map(id => ({ id, name: 
 export function normalizeClaudeInterview(stdout: string): string | null {
   const payload = readManagerJson(stdout);
   return payload != null ? JSON.stringify(payload) : null;
+}
+
+const STATUS_TIMEOUT_MS = 15_000;
+
+/** Maps `claude auth status` (JSON on stdout) into an EngineStatus; no detail is taken from the CLI output. */
+export function parseClaudeStatus(code: number | null, stdout: string, errCode?: string): EngineStatus {
+  if (errCode === "ENOENT") return { state: "missing" };
+  if (code !== 0) return { state: "logged-out" };
+  try {
+    return (JSON.parse(stdout) as { loggedIn?: unknown }).loggedIn === true ? { state: "ready" } : { state: "logged-out" };
+  } catch {
+    return { state: "logged-out" };
+  }
 }
 
 /** CLAUDE_PATH env wins; else ~/.local/bin/claude(.exe); else rely on PATH. */
@@ -99,7 +112,10 @@ export const claudeEngine: EngineAdapter = {
       result: async () => (interview ? normalizeClaudeInterview(p.stdout()) : p.read())
     };
   },
-  async status(): Promise<EngineStatus> { throw new Error("not implemented"); },
-  loginCommand(): string[] { throw new Error("not implemented"); },
+  async status(): Promise<EngineStatus> {
+    const r = await runShort((this ?? claudeEngine).exe(), ["auth", "status"], STATUS_TIMEOUT_MS);
+    return parseClaudeStatus(r.code, r.stdout, r.errCode);
+  },
+  loginCommand(): string[] { return ["auth", "login"]; },
   async models(): Promise<ModelInfo[]> { return [...CLAUDE_MODELS]; }
 };

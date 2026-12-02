@@ -1,0 +1,40 @@
+import { Hono } from "hono";
+import * as z from "zod/v4";
+import { json, readJson, type Env } from "../body.js";
+import { getEngine, listEngines, type EngineAdapter } from "../../engines/index.js";
+import { engineStatus, startLogin } from "../../engines/status.js";
+import type { ModelInfo } from "../../store.js";
+
+const EngineBody = z.object({});
+
+/** One engine as the panel shows it: what it is, whether it is ready, and its models. `force` re-checks both. */
+async function engineView(e: EngineAdapter, force = false) {
+  const [st, models] = await Promise.all([engineStatus(e.id, force), e.models(force).catch((): ModelInfo[] => [])]);
+  return {
+    id: e.id, label: e.label, state: st.state, detail: st.detail, installHint: e.installHint,
+    efforts: e.efforts, effortSep: e.effortSep, canManage: e.canManage, permissions: e.permissions, models
+  };
+}
+
+const unknownEngine = { error: "Bilinmeyen motor" };
+
+export const enginesRoutes = new Hono<Env>();
+
+enginesRoutes.get("/api/engines", async c =>
+  json(c, 200, { engines: await Promise.all(listEngines().map(e => engineView(e))) })
+);
+
+enginesRoutes.post("/api/engines/:id/login", async c => {
+  await readJson(c, EngineBody);
+  const r = await startLogin(c.req.param("id"));
+  if (r === "unknown") return json(c, 404, unknownEngine);
+  if (r === "missing") return json(c, 409, { error: "Araç kurulu değil" });
+  if (r === "busy") return json(c, 409, { error: "Giriş penceresi zaten açık" });
+  return json(c, 202, { ok: true });
+});
+
+enginesRoutes.post("/api/engines/:id/refresh", async c => {
+  await readJson(c, EngineBody);
+  const e = getEngine(c.req.param("id"));
+  return e ? json(c, 200, await engineView(e, true)) : json(c, 404, unknownEngine);
+});

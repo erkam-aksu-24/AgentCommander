@@ -17,8 +17,21 @@ import { sttStop } from "./stt.js";
 import { staticFile } from "./changes.js";
 import { hasMessages, readChatLines, restoreProjectChat } from "./chat.js";
 import { activeBackend, read, setStoreRole, storeStatus, write } from "./db/tx.js";
+import { claudeEngine, listEngines, setEnginesForTest, type EngineAdapter, type EngineStatus } from "./engines/index.js";
+import { setLoginLauncherForTest } from "./engines/status.js";
 
 setStoreRole("dashboard");
+
+// Test hook (scripts/api-test.ts): adds engines that never start a process; every login "opens" nothing and stays open.
+if (process.env.COLLAB_FAKE_ENGINES === "1") {
+  const fake = (id: string, state: EngineStatus["state"]): EngineAdapter => ({
+    ...claudeEngine, id, label: id, canManage: false,
+    run: () => { throw new Error("fake engine"); },
+    status: async () => ({ state })
+  });
+  setEnginesForTest([...listEngines(), fake("fake-ready", "ready"), fake("fake-missing", "missing")]);
+  setLoginLauncherForTest(() => undefined);
+}
 
 function previewReply(res: http.ServerResponse, code: number, body: string, type = "text/plain") {
   res.writeHead(code, { "Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });

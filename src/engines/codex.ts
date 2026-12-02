@@ -7,7 +7,7 @@ import path from "node:path";
 import { CONTEXT7_URL } from "../context7.js";
 import { MODEL_ID_RE } from "../models.js";
 import { COLLAB_DIR, type ModelInfo } from "../store.js";
-import { OUTPUT_CAP, spawnBuilt, type BuiltProcess } from "./spawn.js";
+import { OUTPUT_CAP, runShort, spawnBuilt, type BuiltProcess } from "./spawn.js";
 import type { BuiltArgs, EngineAdapter, EngineStatus, McpServer, RunRequest, Spawned } from "./types.js";
 
 /** Reasoning effort levels accepted by Codex `-c model_reasoning_effort=...`. */
@@ -149,31 +149,7 @@ function runStatusCheck(exe: string): Promise<EngineStatus> {
       verbatim = true;
     }
   }
-  return new Promise(resolve => {
-    const child = spawn(bin, args, {
-      shell: false,
-      windowsHide: true,
-      windowsVerbatimArguments: verbatim,
-      stdio: ["ignore", "pipe", "pipe"]
-    });
-    let out = "";
-    let err = "";
-    let done = false;
-    const finish = (st: EngineStatus) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      resolve(st);
-    };
-    const timer = setTimeout(() => {
-      try { child.kill(); } catch { /* ignore */ }
-      finish(parseCodexStatus(null, out, err));
-    }, STATUS_TIMEOUT_MS);
-    child.stdout!.on("data", (b: Buffer) => { if (out.length < 4096) out += b.toString("utf8"); });
-    child.stderr!.on("data", (b: Buffer) => { if (err.length < 4096) err += b.toString("utf8"); });
-    child.once("error", (e: NodeJS.ErrnoException) => finish(parseCodexStatus(null, out, err, e.code)));
-    child.once("close", code => finish(parseCodexStatus(code, out, err)));
-  });
+  return runShort(bin, args, STATUS_TIMEOUT_MS, verbatim).then(r => parseCodexStatus(r.code, r.stdout, r.stderr, r.errCode));
 }
 
 export const codexEngine: EngineAdapter = {

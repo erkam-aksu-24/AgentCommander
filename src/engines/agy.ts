@@ -2,12 +2,20 @@
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { MODEL_ID_RE, refreshModels } from "../models.js";
+import { MODEL_ID_RE, parseModels, refreshModels } from "../models.js";
 import type { ModelInfo } from "../store.js";
-import { spawnBuilt } from "./spawn.js";
+import { runShort, spawnBuilt } from "./spawn.js";
 import type { BuiltArgs, EngineAdapter, EngineStatus, RunRequest, Spawned } from "./types.js";
 
 export const RUN_TIMEOUT_S = 900;
+
+const STATUS_TIMEOUT_MS = 30_000;
+
+/** Maps `agy models` into an EngineStatus: at least one listed model means signed in; no detail is taken from the CLI output. */
+export function parseAgyStatus(code: number | null, stdout: string, errCode?: string): EngineStatus {
+  if (errCode === "ENOENT") return { state: "missing" };
+  return code === 0 && parseModels(stdout).length > 0 ? { state: "ready" } : { state: "logged-out" };
+}
 
 /** AGY_PATH env wins; else the default install location; else rely on PATH. */
 export function agyPath(): string {
@@ -60,7 +68,10 @@ export const agyEngine: EngineAdapter = {
       result: async () => p.read()
     };
   },
-  async status(): Promise<EngineStatus> { throw new Error("not implemented"); },
-  loginCommand(): string[] { throw new Error("not implemented"); },
+  async status(): Promise<EngineStatus> {
+    const r = await runShort((this ?? agyEngine).exe(), ["models"], STATUS_TIMEOUT_MS);
+    return parseAgyStatus(r.code, r.stdout, r.errCode);
+  },
+  loginCommand(): string[] { return []; },
   async models(force = false): Promise<ModelInfo[]> { return refreshModels("engines", force); }
 };
