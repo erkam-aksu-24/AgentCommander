@@ -23,8 +23,8 @@ export interface ModelInfo { id: string; name: string }
 export interface TeamSlot { engine: Engine; model: string }
 export interface Settings {
   team: Record<string, TeamSlot>; // keys "1".."6"
-  /** The top agent (Claude Code, headless) that plans projects and reviews finished work. */
-  manager: { model: string };
+  /** The top agent (headless, on an engine that can manage) that plans projects and reviews finished work. Old saved `{ model }` reads as engine "claude". */
+  manager: { engine: Engine; model: string };
   parallel: number; // how many worker runs may run at once
   autoReview: boolean; // start a manager review run when tasks reach `review`
   worktrees: boolean; // run each task of a git project in its own worktree/branch
@@ -59,7 +59,7 @@ export const defaultSettings = (): Settings => ({
     "5": { engine: "agy", model: "gemini-4-neon-xhigh" },
     "6": { engine: "claude", model: "opus-xhigh" }
   },
-  manager: { model: "sonnet" }, parallel: 2, autoReview: true, worktrees: true, permission: "sandbox", paused: false, context7: false, language: "tr", managerCommands: ["git", "dotnet", "npm", "node", "python", "pytest", "go", "cargo"], models: []
+  manager: { engine: "claude", model: "sonnet" }, parallel: 2, autoReview: true, worktrees: true, permission: "sandbox", paused: false, context7: false, language: "tr", managerCommands: ["git", "dotnet", "npm", "node", "python", "pytest", "go", "cargo"], models: []
 });
 export interface Task {
   id: number; title: string; description: string; status: TaskStatus; project?: string; priority?: "low" | "medium" | "high" | "critical";

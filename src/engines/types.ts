@@ -4,7 +4,7 @@ import type { Ctx7Files } from "../context7.js";
 import type { ModelInfo, Permission } from "../store.js";
 
 export type EngineId = string;
-export interface McpServer { command?: string; args?: string[]; env?: Record<string, string>; type?: "http"; url?: string }
+export interface McpServer { command?: string; args?: string[]; env?: Record<string, string>; type?: "http"; url?: string; headers?: Record<string, string> }
 export interface RunRequest {
   kind: "worker" | "manager" | "interview";
   model: string;                 // stored id incl. effort, e.g. "opus-high", "gpt-5.5@high"

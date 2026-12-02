@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Backend, Store } from "../src/db/api.js";
 import { PANEL } from "../src/db/api.js";
-import { defaultSettings, type Message, type Run, type Task } from "../src/store.js";
+import { defaultSettings, type Message, type Run, type Settings, type Task } from "../src/store.js";
 
 const T0 = "2026-11-28T10:00:00.000Z";
 export const newTask = (title: string, extra: Partial<Task> = {}): Omit<Task, "id"> =>
@@ -195,6 +195,11 @@ it("cursors and settings round trip", async b => {
     const s = st.settings.get();
     assert.equal(s.parallel, 3); assert.equal(s.team["2"]!.model, "sonnet-high"); assert.equal(s.managerFigma, true);
   });
+});
+
+it("old manager settings without an engine read as claude", async b => {
+  await w(b, st => { st.settings.set({ ...st.settings.get(), manager: { model: "opus-high" } } as Settings); });
+  await b.read(st => assert.deepEqual(st.settings.get().manager, { engine: "claude", model: "opus-high" }));
 });
 
 it("attempts and lastWorkerOutput", async b => {

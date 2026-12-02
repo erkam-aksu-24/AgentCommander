@@ -375,7 +375,7 @@ If it returns "Nothing new", simply call it again.`,
     return text([
       "# Team (difficulty level -> engine / model)",
       ...LEVELS.map(l => { const t = settings.team[String(l)]; return `- Level ${l} (${LEVEL_LABELS[l]}): ${t ? `${t.engine} / ${t.model}` : "unset"}`; }),
-      `Manager (you): claude / ${settings.manager.model}. Parallel workers: ${settings.parallel}.`, "",
+      `Manager (you): ${settings.manager.engine} / ${settings.manager.model}. Parallel workers: ${settings.parallel}.`, "",
       `# Models you may name in collab_create_task model= (${all.length})`,
       ...all.map(m => `- ${m.id} - ${m.name}`),
       ...((known.agy?.length ?? 0) ? [] : ["", "(agy models could not be listed: is the Antigravity CLI installed and signed in?)"]),

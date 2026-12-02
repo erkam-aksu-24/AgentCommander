@@ -446,3 +446,21 @@ if (process.argv.includes("--capture")) {
 
   console.error(`Engine adapter smoke passed (${golden.length} golden cases)`);
 }
+
+// Task 4: the manager runs on any registered engine that can manage
+if (!process.argv.includes("--capture")) {
+  const { getEngine, setEnginesForTest } = await import("../dist/engines/index.js");
+  const { managerRoute } = await import("../dist/dispatcher.js");
+  const { defaultSettings } = await import("../dist/store.js");
+  assert.deepEqual(defaultSettings().manager, { engine: "claude", model: "sonnet" });
+  assert.deepEqual(managerRoute({ manager: { engine: "claude", model: "opus-high" } }), { engine: "claude", model: "opus-high" });
+  assert.throws(() => managerRoute({ manager: { engine: "ghost", model: "x" } }), /^Error: Üst ajan motoru kullanılamıyor: ghost$/);
+  assert.throws(() => managerRoute({ manager: { engine: "agy", model: "gemini-4-neon-high" } }), /Üst ajan motoru kullanılamıyor: agy/);
+  try {
+    setEnginesForTest([{ ...getEngine("claude")!, id: "fake-mgr", label: "Fake" }]);
+    assert.deepEqual(managerRoute({ manager: { engine: "fake-mgr", model: "m@high" } }), { engine: "fake-mgr", model: "m@high" });
+  } finally {
+    setEnginesForTest(null);
+  }
+  console.error("Manager engine routing smoke passed");
+}

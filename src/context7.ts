@@ -10,6 +10,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { COLLAB_DIR } from "./store.js";
 import { agyPath } from "./models.js";
+import type { McpServer } from "./engines/types.js";
 
 export const CONTEXT7_URL = "https://mcp.context7.com/mcp";
 export const CONTEXT7_PROMPT =
@@ -18,7 +19,7 @@ export const CONTEXT7_PROMPT =
 const apiKey = () => process.env.CONTEXT7_API_KEY?.trim() || undefined;
 
 /** MCP server entry in Claude Code's config format. */
-export function context7Server(): Record<string, unknown> {
+export function context7Server(): McpServer {
   const key = apiKey();
   return { type: "http", url: CONTEXT7_URL, ...(key ? { headers: { Authorization: `Bearer ${key}` } } : {}) };
 }

@@ -517,6 +517,22 @@ try {
     const r6 = await post("/api/command", { text: "/senkronla liste" });
     assert.equal(r6.status, 200);
     assert.deepEqual(r6.json, { ok: true });
+
+    // /model [<engine>:]<model>: a bare model keeps the manager's engine; unknown or non-managing engines get the usage text
+    const lastText = async () => String((await get("/api/state")).json.messages.at(-1)?.text ?? "");
+    const mgr = async () => (await get("/api/state")).json.settings.manager;
+    assert.equal((await post("/api/command", { text: "/model claude:opus" })).status, 200);
+    assert.deepEqual(await mgr(), { engine: "claude", model: "opus" });
+    assert.equal(await lastText(), "Üst ajan: Claude Code opus");
+    assert.equal((await post("/api/command", { text: "/model opus-high" })).status, 200);
+    assert.deepEqual(await mgr(), { engine: "claude", model: "opus-high" });
+    for (const bad of ["/model ghost:x", "/model agy:gemini-4-neon-high", "/model gpt"]) {
+      assert.equal((await post("/api/command", { text: bad })).status, 200);
+      assert.ok((await lastText()).startsWith("Kullanım: /model"), `${bad}: ${await lastText()}`);
+      assert.deepEqual(await mgr(), { engine: "claude", model: "opus-high" });
+    }
+    assert.equal((await post("/api/command", { text: "/durum" })).status, 200);
+    assert.ok((await lastText()).includes("üst ajan Claude Code opus-high"), await lastText());
   });
 
   await test("S9", async () => {
@@ -536,7 +552,9 @@ try {
   await test("S10", async () => {
     const badCases: [unknown, string][] = [
       [{ parallel: 9 }, "Paralel işçi sayısı 0–6 olmalı (0 = duraklat)."],
-      [{ manager: { model: "gpt" } }, "Üst ajan modeli: haiku, sonnet veya opus olmalı (isteğe bağlı efor eki: -low, -medium, -high, -xhigh, -max)."],
+      [{ manager: { model: "gpt" } }, 'Üst ajan: bilinmeyen model "gpt"'],
+      [{ manager: { engine: "ghost", model: "x" } }, "Bilinmeyen motor"],
+      [{ manager: { engine: "agy", model: "gemini-4-neon-high" } }, "Antigravity üst ajan olamaz."],
       [{ permission: "x" }, "İzin modu: edits, sandbox veya full."],
       [{ sandboxAllow: ["bad"] }, "Geçersiz kural: bad — biçim: read_url(adres), read_file(yol), write_file(yol), command(komut)"],
       [{ managerCommands: ["a b"] }, "Komutlar: en fazla 20 adet, yalnızca harf/rakam/. _ - (örn. dotnet, npm)."],
@@ -562,6 +580,12 @@ try {
     assert.equal(st.json.settings.team["1"].engine, "claude");
     assert.equal(st.json.settings.team["1"].model, "haiku-high");
     assert.equal(st.json.settings.paused, true);
+
+    // manager without an engine keeps the current engine; with one it switches (when that engine can manage)
+    assert.deepEqual((await post("/api/settings", { manager: { model: "sonnet-low" } })).json, { ok: true });
+    assert.deepEqual((await get("/api/state")).json.settings.manager, { engine: "claude", model: "sonnet-low" });
+    assert.deepEqual((await post("/api/settings", { manager: { engine: "claude", model: "haiku" } })).json, { ok: true });
+    assert.deepEqual((await get("/api/state")).json.settings.manager, { engine: "claude", model: "haiku" });
   });
 
   await test("S11", async () => {
