@@ -9,7 +9,7 @@
  *    is on, reviews tasks that reach `review`. One manager run at a time.
  * No shell is used: arguments go straight to the executables.
  */
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { execFile, type ChildProcess } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +18,7 @@ import { APP_DIR, addMessage, chatContext, memoryKey, messagesFor, setChatFrom }
 import type { Store } from "./db/api.js";
 import { read, write } from "./db/tx.js";
 import { knownModels, resolveRoute, type Route } from "./models.js";
-import { RUN_TIMEOUT_S, getEngine, type RunRequest } from "./engines/index.js";
+import { RUN_TIMEOUT_S, getEngine, type RunRequest, type Spawned } from "./engines/index.js";
 import { planPrompt, reviewPrompt, workerPrompt, chatPrompt, triagePrompt, interviewPrompt, invokedSkillsBlock, figmaBlock, type BridgeCtx, type WorkerTeamCtx } from "./prompts.js";
 import { INTERVIEW_SCHEMA, MAX_TURNS, readManagerJson, skillCatalog, validateTurn } from "./interview.js";
 import { loadWorkerSkills, loadSkillsForManager, migrateLegacySkills, skillDir, readSkillContent } from "./skills.js";
@@ -30,7 +30,6 @@ const MAX_ATTEMPTS = 3;
 const MANAGER_TIMEOUT_S = 1500;
 const INTERVIEW_TIMEOUT_S = 300;
 const INTERVIEW_DRAFT_TIMEOUT_S = 600;
-const OUTPUT_CAP = 20_000;
 const INDEX_JS = fileURLToPath(new URL("./index.js", import.meta.url));
 const PRIORITY_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
 
@@ -85,12 +84,28 @@ function humanNotes(st: Store, project?: string | null): string[] {
 const memoryNote = (st: Store, project?: string | null) =>
   (st.notes.get(memoryKey(project ?? null))?.content ?? "").slice(0, 4000);
 
-const workerLabel = (r: Route) => (r.engine === "claude" ? `claude-${r.model}` : r.model);
+export const workerLabel = (r: Pick<Route, "engine" | "model">) => (r.engine === "agy" ? r.model : `${r.engine}-${r.model}`);
 
 // ------------------------------------------------------------------ process plumbing ----
 
-const INTERVIEW_OUT_CAP = 300_000;
-interface Spawned { child: ChildProcess; read: () => string; readStdout?: () => string }
+function buildRunRequest(
+  model: string, prompt: string, cwd: string, permission: Permission,
+  manager?: { mcpConfig: string; addDirs: string[]; commands: string[]; context7?: boolean; figma?: boolean }, addDirs: string[] = [], ctx7?: Ctx7Files, agySettings?: string,
+  interview?: { schema: string }
+): RunRequest {
+  if (interview) return { kind: "interview", model, prompt, cwd, permission, addDirs: [], schema: interview.schema };
+  if (manager) {
+    return {
+      kind: "manager", model, prompt, cwd, permission, addDirs: manager.addDirs,
+      mcp: {
+        configFile: manager.mcpConfig, servers: {},
+        allowTools: ["mcp__collab", ...(manager.context7 ? ["mcp__context7"] : []), ...(manager.figma ? [FIGMA_TOOLS] : [])]
+      },
+      managerCommands: manager.commands
+    };
+  }
+  return { kind: "worker", model, prompt, cwd, permission, addDirs, ctx7, agySettings };
+}
 
 /** Builds CLI arguments (and stdin payload for interview runs) without spawning a process. */
 export function engineArgs(
@@ -98,19 +113,7 @@ export function engineArgs(
   manager?: { mcpConfig: string; addDirs: string[]; commands: string[]; context7?: boolean; figma?: boolean }, addDirs: string[] = [], ctx7?: Ctx7Files, agySettings?: string,
   interview?: { schema: string }
 ): { args: string[]; stdin?: string } {
-  const req: RunRequest = interview
-    ? { kind: "interview", model: r.model, prompt, cwd: "", permission, addDirs: [], schema: interview.schema }
-    : manager
-      ? {
-          kind: "manager", model: r.model, prompt, cwd: "", permission, addDirs: manager.addDirs,
-          mcp: {
-            configFile: manager.mcpConfig, servers: {},
-            allowTools: ["mcp__collab", ...(manager.context7 ? ["mcp__context7"] : []), ...(manager.figma ? [FIGMA_TOOLS] : [])]
-          },
-          managerCommands: manager.commands
-        }
-      : { kind: "worker", model: r.model, prompt, cwd: "", permission, addDirs, ctx7, agySettings };
-  const { args, stdin } = getEngine(r.engine)!.buildArgs(req);
+  const { args, stdin } = getEngine(r.engine)!.buildArgs(buildRunRequest(r.model, prompt, "", permission, manager, addDirs, ctx7, agySettings, interview));
   return stdin !== undefined ? { args, stdin } : { args };
 }
 
@@ -119,27 +122,9 @@ function spawnEngine(
   manager?: { mcpConfig: string; addDirs: string[]; commands: string[]; context7?: boolean; figma?: boolean }, addDirs: string[] = [], ctx7?: Ctx7Files, agySettings?: string,
   interview?: { schema: string }
 ): Spawned {
-  const cmd = getEngine(r.engine)!.exe();
-  const { args, stdin } = engineArgs(r, prompt, permission, manager, addDirs, ctx7, agySettings, interview);
-  const child = spawn(cmd, args, { cwd, shell: false, windowsHide: true, stdio: [stdin !== undefined ? "pipe" : "ignore", "pipe", "pipe"] });
-  if (stdin !== undefined) {
-    child.stdin!.on("error", () => undefined);
-    child.stdin!.end(stdin, "utf8");
-  }
-  let tail = "";
-  const outChunks: Buffer[] = [];
-  let outBytes = 0;
-  const onData = (b: Buffer) => { tail = (tail + b.toString("utf8")).slice(-OUTPUT_CAP); };
-  child.stdout!.on("data", (b: Buffer) => {
-    onData(b);
-    if (interview && outBytes < INTERVIEW_OUT_CAP) {
-      const slice = outBytes + b.length <= INTERVIEW_OUT_CAP ? b : b.subarray(0, INTERVIEW_OUT_CAP - outBytes);
-      outChunks.push(slice);
-      outBytes += slice.length;
-    }
-  });
-  child.stderr!.on("data", onData);
-  return { child, read: () => tail, ...(interview ? { readStdout: () => Buffer.concat(outChunks).toString("utf8") } : {}) };
+  const engine = getEngine(r.engine);
+  if (!engine) throw new Error(`Bilinmeyen motor: ${r.engine}`);
+  return engine.run(buildRunRequest(r.model, prompt, cwd, permission, manager, addDirs, ctx7, agySettings, interview));
 }
 
 /** Periodically copies the process output into the run record so the dashboard can show it live. */
@@ -251,12 +236,13 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
     if (sbxAgy) { sbxRules.unshift(`write_file(${workdir})`); if (proj && proj.path !== workdir) sbxRules.push(`read_file(${proj.path})`); }
     const agySettings = route.engine === "agy" ? await prepareAgySettings({ sandbox: sbxAgy, context7: !!ctx7, extra: [...(s0.settings.sandboxAllow ?? []), ...sbxRules] }) : undefined;
     const runCwd = sbxAgy ? await neutralCwd() : workdir;
+    const engineLabel = getEngine(route.engine)?.label ?? route.engine;
     sp = spawnEngine(route, workerPrompt(label, task, workdir, skills, "", proj?.conventions, s0.settings.language, !!ctx7, tc, sbxAgy, s0.notes), runCwd, s0.settings.permission, undefined, sbxAgy ? [] : [...new Set(dirs)], ctx7, agySettings);
     const handle: Handle = { child: sp.child, kind: "worker", taskId, stopped: false };
     handles.set(runId, handle);
     flush = liveFlush(label, runId, sp);
     const timer = setTimeout(() => { handle.stopped = false; killTree(sp!.child); }, (RUN_TIMEOUT_S + 30) * 1000);
-    sp.child.on("error", e => { clearTimeout(timer); void finish("error", `${route.engine} başlatılamadı: ${e.message}`, "blocked"); });
+    sp.child.on("error", e => { clearTimeout(timer); void finish("error", `${engineLabel} başlatılamadı: ${e.message}`, "blocked"); });
     sp.child.on("close", code => {
       clearTimeout(timer);
       if (handle.stopped) return void finish("error", "Durduruldu (kullanıcı); kaldığı yerden yeniden denenecek.", "todo", branch, true);
@@ -266,10 +252,10 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
         void finish("error", `Bu gorev komut calistirma izni istedi ama izin modu buna izin vermiyor (${s0.settings.permission}). Takim > Izin modu'nu "Korumali alan" yapin ya da gorevi dosya duzenlemeye indirgeyin.\n${summary}`, "blocked", branch);
       } else if (code === 0) {
         const empty = out ? "" : "\nUyarı: ajan çıktı vermedi; izin reddedilmiş olabilir. Sonucu inceleyin.";
-        void finish("ok", `Tamamlandı (${route.engine}: ${route.model}, ${route.why}) — inceleme bekliyor.\n${summary}${empty}`, "review", branch);
+        void finish("ok", `Tamamlandı (${engineLabel}: ${route.model}, ${route.why}) — inceleme bekliyor.\n${summary}${empty}`, "review", branch);
       } else {
-        const hint = /login|log in|sign in|auth|quota|429|rate limit|permission/i.test(out) ? `\nİpucu: ${route.engine} girişi veya kotası sorunlu olabilir.` : "";
-        void finish("error", `Çıkış kodu ${code} (${route.engine}: ${route.model}).\n${summary}${hint}`, "blocked", branch);
+        const hint = /login|log in|sign in|auth|quota|429|rate limit|permission/i.test(out) ? `\nİpucu: ${engineLabel} girişi veya kotası sorunlu olabilir.` : "";
+        void finish("error", `Çıkış kodu ${code} (${engineLabel}: ${route.model}).\n${summary}${hint}`, "blocked", branch);
       }
     });
   } catch (e) {
@@ -304,7 +290,8 @@ async function startWorkers(slots: number) {
       const label = workerLabel(route);
       const now = new Date().toISOString();
       st.tasks.update(pick.id, { assignee: label, status: "in_progress", updatedAt: now });
-      st.tasks.addLog(pick.id, { by: label, at: now, note: `Başladı (seviye ${route.level} → ${route.engine}: ${route.model} — ${route.why})` });
+      const engineLabel = getEngine(route.engine)?.label ?? route.engine;
+      st.tasks.addLog(pick.id, { by: label, at: now, note: `Başladı (seviye ${route.level} → ${engineLabel}: ${route.model} — ${route.why})` });
       const run = st.runs.insert({
         taskId: pick.id, agent: label, model: `${route.engine}:${route.model}`, engine: route.engine, kind: "worker",
         ...(pick.project ? { project: pick.project } : {}), startedAt: now, status: "running", workdir: "", output: ""
@@ -339,11 +326,13 @@ export const inboxDir = (project: string) => path.join(COLLAB_DIR, "projects", p
 async function runManager(
   kind: Exclude<NonNullable<Run["kind"]>, "worker">,
   runId: number,
+  engine: Engine,
   spawnFn: () => Promise<Spawned> | Spawned,
   onDone: (ok: boolean, out: string, stopped: boolean) => Promise<void>,
   backoff = true,
   timeoutS = MANAGER_TIMEOUT_S
 ) {
+  const label = getEngine(engine)?.label ?? engine;
   let finished = false;
   let sp: Spawned | undefined;
   let flush: NodeJS.Timeout | undefined;
@@ -354,7 +343,7 @@ async function runManager(
       if (flush) clearInterval(flush);
       const out = sp?.read() ?? "";
       const textOut = out.trim() ? out : note;
-      const parsedOut = ok && sp?.readStdout ? sp.readStdout() || out : textOut;
+      const parsedOut = ok && sp ? (await sp.result().catch(() => null)) ?? out : textOut;
       await write("manager", "manager", st => {
         st.runs.update(runId, { status: ok ? "ok" : "error", endedAt: new Date().toISOString(), output: textOut, pid: undefined, ...(stopped ? { stopped: true } : {}) });
       });
@@ -371,7 +360,7 @@ async function runManager(
     handles.set(runId, handle);
     flush = liveFlush("manager", runId, sp);
     const timer = setTimeout(() => killTree(sp!.child), timeoutS * 1000);
-    sp.child.on("error", e => { clearTimeout(timer); void finish(false, `claude başlatılamadı: ${e.message}`); });
+    sp.child.on("error", e => { clearTimeout(timer); void finish(false, `${label} başlatılamadı: ${e.message}`); });
     sp.child.on("close", code => {
       clearTimeout(timer);
       if (handle.stopped) return void finish(false, "Durduruldu (kullanıcı).", true);
@@ -386,7 +375,7 @@ async function executeManager(
   kind: "plan" | "review" | "chat" | "triage", prompt: string, runId: number, cwd: string, addDirs: string[], model: string, commands: string[],
   onDone: (ok: boolean, out: string) => Promise<void>, project?: string
 ) {
-  await runManager(kind, runId, async () => {
+  await runManager(kind, runId, "claude", async () => {
     const cfg = await read(st => st.settings.get());
     const useCtx7 = cfg.context7, useFigma = cfg.managerFigma === true;
     const mcp = await writeManagerMcpConfig(useCtx7, useFigma, project, kind === "chat");
@@ -396,7 +385,7 @@ async function executeManager(
 
 function runInterview(projectName: string, runId: number, model: string, prompt: string, cwd: string, mustDraft: boolean, isRetry: boolean) {
   const schema = JSON.stringify(INTERVIEW_SCHEMA);
-  void runManager("interview", runId, () => spawnEngine({ engine: "claude", model }, prompt, cwd, "edits", undefined, [], undefined, undefined, { schema }), async (ok, out, stopped) => {
+  void runManager("interview", runId, "claude", () => spawnEngine({ engine: "claude", model }, prompt, cwd, "edits", undefined, [], undefined, undefined, { schema }), async (ok, out, stopped) => {
     type NextTurn = { runId: number; model: string; prompt: string; mustDraft: boolean; isRetry: boolean };
     const next = await write("manager", "manager", (st): NextTurn | null => {
       const p = st.projects.get(projectName);

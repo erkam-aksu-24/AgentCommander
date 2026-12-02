@@ -276,15 +276,15 @@ function unwrapEnvelope(obj: Record<string, unknown>): unknown {
   return obj;
 }
 
-/** Extracts the model's JSON payload from `claude -p --output-format json` stdout (with raw-text fallback). */
-export function readManagerJson(stdout: string): unknown {
-  const raw = stdout.trim();
+/** Parses the normalized JSON payload returned by an engine's interview `result()` (also unwraps legacy Claude envelopes). */
+export function readManagerJson(text: string): unknown {
+  const raw = text.trim();
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw);
     if (isRecord(parsed)) return unwrapEnvelope(parsed);
     return null;
-  } catch { /* stdout is not a single JSON envelope; fall back to balanced-object scan */ }
+  } catch { /* text is not a single JSON object; fall back to balanced-object scan */ }
   const found = lastBalancedObject(raw);
   return isRecord(found) ? unwrapEnvelope(found) : found;
 }

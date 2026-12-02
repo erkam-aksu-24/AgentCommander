@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { MODEL_ID_RE, refreshModels } from "../models.js";
 import type { ModelInfo } from "../store.js";
+import { spawnBuilt } from "./spawn.js";
 import type { BuiltArgs, EngineAdapter, EngineStatus, RunRequest, Spawned } from "./types.js";
 
 export const RUN_TIMEOUT_S = 900;
@@ -50,7 +51,15 @@ export const agyEngine: EngineAdapter = {
     };
   },
 
-  run(): Spawned { throw new Error("not implemented"); },
+  run(req: RunRequest): Spawned {
+    const self = this ?? agyEngine;
+    const p = spawnBuilt(self.exe(), self.buildArgs(req), req.cwd, false);
+    return {
+      child: p.child,
+      read: p.read,
+      result: async () => p.read()
+    };
+  },
   async status(): Promise<EngineStatus> { throw new Error("not implemented"); },
   loginCommand(): string[] { throw new Error("not implemented"); },
   async models(force = false): Promise<ModelInfo[]> { return refreshModels("engines", force); }

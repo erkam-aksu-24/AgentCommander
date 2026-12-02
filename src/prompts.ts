@@ -2,6 +2,7 @@
 import { COLLAB_DIR, LEVELS, LEVEL_LABELS, type Interview, type Note, type Project, type Settings, type Task, type Team } from "./store.js";
 
 import { CONTEXT7_PROMPT } from "./context7.js";
+import { getEngine } from "./engines/index.js";
 import { transcript } from "./interview.js";
 import type { SkillIndexEntry } from "./skills.js";
 
@@ -68,7 +69,7 @@ const capInterview = (s: string) => (s.length > INTERVIEW_PROMPT_CAP ? s.slice(0
 export function teamTable(s: Settings): string {
   return LEVELS.map(l => {
     const slot = s.team[String(l)];
-    return `- Level ${l} (${LEVEL_LABELS[l]}): ${slot ? `${slot.engine === "claude" ? "Claude" : "Antigravity"} / ${slot.model}` : "unset"}`;
+    return `- Level ${l} (${LEVEL_LABELS[l]}): ${slot ? `${getEngine(slot.engine)?.label ?? slot.engine} / ${slot.model}` : "unset"}`;
   }).join("\n");
 }
 

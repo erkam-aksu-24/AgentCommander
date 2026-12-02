@@ -4,7 +4,8 @@
  *  - Verify (also imported by scripts/smoke.ts): npx tsx scripts/engines-smoke.ts
  */
 import { strict as assert } from "node:assert";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -256,9 +257,7 @@ if (process.argv.includes("--capture")) {
   assert.equal(typeof agy.models, "function");
 
   // stubbed methods throw "not implemented"
-  const dummyReq = { kind: "worker" as const, model: "sonnet", prompt: "x", cwd: "", permission: "edits" as const, addDirs: [] };
   for (const e of [claude, agy]) {
-    assert.throws(() => e.run(dummyReq), /not implemented/);
     await assert.rejects(() => e.status(), /not implemented/);
     assert.throws(() => e.loginCommand(), /not implemented/);
   }
@@ -329,6 +328,121 @@ if (process.argv.includes("--capture")) {
   } finally {
     setEnginesForTest(null);
   }
+
+  // Task 3: spawnBuilt, normalizeClaudeInterview, adapter run()/result(), workerLabel, teamTable
+  const { spawnBuilt, OUTPUT_CAP, INTERVIEW_OUT_CAP } = await import("../dist/engines/spawn.js");
+  const { normalizeClaudeInterview } = await import("../dist/engines/claude.js");
+  const { readManagerJson } = await import("../dist/interview.js");
+  const { workerLabel } = await import("../dist/dispatcher.js");
+  const { teamTable } = await import("../dist/prompts.js");
+
+  const waitClose = (child: { once(ev: "close", fn: (code: number | null) => void): unknown }) =>
+    new Promise<number | null>(resolve => child.once("close", resolve));
+
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "engines-spawn-"));
+  try {
+    // spawnBuilt: stdin -> stdout capture
+    const ping = spawnBuilt(process.execPath, { args: ["-e", "process.stdin.pipe(process.stdout)"], stdin: "PING" }, tmp, true);
+    assert.equal(await waitClose(ping.child), 0);
+    assert.equal(ping.stdout(), "PING");
+    assert.equal(ping.read(), "PING");
+
+    // spawnBuilt: captureStdout=false keeps stdout() empty while read() captures stdout+stderr
+    const noCap = spawnBuilt(process.execPath, { args: ["-e", 'process.stdout.write("OUT:"); process.stderr.write("ERR");'] }, tmp, false);
+    assert.equal(await waitClose(noCap.child), 0);
+    assert.equal(noCap.stdout(), "");
+    assert.ok(noCap.read().includes("OUT:") && noCap.read().includes("ERR"));
+
+    // spawnBuilt: captureStdout=true captures only stdout in stdout() while read() gets stdout+stderr
+    const splitPipe = spawnBuilt(process.execPath, { args: ["-e", 'process.stdout.write("ONLY-OUT"); process.stderr.write("ONLY-ERR");'] }, tmp, true);
+    assert.equal(await waitClose(splitPipe.child), 0);
+    assert.equal(splitPipe.stdout(), "ONLY-OUT");
+    assert.ok(splitPipe.read().includes("ONLY-OUT") && splitPipe.read().includes("ONLY-ERR"));
+
+    // spawnBuilt: OUTPUT_CAP tail vs INTERVIEW_OUT_CAP stdout cap
+    const big = spawnBuilt(process.execPath, {
+      args: ["-e", `process.stdout.write("A".repeat(${OUTPUT_CAP + 5000}) + "Z");`]
+    }, tmp, true);
+    assert.equal(await waitClose(big.child), 0);
+    assert.equal(big.read().length, OUTPUT_CAP);
+    assert.ok(big.read().endsWith("Z"));
+    assert.equal(big.stdout().length, OUTPUT_CAP + 5001);
+    assert.ok(big.stdout().endsWith("Z"));
+
+    const huge = spawnBuilt(process.execPath, {
+      args: ["-e", `process.stdout.write("B".repeat(${INTERVIEW_OUT_CAP + 10_000}));`]
+    }, tmp, true);
+    assert.equal(await waitClose(huge.child), 0);
+    assert.equal(huge.stdout().length, INTERVIEW_OUT_CAP);
+
+    // normalizeClaudeInterview (pure helper)
+    assert.equal(normalizeClaudeInterview(JSON.stringify({ type: "result", structured_output: { kind: "ready" } })), '{"kind":"ready"}');
+    assert.equal(normalizeClaudeInterview(""), null);
+    assert.equal(normalizeClaudeInterview("   "), null);
+    assert.equal(normalizeClaudeInterview(JSON.stringify({ type: "result" })), null);
+    assert.equal(normalizeClaudeInterview("no json here"), null);
+    assert.equal(
+      normalizeClaudeInterview(JSON.stringify({ type: "result", result: '{"kind":"questions","questions":[]}' })),
+      '{"kind":"questions","questions":[]}'
+    );
+    assert.equal(
+      normalizeClaudeInterview('warn\n' + JSON.stringify({ type: "result", structured_output: { kind: "draft" }, result: "x" })),
+      '{"kind":"draft"}'
+    );
+    assert.equal(normalizeClaudeInterview('{"kind":"ready"}'), '{"kind":"ready"}');
+    assert.deepEqual(
+      readManagerJson(normalizeClaudeInterview(JSON.stringify({ type: "result", structured_output: { kind: "ready" } }))!),
+      { kind: "ready" }
+    );
+
+    // adapter run() + result() via fake node executables (never spawns real claude/agy)
+    const fakeClaude = {
+      ...claude,
+      exe: () => process.execPath,
+      buildArgs: (req: { kind: string; prompt: string }) => ({
+        args: ["-e", req.kind === "interview"
+          ? 'process.stdout.write(JSON.stringify({type:"result",structured_output:{kind:"ready"}})); process.stderr.write("noise");'
+          : 'process.stdout.write("CLAUDE-WORKER-OUT");'],
+        ...(req.kind === "interview" ? { stdin: req.prompt } : {})
+      })
+    };
+    const ivRun = fakeClaude.run({ kind: "interview", model: "sonnet", prompt: "hi", cwd: tmp, permission: "edits", addDirs: [], schema: "{}" });
+    assert.equal(await waitClose(ivRun.child), 0);
+    assert.equal(await ivRun.result(), '{"kind":"ready"}');
+    assert.ok(ivRun.read().includes("noise"));
+
+    const wkRun = fakeClaude.run({ kind: "worker", model: "sonnet", prompt: "hi", cwd: tmp, permission: "edits", addDirs: [] });
+    assert.equal(await waitClose(wkRun.child), 0);
+    assert.equal(await wkRun.result(), "CLAUDE-WORKER-OUT");
+
+    const fakeAgy = {
+      ...agy,
+      exe: () => process.execPath,
+      buildArgs: () => ({ args: ["-e", 'process.stdout.write("AGY-WORKER-OUT");'] })
+    };
+    const agyRun = fakeAgy.run({ kind: "worker", model: "gemini-4-neon-high", prompt: "hi", cwd: tmp, permission: "edits", addDirs: [] });
+    assert.equal(await waitClose(agyRun.child), 0);
+    assert.equal(await agyRun.result(), "AGY-WORKER-OUT");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+
+  // workerLabel: agy stays bare model id; others use <engine>-<model>
+  assert.equal(workerLabel({ engine: "agy", model: "gemini-4-neon-high" }), "gemini-4-neon-high");
+  assert.equal(workerLabel({ engine: "claude", model: "opus-high" }), "claude-opus-high");
+  assert.equal(workerLabel({ engine: "codex", model: "gpt-5.5@high" }), "codex-gpt-5.5@high");
+
+  // teamTable uses engine label from registry with id fallback
+  const tt = teamTable({
+    team: {
+      "1": { engine: "agy", model: "m1" },
+      "2": { engine: "claude", model: "sonnet" },
+      "3": { engine: "custom-eng", model: "m3" }
+    }
+  } as never);
+  assert.ok(tt.includes("Antigravity / m1"), "teamTable agy label: " + tt);
+  assert.ok(tt.includes("Claude Code / sonnet"), "teamTable claude label: " + tt);
+  assert.ok(tt.includes("custom-eng / m3"), "teamTable fallback id: " + tt);
 
   console.error(`Engine adapter smoke passed (${golden.length} golden cases)`);
 }
