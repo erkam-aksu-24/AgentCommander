@@ -546,8 +546,12 @@ if (process.argv.includes("--capture")) {
   assert.ok(CODEX_MODELS.length >= 1);
   assert.equal(tomlString('a\\b"c\nd'), '"a\\\\b\\"c\\nd"');
   assert.deepEqual(parseCodexStatus(null, "", "", "ENOENT"), { state: "missing" });
-  assert.deepEqual(parseCodexStatus(0, "Logged in using ChatGPT\n", ""), { state: "ready", detail: "Logged in using ChatGPT" });
-  assert.deepEqual(parseCodexStatus(1, "", "Not logged in\n"), { state: "logged-out", detail: "Not logged in" });
+  assert.deepEqual(parseCodexStatus(0, "Logged in using ChatGPT\n", ""), { state: "ready", detail: "ChatGPT hesabıyla giriş yapılmış" });
+  assert.deepEqual(parseCodexStatus(1, "", "Not logged in\n"), { state: "logged-out" });
+  const apiKeySt = parseCodexStatus(0, "API key configured - sk-ab***yz\n", "");
+  assert.deepEqual(apiKeySt, { state: "ready", detail: "API anahtarıyla giriş yapılmış" });
+  assert.ok(!JSON.stringify(apiKeySt).includes("sk-"));
+  assert.deepEqual(parseCodexStatus(0, "Something unexpected sk-zz\n", ""), { state: "ready" });
 
   const cxTmp = mkdtempSync(path.join(os.tmpdir(), "codex-smoke-"));
   try {

@@ -113,12 +113,21 @@ function spawnCodex(exe: string, built: BuiltArgs, cwd: string): BuiltProcess {
   return spawnBuilt(exe, built, cwd, false);
 }
 
+/** Fixed UI strings for known `codex login status` lines. Raw CLI text is never exposed (it can carry a key fragment). */
+function codexLoginDetail(line: string): string | undefined {
+  if (/^Logged in using ChatGPT/i.test(line)) return "ChatGPT hesabıyla giriş yapılmış";
+  if (/^API key configured/i.test(line)) return "API anahtarıyla giriş yapılmış";
+  if (/^Logged in using (access token|personal access token|workload identity|Amazon Bedrock)/i.test(line)) return "Giriş yapılmış";
+  return undefined;
+}
+
 /** Maps `codex login status` exit code and output into an EngineStatus. */
 export function parseCodexStatus(code: number | null, stdout: string, stderr: string, errCode?: string): EngineStatus {
   if (errCode === "ENOENT") return { state: "missing" };
-  const detail = `${stdout}\n${stderr}`.split(/\r?\n/).map(l => l.trim()).find(Boolean)?.slice(0, 200);
+  const line = `${stdout}\n${stderr}`.split(/\r?\n/).map(l => l.trim()).find(Boolean) ?? "";
+  const detail = codexLoginDetail(line);
   if (code === 0) return detail ? { state: "ready", detail } : { state: "ready" };
-  return detail ? { state: "logged-out", detail } : { state: "logged-out" };
+  return { state: "logged-out" };
 }
 
 function runStatusCheck(exe: string): Promise<EngineStatus> {
