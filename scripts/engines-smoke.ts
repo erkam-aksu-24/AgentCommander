@@ -574,7 +574,8 @@ if (process.argv.includes("--capture")) {
 
   // Pure Codex helpers + run()/result() via fake node executables (never spawns real codex)
   const codexMod = await import("../dist/engines/codex.js");
-  const { tomlString, parseCodexStatus, parseCodexModels, resolveCodexJs } = codexMod;
+  const { tomlString, parseCodexStatus, parseCodexModels, resolveCodexJs, toStrictSchema, stripNulls } = codexMod;
+  const { INTERVIEW_SCHEMA, validateTurn } = await import("../dist/interview.js");
   assert.equal("CODEX_MODELS" in codexMod, false, "static CODEX_MODELS must be removed");
   assert.deepEqual(
     parseCodexModels(JSON.stringify({
@@ -608,6 +609,92 @@ if (process.argv.includes("--capture")) {
   assert.deepEqual(apiKeySt, { state: "ready", detail: "API anahtarıyla giriş yapılmış" });
   assert.ok(!JSON.stringify(apiKeySt).includes("sk-"));
   assert.deepEqual(parseCodexStatus(0, "Something unexpected sk-zz\n", ""), { state: "ready" });
+
+  // Task 8b: toStrictSchema and stripNulls (OpenAI strict mode for Codex interview schema)
+  const schemaCopy = JSON.parse(JSON.stringify(INTERVIEW_SCHEMA));
+  const strictIv = toStrictSchema(INTERVIEW_SCHEMA) as Record<string, unknown>;
+  assert.deepEqual(INTERVIEW_SCHEMA, schemaCopy, "toStrictSchema must not mutate INTERVIEW_SCHEMA");
+  let strictObjCount = 0;
+  const walkStrict = (node: unknown, at: string): void => {
+    if (!node || typeof node !== "object" || Array.isArray(node)) return;
+    const rec = node as Record<string, unknown>;
+    const isObj = rec.type === "object" || (Array.isArray(rec.type) && rec.type.includes("object"));
+    if (isObj) {
+      strictObjCount++;
+      assert.equal(rec.additionalProperties, false, `${at} must have additionalProperties: false`);
+      const props = rec.properties as Record<string, unknown>;
+      assert.ok(props && typeof props === "object" && !Array.isArray(props), `${at} must have properties`);
+      assert.deepEqual(rec.required, Object.keys(props), `${at}.required must equal all property keys`);
+    }
+    if (rec.properties && typeof rec.properties === "object" && !Array.isArray(rec.properties)) {
+      for (const [k, v] of Object.entries(rec.properties as Record<string, unknown>)) walkStrict(v, `${at}.properties.${k}`);
+    }
+    if (Array.isArray(rec.items)) {
+      rec.items.forEach((it, i) => walkStrict(it, `${at}.items[${i}]`));
+    } else if (rec.items) {
+      walkStrict(rec.items, `${at}.items`);
+    }
+  };
+  walkStrict(strictIv, "root");
+  assert.equal(strictObjCount, 6, "INTERVIEW_SCHEMA has 6 object nodes");
+  const sProps = strictIv.properties as Record<string, Record<string, unknown>>;
+  assert.deepEqual(sProps.kind, { type: "string", enum: ["questions", "draft", "ready"] });
+  assert.deepEqual(sProps.questions!.type, ["array", "null"]);
+  assert.deepEqual(sProps.draft!.type, ["object", "null"]);
+  const optProps = (((sProps.questions!.items as Record<string, unknown>).properties as Record<string, Record<string, unknown>>).options!.items as Record<string, unknown>).properties as Record<string, Record<string, unknown>>;
+  assert.deepEqual(optProps.label, { type: "string" });
+  assert.deepEqual(optProps.description, { type: ["string", "null"] });
+  assert.deepEqual(optProps.recommended, { type: ["boolean", "null"] });
+  const draftProps = sProps.draft!.properties as Record<string, Record<string, unknown>>;
+  assert.deepEqual(draftProps.teams!.type, ["array", "null"]);
+
+  // toStrictSchema edge cases: optional enum, array type, already-nullable, tuple items, other keywords, deep copy
+  const edgeIn = {
+    type: "object",
+    title: "Edge",
+    properties: {
+      optEnum: { type: "string", enum: ["a", "b"], description: "pick" },
+      arrType: { type: ["string", "number"] },
+      alreadyNull: { type: ["string", "null"], enum: ["x", null] },
+      tuple: { type: "array", minItems: 1, items: [{ type: "object", properties: { k: { type: "string" } } }] }
+    },
+    required: []
+  };
+  const edgeCopy = JSON.parse(JSON.stringify(edgeIn));
+  const edgeOut = toStrictSchema(edgeIn) as Record<string, unknown>;
+  assert.equal(edgeOut.title, "Edge");
+  assert.equal(edgeOut.additionalProperties, false);
+  assert.deepEqual(edgeOut.required, ["optEnum", "arrType", "alreadyNull", "tuple"]);
+  const eProps = edgeOut.properties as Record<string, Record<string, unknown>>;
+  assert.deepEqual(eProps.optEnum, { type: ["string", "null"], enum: ["a", "b", null], description: "pick" });
+  assert.deepEqual(eProps.arrType, { type: ["string", "number", "null"] });
+  assert.deepEqual(eProps.alreadyNull, { type: ["string", "null"], enum: ["x", null] });
+  assert.equal(eProps.tuple!.minItems, 1);
+  assert.deepEqual(eProps.tuple!.type, ["array", "null"]);
+  assert.deepEqual((eProps.tuple!.items as unknown[])[0], {
+    type: "object",
+    additionalProperties: false,
+    properties: { k: { type: ["string", "null"] } },
+    required: ["k"]
+  });
+  (eProps.optEnum!.enum as unknown[]).push("mutated");
+  assert.deepEqual(edgeIn, edgeCopy, "mutating toStrictSchema output must not mutate input");
+
+  // stripNulls: drops null object keys recursively, keeps null array elements and falsy non-null values, deep copy
+  const stripped = stripNulls({
+    kind: "questions",
+    questions: [{ id: "a", options: [{ label: "x", description: null }] }],
+    draft: null
+  }) as { kind: string; questions: { id: string; options: Record<string, unknown>[] }[] };
+  assert.deepEqual(stripped, { kind: "questions", questions: [{ id: "a", options: [{ label: "x" }] }] });
+  assert.equal("draft" in stripped, false);
+  assert.equal("description" in stripped.questions[0]!.options[0]!, false);
+
+  const nullArrIn = { list: [1, null, { keep: false, zero: 0, empty: "", drop: null }], topNull: null };
+  const nullArrCopy = JSON.parse(JSON.stringify(nullArrIn));
+  assert.deepEqual(stripNulls(nullArrIn), { list: [1, null, { keep: false, zero: 0, empty: "" }] });
+  assert.deepEqual(nullArrIn, nullArrCopy, "stripNulls must not mutate input");
+  assert.equal(stripNulls(null), null);
 
   const cxTmp = mkdtempSync(path.join(os.tmpdir(), "codex-smoke-"));
   try {
@@ -646,6 +733,71 @@ if (process.argv.includes("--capture")) {
     assert.deepEqual(JSON.parse(cxIvRes!), { kind: "ready", sawSchema: "object", sawStdin: "HELLO-STDIN" });
     assert.equal(existsSync(ivFiles.schemaFile!), false, "schemaFile must be deleted after close");
     assert.equal(existsSync(ivFiles.outFile!), false, "outFile must be deleted after close");
+
+    // 1b. Interview run with INTERVIEW_SCHEMA: writes strict schema, strips nulls from -o JSON, keeps non-JSON and bad schema fallback
+    const strictIvScript = path.join(cxTmp, "fake-strict-iv.mjs");
+    writeFileSync(strictIvScript, [
+      'import fs from "node:fs";',
+      'const a = process.argv.slice(2);',
+      'const sFile = a[a.indexOf("--output-schema") + 1];',
+      'const oFile = a[a.indexOf("-o") + 1];',
+      'const rawSchema = fs.readFileSync(sFile, "utf8");',
+      'let stdin = "";',
+      'process.stdin.setEncoding("utf8");',
+      'process.stdin.on("data", c => { stdin += c; });',
+      'process.stdin.on("end", () => {',
+      '  if (stdin === "RAW-OUT") { fs.writeFileSync(oFile, "not valid json", "utf8"); return; }',
+      '  if (stdin === "BAD-SCHEMA") { fs.writeFileSync(oFile, JSON.stringify({ rawSchema, drop: null }), "utf8"); return; }',
+      '  const schema = JSON.parse(rawSchema);',
+      '  if (schema.additionalProperties !== false || schema.properties.draft.additionalProperties !== false) process.exit(7);',
+      '  if (JSON.stringify(schema.properties.draft.type) !== JSON.stringify(["object", "null"])) process.exit(8);',
+      '  fs.writeFileSync(oFile, JSON.stringify({',
+      '    kind: "questions",',
+      '    questions: [',
+      '      { id: "q1", header: "H1", text: "T1?", multi: false, options: [{ label: "A", description: null, recommended: null }, { label: "B", description: "d", recommended: true }] },',
+      '      { id: "q2", header: "H2", text: "T2?", multi: false, options: [{ label: "X", description: null, recommended: null }, { label: "Y", description: null, recommended: null }] }',
+      '    ],',
+      '    draft: null',
+      '  }), "utf8");',
+      '});'
+    ].join("\n"), "utf8");
+    const fakeCxStrict = {
+      ...cx,
+      exe: () => process.execPath,
+      buildArgs: (req: Parameters<typeof cx.buildArgs>[0]) => {
+        const built = cx.buildArgs(req);
+        const tag = Math.random().toString(16).slice(2);
+        const schemaFile = path.join(cxTmp, `codex-s-${tag}-schema.json`);
+        const outFile = path.join(cxTmp, `codex-s-${tag}-out.json`);
+        const args = built.args.map(a => (a === built.schemaFile ? schemaFile : a === built.outFile ? outFile : a));
+        return { ...built, args: [strictIvScript, ...args], schemaFile, outFile };
+      }
+    };
+    const strictRun = fakeCxStrict.run({
+      kind: "interview", model: "gpt-5.5", prompt: "STRICT", cwd: cxTmp, permission: "edits", addDirs: [],
+      schema: JSON.stringify(INTERVIEW_SCHEMA)
+    });
+    assert.equal(await waitClose(strictRun.child), 0);
+    const strictRes = await strictRun.result();
+    const parsedStrictRes = JSON.parse(strictRes!) as { kind: string; questions: { options: Record<string, unknown>[] }[] };
+    assert.equal("draft" in parsedStrictRes, false);
+    assert.equal("description" in parsedStrictRes.questions[0]!.options[0]!, false);
+    assert.equal("recommended" in parsedStrictRes.questions[0]!.options[0]!, false);
+    assert.equal(validateTurn(readManagerJson(strictRes!), false).ok, true);
+
+    const rawOutRun = fakeCxStrict.run({
+      kind: "interview", model: "gpt-5.5", prompt: "RAW-OUT", cwd: cxTmp, permission: "edits", addDirs: [],
+      schema: JSON.stringify(INTERVIEW_SCHEMA)
+    });
+    assert.equal(await waitClose(rawOutRun.child), 0);
+    assert.equal(await rawOutRun.result(), "not valid json");
+
+    const badSchemaRun = fakeCxStrict.run({
+      kind: "interview", model: "gpt-5.5", prompt: "BAD-SCHEMA", cwd: cxTmp, permission: "edits", addDirs: [],
+      schema: "{bad-json"
+    });
+    assert.equal(await waitClose(badSchemaRun.child), 0);
+    assert.deepEqual(JSON.parse((await badSchemaRun.result())!), { rawSchema: "{bad-json" });
 
     // 2. Interview run with empty/missing outFile returns null and still deletes schemaFile
     const ivEmptyFiles: { schemaFile?: string; outFile?: string } = {};

@@ -20,6 +20,94 @@ const MODELS_TIMEOUT_MS = 15_000;
 const MODELS_TTL_MS = 10 * 60_000;
 const MODELS_MAX_OUT = 4 * 1024 * 1024;
 
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+function deepClone(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(deepClone);
+  if (isRecord(v)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, val] of Object.entries(v)) out[k] = deepClone(val);
+    return out;
+  }
+  return v;
+}
+
+function makeNullable(prop: unknown): unknown {
+  if (!isRecord(prop)) return prop;
+  const out = { ...prop };
+  if (typeof out.type === "string") {
+    if (out.type !== "null") out.type = [out.type, "null"];
+  } else if (Array.isArray(out.type)) {
+    out.type = out.type.includes("null") ? [...out.type] : [...out.type, "null"];
+  }
+  if (Array.isArray(out.enum)) {
+    out.enum = out.enum.includes(null) ? [...out.enum] : [...out.enum, null];
+  }
+  return out;
+}
+
+/** Adapts a JSON schema to OpenAI strict mode: additionalProperties:false, all properties required, optional properties nullable. */
+export function toStrictSchema(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(deepClone);
+  if (!isRecord(schema)) return schema;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(schema)) {
+    if (k === "items") {
+      out.items = Array.isArray(v) ? v.map(toStrictSchema) : toStrictSchema(v);
+    } else if (k === "properties" && isRecord(v)) {
+      const props: Record<string, unknown> = {};
+      for (const [pk, pv] of Object.entries(v)) props[pk] = toStrictSchema(pv);
+      out.properties = props;
+    } else {
+      out[k] = deepClone(v);
+    }
+  }
+  const isObj = out.type === "object" || (Array.isArray(out.type) && out.type.includes("object"));
+  if (isObj && isRecord(out.properties)) {
+    const origReq = new Set(Array.isArray(schema.required) ? schema.required.filter((x): x is string => typeof x === "string") : []);
+    const props = out.properties;
+    const keys = Object.keys(props);
+    for (const key of keys) {
+      if (!origReq.has(key)) props[key] = makeNullable(props[key]);
+    }
+    out.additionalProperties = false;
+    out.required = keys;
+  }
+  return out;
+}
+
+/** Deep-copies a JSON value while dropping object keys whose value is `null` (array elements stay intact). */
+export function stripNulls(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripNulls);
+  if (isRecord(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v === null) continue;
+      out[k] = stripNulls(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+function strictSchemaText(raw?: string): string {
+  if (raw === undefined) return "{}";
+  try {
+    return JSON.stringify(toStrictSchema(JSON.parse(raw)));
+  } catch {
+    return raw;
+  }
+}
+
+function cleanInterviewOutput(text: string): string {
+  try {
+    return JSON.stringify(stripNulls(JSON.parse(text)));
+  } catch {
+    return text;
+  }
+}
+
 /** "gpt-5.5@high" -> { model: "gpt-5.5", effort: "high" }; bare id -> { model: id }. */
 export function splitCodex(id: string): { model: string; effort?: string } {
   const m = CODEX_EFFORT_RE.exec(id);
@@ -222,7 +310,7 @@ export const codexEngine: EngineAdapter = {
     const built = self.buildArgs(req);
     if (interview && built.schemaFile) {
       mkdirSync(path.dirname(built.schemaFile), { recursive: true });
-      writeFileSync(built.schemaFile, req.schema ?? "{}", "utf8");
+      writeFileSync(built.schemaFile, strictSchemaText(req.schema), "utf8");
     }
     if (interview && built.outFile) {
       mkdirSync(path.dirname(built.outFile), { recursive: true });
@@ -241,7 +329,8 @@ export const codexEngine: EngineAdapter = {
         if (built.outFile) {
           try {
             const raw = await fs.readFile(built.outFile, "utf8");
-            text = raw.trim() || null;
+            const trimmed = raw.trim();
+            text = trimmed ? cleanInterviewOutput(trimmed) : null;
           } catch { /* missing or unreadable */ }
         }
         await Promise.all([
