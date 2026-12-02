@@ -2,6 +2,7 @@
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { readManagerJson } from "../interview.js";
 import type { ModelInfo } from "../store.js";
 import { spawnBuilt } from "./spawn.js";
 import type { BuiltArgs, EngineAdapter, EngineStatus, RunRequest, Spawned } from "./types.js";
@@ -28,53 +29,9 @@ export function claudeLabel(id: string): string {
 
 export const CLAUDE_MODELS: ModelInfo[] = CLAUDE_ALIASES.map(id => ({ id, name: claudeLabel(id) }));
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-
-function lastBalancedJson(text: string): unknown {
-  let last: unknown = null;
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] !== "{") continue;
-    if (text.indexOf("}", i) < 0) break;
-    let depth = 0, inStr = false, esc = false;
-    for (let j = i; j < text.length; j++) {
-      const ch = text[j];
-      if (inStr) {
-        if (esc) esc = false;
-        else if (ch === "\\") esc = true;
-        else if (ch === '"') inStr = false;
-        continue;
-      }
-      if (ch === '"') inStr = true;
-      else if (ch === "{") depth++;
-      else if (ch === "}" && --depth === 0) {
-        try { last = JSON.parse(text.slice(i, j + 1)); i = j; } catch { /* not JSON */ }
-        break;
-      }
-    }
-  }
-  return last;
-}
-
-function unwrapClaudeEnvelope(v: unknown): unknown {
-  if (!isRecord(v)) return null;
-  if (v.structured_output != null) return v.structured_output;
-  if (typeof v.result === "string") {
-    const s = v.result.trim();
-    if (!s) return null;
-    try { return JSON.parse(s); } catch { return lastBalancedJson(s); }
-  }
-  if (v.type === "result") return null;
-  return v;
-}
-
 /** Normalizes `claude -p --output-format json` interview stdout into plain JSON text, or null if absent. */
 export function normalizeClaudeInterview(stdout: string): string | null {
-  const raw = stdout.trim();
-  if (!raw) return null;
-  let parsed: unknown;
-  try { parsed = JSON.parse(raw); }
-  catch { parsed = lastBalancedJson(raw); }
-  const payload = unwrapClaudeEnvelope(parsed);
+  const payload = readManagerJson(stdout);
   return payload != null ? JSON.stringify(payload) : null;
 }
 
