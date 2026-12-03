@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { readManagerJson } from "../interview.js";
 import type { ModelInfo } from "../store.js";
-import { runShort, spawnBuilt } from "./spawn.js";
+import { mergeEnv, runShort, spawnBuilt } from "./spawn.js";
 import type { BuiltArgs, EngineAdapter, EngineStatus, RunRequest, Spawned } from "./types.js";
 
 const CLAUDE_BASE = ["haiku", "sonnet", "opus"] as const;
@@ -112,8 +112,7 @@ export const claudeEngine: EngineAdapter = {
     const self = this ?? claudeEngine;
     const interview = req.kind === "interview";
     const built = self.buildArgs(req);
-    const env = req.env || built.env ? { ...req.env, ...built.env } : undefined;
-    const p = spawnBuilt(self.exe(), built, req.cwd, interview, false, env);
+    const p = spawnBuilt(self.exe(), built, req.cwd, interview, false, mergeEnv(req.env, built.env));
     return {
       child: p.child,
       read: p.read,

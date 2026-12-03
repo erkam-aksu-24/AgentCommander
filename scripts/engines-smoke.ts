@@ -1212,7 +1212,7 @@ if (!process.argv.includes("--capture")) {
 
   // import-cycle guard: every module must load when it is the FIRST import of a fresh process
   const { execFileSync } = await import("node:child_process");
-  for (const rel of ["engines/index", "engines/claude", "engines/agy", "engines/codex", "engines/status", "engines/spawn", "models", "context7"]) {
+  for (const rel of ["engines/index", "engines/claude", "engines/agy", "engines/codex", "engines/opencode", "engines/status", "engines/spawn", "models", "context7"]) {
     const url = new URL(`../dist/${rel}.js`, import.meta.url).href;
     assert.doesNotThrow(
       () => execFileSync(process.execPath, ["--input-type=module", "-e", `await import(${JSON.stringify(url)})`], { stdio: "pipe" }),

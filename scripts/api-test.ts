@@ -243,11 +243,12 @@ async function startServer(): Promise<ServerHandle> {
     stdio: ["ignore", "pipe", "pipe"],
     env: {
       ...process.env, PORT: String(port), PREVIEW_PORT: String(previewPort), COLLAB_DIR: dir, HUMAN_NAME: "you",
-      // Engines: add the fake ones and point the real tools at files that do not exist, so no claude/agy/codex process starts.
+      // Engines: add the fake ones and point the real tools at files that do not exist, so no claude/agy/codex/opencode process starts.
       COLLAB_FAKE_ENGINES: "1",
       CLAUDE_PATH: path.join(dir, "no-tools", "claude.exe"),
       AGY_PATH: path.join(dir, "no-tools", "agy.exe"),
-      CODEX_PATH: path.join(dir, "no-tools", "codex.cmd")
+      CODEX_PATH: path.join(dir, "no-tools", "codex.cmd"),
+      OPENCODE_PATH: path.join(dir, "no-tools", "opencode.exe")
     }
   });
   proc.stdout?.on("data", (d: Buffer) => { errBuf = (errBuf + d.toString("utf8")).slice(-8000); });
@@ -1032,7 +1033,7 @@ try {
     assert.equal(byId.get("fake-ready")?.state, "ready");
     assert.equal(byId.get("fake-missing")?.state, "missing");
     assert.equal(byId.get("fake-fail")?.state, "logged-out", "E1 a failed status check is a status, not a failed list");
-    for (const id of ["claude", "agy", "codex"]) assert.equal(byId.get(id)?.state, "missing", `E1 ${id} state`);
+    for (const id of ["claude", "agy", "codex", "opencode"]) assert.equal(byId.get(id)?.state, "missing", `E1 ${id} state`);
     const cl = byId.get("claude");
     assert.equal(cl.label, "Claude Code");
     assert.equal(cl.installHint, "https://claude.com/claude-code");
@@ -1046,6 +1047,11 @@ try {
     assert.equal(byId.get("codex").effortSep, "@");
     assert.equal(byId.get("codex").managerCommands, "sandboxed");
     assert.equal(byId.get("codex").figma, false);
+    assert.equal(byId.get("opencode").effortSep, "#");
+    assert.equal(byId.get("opencode").canManage, true);
+    assert.equal(byId.get("opencode").managerCommands, "enforced");
+    assert.equal(byId.get("opencode").figma, false);
+    assert.equal(byId.get("opencode").managerNote, "OpenCode komut kuralları komutun başına bakar; yönlendirme (>) gibi ekleri engellemez.");
     assert.equal(byId.get("agy").managerCommands, "sandboxed");
     assert.equal(byId.get("agy").figma, false);
     // per-level and manager defaults the panel uses when a level or the manager switches engine
@@ -1058,6 +1064,7 @@ try {
     assert.equal(byId.get("agy").defaults.levels["6"], "gemini-4-neon-xhigh");
     assert.equal(byId.get("agy").defaults.manager, undefined);
     assert.equal("defaults" in byId.get("codex"), false);
+    assert.equal("defaults" in byId.get("opencode"), false);
 
     const l1 = await post("/api/engines/fake-ready/login", {});
     assert.equal(l1.status, 202);

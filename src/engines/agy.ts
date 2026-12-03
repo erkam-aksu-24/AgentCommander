@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { read, write } from "../db/tx.js";
 import type { ModelInfo } from "../store.js";
-import { runShort, spawnBuilt } from "./spawn.js";
+import { mergeEnv, runShort, spawnBuilt } from "./spawn.js";
 import { MODEL_ID_RE, RUN_TIMEOUT_S, type BuiltArgs, type EngineAdapter, type EngineStatus, type RunRequest, type Spawned } from "./types.js";
 
 const MODELS_TTL_MS = 10 * 60_000;
@@ -104,8 +104,7 @@ export const agyEngine: EngineAdapter = {
   run(req: RunRequest): Spawned {
     const self = this ?? agyEngine;
     const built = self.buildArgs(req);
-    const env = req.env || built.env ? { ...req.env, ...built.env } : undefined;
-    const p = spawnBuilt(self.exe(), built, req.cwd, false, false, env);
+    const p = spawnBuilt(self.exe(), built, req.cwd, false, false, mergeEnv(req.env, built.env));
     return {
       child: p.child,
       read: p.read,

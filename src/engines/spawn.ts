@@ -11,6 +11,11 @@ export interface BuiltProcess {
   stdout(): string;
 }
 
+/** Merges optional per-run env maps (`b` wins on conflict), returning undefined when both are omitted. */
+export function mergeEnv(a?: Record<string, string>, b?: Record<string, string>): Record<string, string> | undefined {
+  return a || b ? { ...a, ...b } : undefined;
+}
+
 /**
  * Spawns `exe` without a shell, piping optional stdin and buffering a capped tail (+ optional stdout).
  * `verbatim` passes the args unquoted (Windows `cmd.exe /d /s /c "<line>"` with a pre-escaped line).

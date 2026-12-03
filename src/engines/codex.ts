@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { CONTEXT7_URL } from "../context7.js";
 import { COLLAB_DIR, type ModelInfo } from "../store.js";
-import { runShort, spawnBuilt, type BuiltProcess } from "./spawn.js";
+import { mergeEnv, runShort, spawnBuilt, type BuiltProcess } from "./spawn.js";
 import { MODEL_ID_RE, type BuiltArgs, type EngineAdapter, type EngineStatus, type McpServer, type RunRequest, type Spawned } from "./types.js";
 
 /** Reasoning effort levels accepted by Codex `-c model_reasoning_effort=...`. */
@@ -321,7 +321,7 @@ export const codexEngine: EngineAdapter = {
     const self = this ?? codexEngine;
     const interview = req.kind === "interview";
     const built = self.buildArgs(req);
-    const env = req.env || built.env ? { ...req.env, ...built.env } : undefined;
+    const env = mergeEnv(req.env, built.env);
     if (built.outFile) mkdirSync(path.dirname(built.outFile), { recursive: true });
     if (interview && built.schemaFile) {
       mkdirSync(path.dirname(built.schemaFile), { recursive: true });

@@ -607,5 +607,6 @@ assert.ok(r.t.includes("MSG-A-SCOPE") && r.t.includes("MSG-GEN-SCOPE") && !r.t.i
 await scoped.close();
 
 await import("./engines-smoke.ts");
+await import("./engines-opencode.ts");
 
 console.error("Smoke test passed");
