@@ -36,6 +36,15 @@ export async function refreshEngine(id: string): Promise<EngineView | null> {
   return e;
 }
 
+/** Installs or refreshes an engine's global manager MCP link on the server and publishes the updated view. */
+export async function setupManager(id: string): Promise<{ engine: EngineView | null; error?: string }> {
+  const r = await postJson("/api/engines/" + encodeURIComponent(id) + "/manager-setup", {});
+  if (!r.ok) return { engine: null, error: r.error };
+  const e = r.data as EngineView;
+  if (cache) publish(cache.map(x => (x.id === e.id ? e : x)));
+  return { engine: e };
+}
+
 /** Engines from /api/engines, fetched once on first use (the first answer can take a few seconds); empty on failure. */
 export function useEngines(): Engines {
   const [list, setList] = useState<EngineView[] | null>(cache);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApiState, EngineView, Profile, Run, Skill, Task } from "../api/types";
-import { effortOptions, engineLabel, engineModelOptions, joinModel, levelDefaultModel, levelSkillInfo, levelUsage, managerDefaultModel, managerEngines, nextLevels, profileBody, runKindTag, runLabel, splitList, splitModel, stateBadge } from "./models";
+import { MODEL_SEARCH_MIN, effortOptions, engineLabel, engineModelOptions, filterModelOptions, joinModel, levelDefaultModel, levelSkillInfo, levelUsage, managerDefaultModel, managerEngines, nextLevels, profileBody, runKindTag, runLabel, splitList, splitModel, stateBadge } from "./models";
 
 function stateWith(partial: Record<string, unknown>): ApiState {
   return {
@@ -25,6 +25,7 @@ const claudeView = view("claude", {
 });
 const codexView = view("codex", { label: "Codex", efforts: ["low", "high"], effortSep: "@", canManage: true, models: [{ id: "gpt-5.5", name: "GPT-5.5" }, { id: "gpt-5.4", name: "GPT-5.4" }] });
 const agyView = view("agy", { label: "Antigravity", models: [{ id: "gemini-x", name: "Gemini X" }] });
+const opencodeView = view("opencode", { label: "OpenCode", efforts: ["low", "medium", "high", "xhigh", "max"], effortSep: "#", canManage: true });
 
 const s = stateWith({
   tasks: [tk(1, "todo", 2), tk(2, "done", 2), tk(3, "todo"), tk(7, "todo", 4, "Login")],
@@ -47,6 +48,9 @@ describe("models helpers", () => {
     expect(splitModel("m-very-high", view("x", { efforts: ["high", "very-high"], effortSep: "-" }))).toEqual({ base: "m", effort: "very-high" });
     expect(splitModel("p/m#high", view("oc", { efforts: ["low", "high"], effortSep: "#" }))).toEqual({ base: "p/m", effort: "high" });
     expect(joinModel("p/m", "high", view("oc", { efforts: ["low", "high"], effortSep: "#" }))).toBe("p/m#high");
+    expect(splitModel("openrouter/~a/b:free#high", opencodeView)).toEqual({ base: "openrouter/~a/b:free", effort: "high" });
+    expect(joinModel("openrouter/~a/b:free", "high", opencodeView)).toBe("openrouter/~a/b:free#high");
+    expect(joinModel("openrouter/~a/b:free", "", opencodeView)).toBe("openrouter/~a/b:free");
     expect(splitModel("gemini-x-high", agyView)).toEqual({ base: "gemini-x-high", effort: "" });
     expect(joinModel("opus", "", claudeView)).toBe("opus");
     expect(joinModel("opus", "high", claudeView)).toBe("opus-high");
@@ -62,6 +66,19 @@ describe("models helpers", () => {
     expect(engineModelOptions(agyView, "")).toEqual(agyView.models);
     expect(engineModelOptions(view("agy", {}), "gemini-3.8-flash-low")).toEqual([{ id: "gemini-3.8-flash-low", name: "gemini-3.8-flash-low" }]);
     expect(engineModelOptions(codexView, "gpt-5.4@high").map(o => o.id)).toEqual(["gpt-5.5", "gpt-5.4"]);
+  });
+  it("filterModelOptions filters case-insensitively by id or name", () => {
+    const opts = [
+      { id: "opencode/big-pickle", name: "opencode/big-pickle" },
+      { id: "google/gemini-4-neon", name: "Gemini" },
+    ];
+    expect(MODEL_SEARCH_MIN).toBe(30);
+    expect(filterModelOptions(opts, "GEM")).toEqual([opts[1]]);
+    expect(filterModelOptions(opts, "google/")).toEqual([opts[1]]);
+    expect(filterModelOptions([{ id: "x/y", name: "Alpha Display" }], "display")).toEqual([{ id: "x/y", name: "Alpha Display" }]);
+    expect(filterModelOptions(opts, "")).toEqual(opts);
+    expect(filterModelOptions(opts, "   ")).toEqual(opts);
+    expect(filterModelOptions(opts, "nope")).toEqual([]);
   });
   it("levelDefaultModel / managerDefaultModel prefer the engine's declared default when it is usable", () => {
     const claudeDefaults = { levels: { 1: "haiku-low", 3: "sonnet-medium", 6: "opus-xhigh" }, manager: "sonnet" };
