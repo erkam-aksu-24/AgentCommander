@@ -530,10 +530,11 @@ if (process.argv.includes("--capture")) {
     rmSync(tmp, { recursive: true, force: true });
   }
 
-  // workerLabel: agy stays bare model id; others use <engine>-<model>
+  // workerLabel: agy stays bare model id; others use <engine>-<model>; /, ~, #, : become -
   assert.equal(workerLabel({ engine: "agy", model: "gemini-4-neon-high" }), "gemini-4-neon-high");
   assert.equal(workerLabel({ engine: "claude", model: "opus-high" }), "claude-opus-high");
   assert.equal(workerLabel({ engine: "codex", model: "gpt-5.5@high" }), "codex-gpt-5.5@high");
+  assert.equal(workerLabel({ engine: "opencode", model: "openrouter/~a/b:free#high" }), "opencode-openrouter--a-b-free-high");
 
   // teamTable uses engine label from registry with id fallback
   const tt = teamTable({
@@ -1373,6 +1374,112 @@ if (!process.argv.includes("--capture")) {
     setEnginesForTest(null);
   }
   console.error("Manager engine routing smoke passed");
+
+  // Task 4 (opencode-any-manager): collabEnv, managerSetupError, managerSandboxNote, agy manager/interview engineArgs
+  const dispMod = await import("../dist/dispatcher.js") as Record<string, unknown>;
+  const { COLLAB_DIR } = await import("../dist/store.js");
+  assert.equal(typeof dispMod.collabEnv, "function", "collabEnv must be exported from dispatcher.ts");
+  assert.equal(typeof dispMod.managerSetupError, "function", "managerSetupError must be exported from dispatcher.ts");
+  assert.equal(typeof dispMod.managerSandboxNote, "function", "managerSandboxNote must be exported from dispatcher.ts");
+  const collabEnv = dispMod.collabEnv as (o: { role: "worker" | "manager"; agent: string; project?: string; chat?: boolean }) => Record<string, string>;
+  const managerSetupError = dispMod.managerSetupError as (engine: string) => Promise<string | null>;
+  const managerSandboxNote = dispMod.managerSandboxNote as (dirs: string[]) => string;
+  const engineArgs = dispMod.engineArgs as (
+    r: { engine: string; model: string }, prompt: string, permission: "edits" | "sandbox" | "full",
+    manager?: { mcpConfig: string; addDirs: string[]; commands: string[]; context7?: boolean; figma?: boolean },
+    addDirs?: string[], ctx7?: unknown, agySettings?: string, interview?: { schema: string }
+  ) => { args: string[]; stdin?: string };
+
+  assert.deepEqual(
+    collabEnv({ role: "worker", agent: "gemini-x" }),
+    { COLLAB_DIR, AGENT_NAME: "gemini-x", ROLE: "worker" }
+  );
+  assert.deepEqual(
+    collabEnv({ role: "manager", agent: "manager", project: "p", chat: true }),
+    { COLLAB_DIR, AGENT_NAME: "manager", ROLE: "manager", COLLAB_PROJECT: "p", COLLAB_CHAT: "1" }
+  );
+  assert.deepEqual(
+    collabEnv({ role: "manager", agent: "manager", project: "", chat: false }),
+    { COLLAB_DIR, AGENT_NAME: "manager", ROLE: "manager" }
+  );
+
+  const expectedIndexJs = fileURLToPath(new URL("../dist/index.js", import.meta.url));
+  const seenIndexPaths: string[] = [];
+  const claudeBase = getEngine("claude")!;
+  try {
+    setEnginesForTest([
+      {
+        ...claudeBase,
+        id: "fake-missing",
+        label: "Antigravity",
+        managerSetup: {
+          status: async (idx: string) => { seenIndexPaths.push(idx); return { state: "missing", legacy: [] }; },
+          install: async () => undefined
+        }
+      },
+      {
+        ...claudeBase,
+        id: "fake-stale",
+        label: "FakeStale",
+        managerSetup: {
+          status: async (idx: string) => { seenIndexPaths.push(idx); return { state: "stale", legacy: ["collab-Old"] }; },
+          install: async () => undefined
+        }
+      },
+      {
+        ...claudeBase,
+        id: "fake-ok",
+        label: "FakeOk",
+        managerSetup: {
+          status: async (idx: string) => { seenIndexPaths.push(idx); return { state: "ok", legacy: [] }; },
+          install: async () => undefined
+        }
+      },
+      { ...claudeBase, id: "fake-no-setup", label: "Plain", managerSetup: undefined }
+    ]);
+    assert.equal(
+      await managerSetupError("fake-missing"),
+      "Antigravity üst ajan olarak bağlı değil: Modeller › Motorlar › Üst ajan için bağla."
+    );
+    assert.equal(
+      await managerSetupError("fake-stale"),
+      "FakeStale üst ajan olarak bağlı değil: Modeller › Motorlar › Üst ajan için bağla."
+    );
+    assert.equal(await managerSetupError("fake-ok"), null);
+    assert.equal(await managerSetupError("fake-no-setup"), null);
+    assert.equal(await managerSetupError("unknown-engine"), null);
+    assert.deepEqual(seenIndexPaths, [expectedIndexJs, expectedIndexJs, expectedIndexJs]);
+  } finally {
+    setEnginesForTest(null);
+  }
+
+  const sbxNote = managerSandboxNote(["C:\\p"]);
+  assert.ok(sbxNote.includes("C:\\p"), `managerSandboxNote must include dir: ${sbxNote}`);
+  assert.ok(sbxNote.includes("git -C"), `managerSandboxNote must include git -C: ${sbxNote}`);
+  const sbxNoteMulti = managerSandboxNote(["C:\\p1", "C:\\p2", "C:\\p1"]);
+  assert.ok(sbxNoteMulti.includes("C:\\p1") && sbxNoteMulti.includes("C:\\p2"));
+  assert.equal(sbxNoteMulti.indexOf("C:\\p1"), sbxNoteMulti.lastIndexOf("C:\\p1"), "duplicate dirs should be deduplicated");
+  assert.ok(managerSandboxNote(["rel-sub"]).includes(path.resolve("rel-sub")), "dirs must be formatted as absolute paths");
+
+  // buildRunRequest passes agySettings through for manager and interview runs
+  const agyMgrArgsSbx = engineArgs(
+    { engine: "agy", model: "gemini-4-neon-high" }, "MGR", "sandbox",
+    { mcpConfig: "M:\\m.json", addDirs: ["D:\\a"], commands: ["git"] }, [], undefined, "X:\\agy-manager-settings.json"
+  );
+  assert.ok(agyMgrArgsSbx.args.includes("--sandbox") && agyMgrArgsSbx.args.includes("--settings") && agyMgrArgsSbx.args.includes("X:\\agy-manager-settings.json"));
+  assert.equal(agyMgrArgsSbx.args.includes("--add-dir"), false);
+
+  const agyMgrArgsFull = engineArgs(
+    { engine: "agy", model: "gemini-4-neon-high" }, "MGR", "full",
+    { mcpConfig: "M:\\m.json", addDirs: ["D:\\a"], commands: ["git"] }, [], undefined, "X:\\agy-manager-settings.json"
+  );
+  assert.ok(agyMgrArgsFull.args.includes("--dangerously-skip-permissions") && agyMgrArgsFull.args.includes("--add-dir") && agyMgrArgsFull.args.includes("D:\\a") && agyMgrArgsFull.args.includes("X:\\agy-manager-settings.json"));
+
+  const agyIvArgs = engineArgs(
+    { engine: "agy", model: "gemini-4-neon-high" }, "IV", "edits",
+    undefined, [], undefined, "X:\\agy-interview-settings.json", { schema: "{}" }
+  );
+  assert.ok(agyIvArgs.args.includes("--json-schema") && agyIvArgs.args.includes("--settings") && agyIvArgs.args.includes("X:\\agy-interview-settings.json"));
 }
 
 // Task 6: engine status (60 s cache) and login windows; fake engines and a fake launcher, nothing is opened

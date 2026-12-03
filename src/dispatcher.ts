@@ -84,7 +84,34 @@ function humanNotes(st: Store, project?: string | null): string[] {
 const memoryNote = (st: Store, project?: string | null) =>
   (st.notes.get(memoryKey(project ?? null))?.content ?? "").slice(0, 4000);
 
-export const workerLabel = (r: Pick<Route, "engine" | "model">) => (r.engine === "agy" ? r.model : `${r.engine}-${r.model}`);
+export const workerLabel = (r: Pick<Route, "engine" | "model">) =>
+  (r.engine === "agy" ? r.model : `${r.engine}-${r.model}`).replace(/[/~#:]/g, "-");
+
+/** Per-run collab environment variables passed to every engine run and to the collab MCP server config. */
+export function collabEnv(o: { role: "worker" | "manager"; agent: string; project?: string; chat?: boolean }): Record<string, string> {
+  return {
+    COLLAB_DIR,
+    AGENT_NAME: o.agent,
+    ROLE: o.role,
+    ...(o.project ? { COLLAB_PROJECT: o.project } : {}),
+    ...(o.chat ? { COLLAB_CHAT: "1" } : {})
+  };
+}
+
+/** Returns an actionable Turkish error if `engine` requires global manager MCP setup and it is not ready; null otherwise. */
+export async function managerSetupError(engine: string): Promise<string | null> {
+  const adapter = getEngine(engine);
+  if (!adapter?.managerSetup) return null;
+  const st = await adapter.managerSetup.status(INDEX_JS);
+  return st.state === "ok" ? null : `${adapter.label} üst ajan olarak bağlı değil: Modeller › Motorlar › Üst ajan için bağla.`;
+}
+
+/** Terminal note appended to sandboxed agy manager prompts, listing writable absolute paths. */
+export function managerSandboxNote(dirs: string[]): string {
+  const abs = [...new Set(dirs.filter(Boolean).map(d => path.resolve(d)))];
+  const list = abs.length ? ` Writable directories: ${abs.join(", ")}.` : "";
+  return `Terminal note: your terminal starts in a neutral read-only folder (not the project folder) and every command starts fresh (cd does not persist). Always use absolute paths inside the writable directories (including for file writes such as ROADMAP.md or REPORT.md): for example git -C <dir> status, git -C <dir> merge --no-ff <branch>, or chain in ONE command: Set-Location <dir>; npm test.${list} Never try to write outside these directories.`;
+}
 
 // ------------------------------------------------------------------ process plumbing ----
 
@@ -93,9 +120,15 @@ type ManagerOpts = { mcpConfig: string; servers?: Record<string, McpServer>; add
 function buildRunRequest(
   model: string, prompt: string, cwd: string, permission: Permission,
   manager?: ManagerOpts, addDirs: string[] = [], ctx7?: Ctx7Files, agySettings?: string,
-  interview?: { schema: string }
+  interview?: { schema: string }, env?: Record<string, string>
 ): RunRequest {
-  if (interview) return { kind: "interview", model, prompt, cwd, permission, addDirs: [], schema: interview.schema };
+  if (interview) {
+    return {
+      kind: "interview", model, prompt, cwd, permission, addDirs: [], schema: interview.schema,
+      ...(agySettings ? { agySettings } : {}),
+      ...(env ? { env } : {})
+    };
+  }
   if (manager) {
     return {
       kind: "manager", model, prompt, cwd, permission, addDirs: manager.addDirs,
@@ -103,10 +136,12 @@ function buildRunRequest(
         configFile: manager.mcpConfig, servers: manager.servers ?? {},
         allowTools: ["mcp__collab", ...(manager.context7 ? ["mcp__context7"] : []), ...(manager.figma ? [FIGMA_TOOLS] : [])]
       },
-      managerCommands: manager.commands
+      managerCommands: manager.commands,
+      ...(agySettings ? { agySettings } : {}),
+      ...(env ? { env } : {})
     };
   }
-  return { kind: "worker", model, prompt, cwd, permission, addDirs, ctx7, agySettings };
+  return { kind: "worker", model, prompt, cwd, permission, addDirs, ctx7, agySettings, ...(env ? { env } : {}) };
 }
 
 /**
@@ -125,11 +160,11 @@ export function engineArgs(
 function spawnEngine(
   r: { engine: Engine; model: string }, prompt: string, cwd: string, permission: Permission,
   manager?: ManagerOpts, addDirs: string[] = [], ctx7?: Ctx7Files, agySettings?: string,
-  interview?: { schema: string }
+  interview?: { schema: string }, env?: Record<string, string>
 ): Spawned {
   const engine = getEngine(r.engine);
   if (!engine) throw new Error(`Bilinmeyen motor: ${r.engine}`);
-  return engine.run(buildRunRequest(r.model, prompt, cwd, permission, manager, addDirs, ctx7, agySettings, interview));
+  return engine.run(buildRunRequest(r.model, prompt, cwd, permission, manager, addDirs, ctx7, agySettings, interview, env));
 }
 
 /** Periodically copies the process output into the run record so the dashboard can show it live. */
@@ -149,7 +184,7 @@ const FIGMA_TOOLS = "mcp__plugin_design_figma";
 /** Writes the manager's MCP config file (claude's --mcp-config) and returns it with the same servers (for engines without a config file). */
 async function writeManagerMcpConfig(withContext7: boolean, withFigma = false, project?: string, chat = false): Promise<{ file: string; servers: Record<string, McpServer> }> {
   const file = path.join(COLLAB_DIR, "manager-mcp.json");
-  const env: Record<string, string> = { AGENT_NAME: "manager", ROLE: "manager", COLLAB_DIR, ...(project ? { COLLAB_PROJECT: project } : {}), ...(chat ? { COLLAB_CHAT: "1" } : {}) };
+  const env = collabEnv({ role: "manager", agent: "manager", project, chat });
   const servers: Record<string, McpServer> = { collab: { command: process.execPath, args: [INDEX_JS], env } };
   if (withContext7) servers.context7 = context7Server();
   if (withFigma) servers[FIGMA_SERVER] = { type: "http", url: "https://mcp.figma.com/mcp" };
@@ -240,10 +275,12 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
     // agy in sandbox mode: neutral cwd + write_file/read_file rules instead of --add-dir (see sandbox.ts for why)
     const sbxAgy = route.engine === "agy" && s0.settings.permission === "sandbox";
     if (sbxAgy) { sbxRules.unshift(`write_file(${workdir})`); if (proj && proj.path !== workdir) sbxRules.push(`read_file(${proj.path})`); }
-    const agySettings = route.engine === "agy" ? await prepareAgySettings({ sandbox: sbxAgy, context7: !!ctx7, extra: [...(s0.settings.sandboxAllow ?? []), ...sbxRules] }) : undefined;
+    const agySettings = route.engine === "agy"
+      ? await prepareAgySettings({ sandbox: sbxAgy, context7: !!ctx7, full: s0.settings.permission === "full", extra: [...(s0.settings.sandboxAllow ?? []), ...sbxRules] })
+      : undefined;
     const runCwd = sbxAgy ? await neutralCwd() : workdir;
     const engineLabel = getEngine(route.engine)?.label ?? route.engine;
-    sp = spawnEngine(route, workerPrompt(label, task, workdir, skills, "", proj?.conventions, s0.settings.language, !!ctx7, tc, sbxAgy, s0.notes), runCwd, s0.settings.permission, undefined, sbxAgy ? [] : [...new Set(dirs)], ctx7, agySettings);
+    sp = spawnEngine(route, workerPrompt(label, task, workdir, skills, "", proj?.conventions, s0.settings.language, !!ctx7, tc, sbxAgy, s0.notes), runCwd, s0.settings.permission, undefined, sbxAgy ? [] : [...new Set(dirs)], ctx7, agySettings, undefined, collabEnv({ role: "worker", agent: label }));
     const handle: Handle = { child: sp.child, kind: "worker", taskId, stopped: false };
     handles.set(runId, handle);
     flush = liveFlush(label, runId, sp);
@@ -393,16 +430,34 @@ async function executeManager(
 ) {
   await runManager(kind, runId, manager.engine, async () => {
     const route = managerRoute({ manager });
+    const setupErr = await managerSetupError(route.engine);
+    if (setupErr) throw new Error(setupErr);
     const cfg = await read(st => st.settings.get());
     const useCtx7 = cfg.context7 && getEngine(route.engine)!.mcp, useFigma = cfg.managerFigma === true && getEngine(route.engine)?.figma === true;
+    const env = collabEnv({ role: "manager", agent: "manager", project, chat: kind === "chat" });
     const mcp = await writeManagerMcpConfig(useCtx7, useFigma, project, kind === "chat");
-    return spawnEngine(route, prompt, cwd, "edits", { mcpConfig: mcp.file, servers: mcp.servers, addDirs, commands, context7: useCtx7, figma: useFigma });
+    if (route.engine === "agy") {
+      const full = cfg.permission === "full";
+      const dirs = full ? [] : [...new Set([cwd, ...addDirs, path.join(COLLAB_DIR, "worktrees"), COLLAB_DIR].filter(Boolean).map(d => path.resolve(d)))];
+      const extra = full ? undefined : [...(cfg.sandboxAllow ?? []), ...dirs.map(d => `write_file(${d})`)];
+      const agySettings = await prepareAgySettings({ manager: true, sandbox: !full, context7: useCtx7, extra });
+      const runCwd = full ? cwd : await neutralCwd();
+      const runPrompt = full ? prompt : `${prompt}\n\n${managerSandboxNote(dirs)}`;
+      return spawnEngine(route, runPrompt, runCwd, cfg.permission, { mcpConfig: mcp.file, servers: mcp.servers, addDirs: full ? addDirs : [], commands, context7: useCtx7, figma: useFigma }, [], undefined, agySettings, undefined, env);
+    }
+    return spawnEngine(route, prompt, cwd, "edits", { mcpConfig: mcp.file, servers: mcp.servers, addDirs, commands, context7: useCtx7, figma: useFigma }, [], undefined, undefined, undefined, env);
   }, (ok, out) => onDone(ok, out));
 }
 
 function runInterview(projectName: string, runId: number, manager: Settings["manager"], prompt: string, cwd: string, mustDraft: boolean, isRetry: boolean) {
   const schema = JSON.stringify(INTERVIEW_SCHEMA);
-  void runManager("interview", runId, manager.engine, () => spawnEngine(managerRoute({ manager }), prompt, cwd, "edits", undefined, [], undefined, undefined, { schema }), async (ok, out, stopped) => {
+  void runManager("interview", runId, manager.engine, async () => {
+    const route = managerRoute({ manager });
+    const agySettings = route.engine === "agy"
+      ? await prepareAgySettings({ sandbox: false, context7: false, interview: true })
+      : undefined;
+    return spawnEngine(route, prompt, cwd, "edits", undefined, [], undefined, agySettings, { schema }, collabEnv({ role: "manager", agent: "manager" }));
+  }, async (ok, out, stopped) => {
     type NextTurn = { runId: number; manager: Settings["manager"]; prompt: string; mustDraft: boolean; isRetry: boolean };
     const next = await write("manager", "manager", (st): NextTurn | null => {
       const p = st.projects.get(projectName);

@@ -631,6 +631,223 @@ r = await call(scoped, "collab_read_messages", { unread_only: false, limit: 100 
 assert.ok(r.t.includes("MSG-A-SCOPE") && r.t.includes("MSG-GEN-SCOPE") && !r.t.includes("MSG-B-SCOPE"), "collab_read_messages returns project + general only: " + r.t);
 await scoped.close();
 
+// Task 4 (opencode-any-manager): dispatcher wiring for agy manager/interview, collabEnv, setup guard, non-agy unchanged
+{
+  const { spawn } = await import("node:child_process");
+  const { getEngine, setEnginesForTest } = await import("../dist/engines/index.js");
+  const disp = await import("../dist/dispatcher.js") as Record<string, unknown>;
+  const { COLLAB_DIR } = await import("../dist/store.js");
+  const startPlan = disp.startPlan as (projectName: string) => Promise<{ ok: boolean; error?: string }>;
+  const startInterviewTurn = disp.startInterviewTurn as (projectName: string) => Promise<{ ok: boolean; error?: string }>;
+  const managerActive = disp.managerActive as () => boolean;
+  const collabEnv = disp.collabEnv as (o: { role: "worker" | "manager"; agent: string; project?: string; chat?: boolean }) => Record<string, string>;
+
+  const dispProj = path.join(dir, "disp-proj");
+  mkdirSync(dispProj, { recursive: true });
+  await write("smoke", undefined, st => {
+    st.projects.put("disp", { name: "disp", path: dispProj, git: false, brief: "smoke brief" });
+  });
+
+  const waitLatestManagerRun = async () => {
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      const st = await readState();
+      const latest = st.runs.at(-1);
+      if (latest && latest.status !== "running" && !managerActive()) return latest;
+      await new Promise(res => setTimeout(res, 25));
+    }
+    throw new Error("Timed out waiting for fake manager run to finish");
+  };
+
+  const makeFakeRun = (captured: Record<string, unknown>[], resultText: string) =>
+    (req: Record<string, unknown>) => {
+      captured.push(req);
+      const child = spawn(process.execPath, ["-e", ""], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+      return { child, read: () => resultText, result: async () => resultText };
+    };
+
+  const realAgy = getEngine("agy")!;
+  const realCodex = getEngine("codex")!;
+  const realClaude = getEngine("claude")!;
+  const realOpencode = getEngine("opencode")!;
+
+  try {
+    // 1. agy manager with missing setup fails before spawning with the Turkish setup message
+    const capMissing: Record<string, unknown>[] = [];
+    setEnginesForTest([
+      realClaude,
+      {
+        ...realAgy,
+        managerSetup: { status: async () => ({ state: "missing" as const, legacy: [] }), install: async () => undefined },
+        run: makeFakeRun(capMissing, "ok") as never
+      },
+      realCodex,
+      realOpencode
+    ]);
+    await write("smoke", undefined, st => {
+      const s = st.settings.get();
+      s.paused = false;
+      s.permission = "sandbox";
+      s.manager = { engine: "agy", model: "gemini-4-neon-high" };
+      st.settings.set(s);
+    });
+    assert.deepEqual(await startPlan("disp"), { ok: true });
+    const runMissing = await waitLatestManagerRun();
+    assert.equal(capMissing.length, 0, "agy manager must not spawn when setup is missing");
+    assert.equal(runMissing.status, "error");
+    assert.ok(
+      runMissing.output.includes("Hazırlık hatası: Antigravity üst ajan olarak bağlı değil: Modeller › Motorlar › Üst ajan için bağla."),
+      "unexpected setup error output: " + runMissing.output
+    );
+
+    // 2. agy manager in non-full mode: neutralCwd, sandbox write_file rules + defaultSandboxRules + sandboxAllow, no addDirs, managerSandboxNote, env
+    const capSbx: Record<string, unknown>[] = [];
+    setEnginesForTest([
+      realClaude,
+      {
+        ...realAgy,
+        managerSetup: { status: async () => ({ state: "ok" as const, legacy: [] }), install: async () => undefined },
+        run: makeFakeRun(capSbx, "planned") as never
+      },
+      realCodex,
+      realOpencode
+    ]);
+    await write("smoke", undefined, st => {
+      const s = st.settings.get();
+      s.permission = "sandbox";
+      s.context7 = true;
+      s.sandboxAllow = ["read_url(custom-mgr.test)"];
+      s.manager = { engine: "agy", model: "gemini-4-neon-high" };
+      st.settings.set(s);
+    });
+    assert.deepEqual(await startPlan("disp"), { ok: true });
+    await waitLatestManagerRun();
+    assert.equal(capSbx.length, 1);
+    const reqSbx = capSbx[0] as {
+      kind: string; cwd: string; permission: string; addDirs: string[]; prompt: string;
+      agySettings?: string; env?: Record<string, string>;
+      mcp?: { servers: Record<string, { env?: Record<string, string> }> };
+    };
+    assert.equal(reqSbx.kind, "manager");
+    assert.equal(reqSbx.cwd, await neutralCwd());
+    assert.equal(reqSbx.permission, "sandbox");
+    assert.deepEqual(reqSbx.addDirs, []);
+    assert.ok(reqSbx.prompt.includes(path.resolve(dispProj)) && reqSbx.prompt.includes("git -C"), "sandbox agy manager prompt includes managerSandboxNote");
+    assert.deepEqual(reqSbx.env, collabEnv({ role: "manager", agent: "manager", project: "disp" }));
+    assert.deepEqual(reqSbx.mcp?.servers.collab?.env, reqSbx.env, "writeManagerMcpConfig env matches collabEnv");
+    assert.ok(reqSbx.agySettings, "agy manager must pass agySettings");
+    const sbxMgrJson = JSON.parse(readFileSync(reqSbx.agySettings!, "utf8")) as { permissions: { allow?: string[]; deny?: string[] } };
+    assert.ok(sbxMgrJson.permissions.allow?.includes("mcp(collab/*)"));
+    assert.ok(sbxMgrJson.permissions.allow?.includes("mcp(context7/*)"));
+    assert.ok(sbxMgrJson.permissions.allow?.includes("read_url(custom-mgr.test)"));
+    assert.ok(sbxMgrJson.permissions.allow?.includes("read_url(registry.npmjs.org)"));
+    assert.ok(sbxMgrJson.permissions.allow?.includes(`write_file(${path.resolve(dispProj)})`));
+    assert.ok(sbxMgrJson.permissions.allow?.includes(`write_file(${path.resolve(path.join(COLLAB_DIR, "worktrees"))})`));
+    assert.ok(sbxMgrJson.permissions.allow?.includes(`write_file(${path.resolve(COLLAB_DIR)})`));
+    assert.equal(sbxMgrJson.permissions.deny, undefined);
+
+    // 3. agy manager in full mode: normal cwd + addDirs, no sandbox note, settings only has mcp(collab/*)
+    const capFull: Record<string, unknown>[] = [];
+    setEnginesForTest([
+      realClaude,
+      {
+        ...realAgy,
+        managerSetup: { status: async () => ({ state: "ok" as const, legacy: [] }), install: async () => undefined },
+        run: makeFakeRun(capFull, "planned") as never
+      },
+      realCodex,
+      realOpencode
+    ]);
+    await write("smoke", undefined, st => {
+      const s = st.settings.get();
+      s.permission = "full";
+      s.context7 = false;
+      s.manager = { engine: "agy", model: "gemini-4-neon-high" };
+      st.settings.set(s);
+    });
+    assert.deepEqual(await startPlan("disp"), { ok: true });
+    await waitLatestManagerRun();
+    assert.equal(capFull.length, 1);
+    const reqFull = capFull[0] as {
+      cwd: string; permission: string; addDirs: string[]; prompt: string;
+      agySettings?: string; env?: Record<string, string>;
+    };
+    assert.equal(reqFull.cwd, dispProj);
+    assert.equal(reqFull.permission, "full");
+    assert.deepEqual(reqFull.addDirs, [COLLAB_DIR]);
+    assert.ok(!reqFull.prompt.includes("neutral read-only folder"));
+    assert.deepEqual(reqFull.env, collabEnv({ role: "manager", agent: "manager", project: "disp" }));
+    assert.deepEqual(JSON.parse(readFileSync(reqFull.agySettings!, "utf8")), { permissions: { allow: ["mcp(collab/*)"] } });
+
+    // 4. non-agy manager (codex) under permission=full keeps permission="edits" and only adds env
+    const capCodex: Record<string, unknown>[] = [];
+    setEnginesForTest([
+      realClaude,
+      realAgy,
+      { ...realCodex, run: makeFakeRun(capCodex, "planned") as never },
+      realOpencode
+    ]);
+    await write("smoke", undefined, st => {
+      const s = st.settings.get();
+      s.permission = "full";
+      s.manager = { engine: "codex", model: "gpt-5.5" };
+      st.settings.set(s);
+    });
+    assert.deepEqual(await startPlan("disp"), { ok: true });
+    await waitLatestManagerRun();
+    assert.equal(capCodex.length, 1);
+    const reqCodex = capCodex[0] as { cwd: string; permission: string; addDirs: string[]; agySettings?: string; env?: Record<string, string> };
+    assert.equal(reqCodex.cwd, dispProj);
+    assert.equal(reqCodex.permission, "edits");
+    assert.deepEqual(reqCodex.addDirs, [COLLAB_DIR]);
+    assert.equal(reqCodex.agySettings, undefined);
+    assert.deepEqual(reqCodex.env, collabEnv({ role: "manager", agent: "manager", project: "disp" }));
+
+    // 5. agy interview: never checks managerSetup, passes interview agySettings + collabEnv
+    let ivSetupCalls = 0;
+    const capIv: Record<string, unknown>[] = [];
+    const ivReply = JSON.stringify({
+      kind: "questions",
+      questions: [
+        { id: "q1", header: "H1", text: "T1?", multi: false, options: [{ label: "A" }, { label: "B" }] },
+        { id: "q2", header: "H2", text: "T2?", multi: false, options: [{ label: "X" }, { label: "Y" }] }
+      ]
+    });
+    setEnginesForTest([
+      realClaude,
+      {
+        ...realAgy,
+        managerSetup: { status: async () => { ivSetupCalls++; return { state: "missing" as const, legacy: [] }; }, install: async () => undefined },
+        run: makeFakeRun(capIv, ivReply) as never
+      },
+      realCodex,
+      realOpencode
+    ]);
+    await write("smoke", undefined, st => {
+      const s = st.settings.get();
+      s.manager = { engine: "agy", model: "gemini-4-neon-high" };
+      st.settings.set(s);
+      const p = st.projects.get("disp")!;
+      const now = new Date().toISOString();
+      p.interview = { status: "asking", turns: [], startedAt: now, updatedAt: now };
+      st.projects.put("disp", p);
+    });
+    assert.deepEqual(await startInterviewTurn("disp"), { ok: true });
+    await waitLatestManagerRun();
+    assert.equal(ivSetupCalls, 0, "managerSetupError must not be called for interview");
+    assert.equal(capIv.length, 1);
+    const reqIv = capIv[0] as { kind: string; agySettings?: string; env?: Record<string, string> };
+    assert.equal(reqIv.kind, "interview");
+    assert.deepEqual(reqIv.env, collabEnv({ role: "manager", agent: "manager" }));
+    assert.ok(reqIv.agySettings, "agy interview must pass agySettings");
+    assert.deepEqual(JSON.parse(readFileSync(reqIv.agySettings!, "utf8")), {
+      permissions: { deny: ["write_file(*)", "command(*)", "mcp(collab/*)"] }
+    });
+  } finally {
+    setEnginesForTest(null);
+  }
+}
+
 await import("./engines-smoke.ts");
 await import("./engines-opencode.ts");
 
