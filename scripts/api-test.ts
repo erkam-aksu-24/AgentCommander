@@ -534,7 +534,7 @@ try {
     assert.equal(await lastText(), "Üst ajan: Claude Code opus");
     assert.equal((await post("/api/command", { text: "/model opus-high" })).status, 200);
     assert.deepEqual(await mgr(), { engine: "claude", model: "opus-high" });
-    for (const bad of ["/model ghost:x", "/model agy:gemini-4-neon-high", "/model gpt"]) {
+    for (const bad of ["/model ghost:x", "/model fake-ready:sonnet", "/model gpt"]) {
       assert.equal((await post("/api/command", { text: bad })).status, 200);
       assert.ok((await lastText()).startsWith("Kullanım: /model"), `${bad}: ${await lastText()}`);
       assert.deepEqual(await mgr(), { engine: "claude", model: "opus-high" });
@@ -562,7 +562,7 @@ try {
       [{ parallel: 9 }, "Paralel işçi sayısı 0–6 olmalı (0 = duraklat)."],
       [{ manager: { model: "gpt" } }, 'Üst ajan: bilinmeyen model "gpt"'],
       [{ manager: { engine: "ghost", model: "x" } }, "Bilinmeyen motor"],
-      [{ manager: { engine: "agy", model: "gemini-4-neon-high" } }, "Antigravity üst ajan olamaz."],
+      [{ manager: { engine: "fake-ready", model: "sonnet" } }, "fake-ready üst ajan olamaz."],
       [{ manager: { engine: "codex" } }, "Üst ajan motoru değişirken model de seçilmeli."],
       [{ permission: "x" }, "İzin modu: edits, sandbox veya full."],
       [{ sandboxAllow: ["bad"] }, "Geçersiz kural: bad — biçim: read_url(adres), read_file(yol), write_file(yol), command(komut)"],
@@ -1052,6 +1052,7 @@ try {
     assert.equal(byId.get("opencode").managerCommands, "enforced");
     assert.equal(byId.get("opencode").figma, false);
     assert.equal(byId.get("opencode").managerNote, "OpenCode komut kuralları komutun başına bakar; yönlendirme (>) gibi ekleri engellemez.");
+    assert.equal(byId.get("agy").canManage, true);
     assert.equal(byId.get("agy").managerCommands, "sandboxed");
     assert.equal(byId.get("agy").figma, false);
     // per-level and manager defaults the panel uses when a level or the manager switches engine

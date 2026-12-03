@@ -32,6 +32,7 @@ export interface EngineInfo {
 }
 export interface Spawned { child: ChildProcess; read: () => string; result: () => Promise<string | null> }
 export interface EngineStatus { state: "missing" | "logged-out" | "ready"; detail?: string }
+export type ManagerSetupState = { state: "ok" | "missing" | "stale"; legacy: string[] };
 export interface EngineAdapter extends EngineInfo {
   exe(): string;
   split(id: string): { model: string; effort?: string };
@@ -42,4 +43,5 @@ export interface EngineAdapter extends EngineInfo {
   status(): Promise<EngineStatus>;
   loginCommand(): string[];                       // args after exe; [] = open the tool itself
   models(force?: boolean): Promise<ModelInfo[]>;
+  managerSetup?: { status(indexJs: string): Promise<ManagerSetupState>; install(indexJs: string): Promise<void> };
 }

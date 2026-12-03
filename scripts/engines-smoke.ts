@@ -221,7 +221,7 @@ if (process.argv.includes("--capture")) {
   assert.equal(agy.label, "Antigravity");
   assert.deepEqual(agy.efforts, []);
   assert.equal(agy.effortSep, null);
-  assert.equal(agy.canManage, false);
+  assert.equal(agy.canManage, true);
   assert.equal(agy.managerCommands, "sandboxed");
   assert.equal(agy.figma, false);
   assert.equal(agy.mcp, true);
@@ -1182,6 +1182,174 @@ if (process.argv.includes("--capture")) {
     rmSync(cxTmp, { recursive: true, force: true });
   }
 
+  // Task 3 (opencode-any-manager): agy manager/interview buildArgs, parseAgyMcpList, agyInterviewResult, managerSetup, run()
+  const { parseAgyMcpList, agyInterviewResult } = agyMod;
+  assert.equal(typeof parseAgyMcpList, "function", "parseAgyMcpList must be exported from agy.ts");
+  assert.equal(typeof agyInterviewResult, "function", "agyInterviewResult must be exported from agy.ts");
+
+  // parseAgyMcpList
+  assert.deepEqual(
+    parseAgyMcpList("collab-Orchestrator  stdio  enabled   node C:/old/dist/index.js\n", "C:\\Users\\x\\My Projects\\AC\\dist\\index.js"),
+    { state: "missing", legacy: ["collab-Orchestrator"] }
+  );
+  assert.deepEqual(
+    parseAgyMcpList(
+      "NAME  TYPE  STATUS  COMMAND\ncollab-Orchestrator  stdio  enabled   node C:/old/dist/index.js\n",
+      "C:\\Users\\x\\My Projects\\AC\\dist\\index.js"
+    ),
+    { state: "missing", legacy: ["collab-Orchestrator"] }
+  );
+  const collabLine = "collab  stdio  enabled  C:\\Program Files\\nodejs\\node.exe C:/Users/x/My Projects/AC/dist/index.js\n";
+  assert.deepEqual(
+    parseAgyMcpList(collabLine, "C:\\Users\\x\\My Projects\\AC\\dist\\index.js"),
+    { state: "ok", legacy: [] }
+  );
+  assert.deepEqual(
+    parseAgyMcpList(collabLine, "c:/users/x/my projects/ac/dist/index.js"),
+    { state: "ok", legacy: [] }
+  );
+  assert.deepEqual(
+    parseAgyMcpList(collabLine, "C:\\Users\\other\\AC\\dist\\index.js"),
+    { state: "stale", legacy: [] }
+  );
+  assert.deepEqual(
+    parseAgyMcpList(
+      `NAME  TYPE  STATUS  COMMAND\ncollab-Old  stdio  enabled  node C:/old/index.js\n${collabLine}`,
+      "C:\\Users\\x\\My Projects\\AC\\dist\\index.js"
+    ),
+    { state: "ok", legacy: ["collab-Old"] }
+  );
+  assert.deepEqual(parseAgyMcpList("", "C:\\x\\dist\\index.js"), { state: "missing", legacy: [] });
+
+  // managerSetup: only agy sets it; missing exe returns missing without spawning and rejects install
+  assert.ok(agy.managerSetup, "agy must expose managerSetup");
+  assert.equal(claude.managerSetup, undefined);
+  assert.equal(codex.managerSetup, undefined);
+  assert.equal(getEngine("opencode")!.managerSetup, undefined);
+  const prevAgySetup = process.env.AGY_PATH;
+  try {
+    process.env.AGY_PATH = path.join(os.tmpdir(), `no-such-agy-setup-${process.pid}`, "agy.exe");
+    assert.deepEqual(await agy.managerSetup!.status("C:\\x\\dist\\index.js"), { state: "missing", legacy: [] });
+    await assert.rejects(() => agy.managerSetup!.install("C:\\x\\dist\\index.js"), /agy mcp add başarısız/);
+  } finally {
+    if (prevAgySetup === undefined) delete process.env.AGY_PATH; else process.env.AGY_PATH = prevAgySetup;
+  }
+
+  // agy buildArgs: manager (full vs sandbox/edits) and interview (pure schemaFile, no --mode, --settings before -p)
+  const agyMgrFull = agy.buildArgs({
+    kind: "manager", model: "gemini-4-neon-high", prompt: "MGR", cwd: "C:\\w",
+    permission: "full", addDirs: ["D:\\a", "D:\\b"], agySettings: "X:\\agy-manager-settings.json"
+  });
+  assert.deepEqual(agyMgrFull, {
+    args: [
+      "--model", "gemini-4-neon-high", "--dangerously-skip-permissions", "--print-timeout", `${RUN_TIMEOUT_S}s`,
+      "--add-dir", "D:\\a", "--add-dir", "D:\\b", "--settings", "X:\\agy-manager-settings.json", "-p", "MGR"
+    ]
+  });
+  const agyMgrSbx = agy.buildArgs({
+    kind: "manager", model: "gemini-4-neon-high", prompt: "MGR", cwd: "C:\\w",
+    permission: "sandbox", addDirs: ["D:\\a"], agySettings: "X:\\agy-manager-settings.json"
+  });
+  assert.deepEqual(agyMgrSbx, {
+    args: [
+      "--model", "gemini-4-neon-high", "--sandbox", "--print-timeout", `${RUN_TIMEOUT_S}s`,
+      "--settings", "X:\\agy-manager-settings.json", "-p", "MGR"
+    ]
+  });
+  const agyMgrEdits = agy.buildArgs({
+    kind: "manager", model: "gemini-4-neon-high", prompt: "MGR", cwd: "C:\\w",
+    permission: "edits", addDirs: ["D:\\a"], agySettings: "X:\\agy-manager-settings.json"
+  });
+  assert.deepEqual(agyMgrEdits, agyMgrSbx);
+  assert.throws(() => agy.buildArgs({
+    kind: "manager", model: "gemini-4-neon-high", prompt: "MGR", cwd: "C:\\w", permission: "sandbox", addDirs: []
+  }));
+
+  const agyIv = agy.buildArgs({
+    kind: "interview", model: "gemini-4-neon-high", prompt: "IV", cwd: "C:\\w",
+    permission: "edits", addDirs: [], schema: '{"type":"object"}', agySettings: "X:\\agy-interview-settings.json"
+  });
+  assert.ok(agyIv.schemaFile, "agy interview buildArgs must return schemaFile");
+  assert.equal(path.dirname(agyIv.schemaFile!), path.join(COLLAB_DIR, "tmp"));
+  assert.match(path.basename(agyIv.schemaFile!), /^agy-.*-schema\.json$/);
+  assert.equal(existsSync(agyIv.schemaFile!), false, "agy interview buildArgs must be pure");
+  assert.deepEqual(agyIv.args, [
+    "--model", "gemini-4-neon-high", "--json-schema", agyIv.schemaFile!, "--output-format", "json",
+    "--print-timeout", `${RUN_TIMEOUT_S}s`, "--settings", "X:\\agy-interview-settings.json", "-p", "IV"
+  ]);
+  assert.equal(agyIv.args.includes("--mode"), false);
+  assert.ok(agyIv.args.indexOf("--settings") < agyIv.args.indexOf("-p"));
+  assert.throws(() => agy.buildArgs({
+    kind: "interview", model: "gemini-4-neon-high", prompt: "IV", cwd: "C:\\w", permission: "edits", addDirs: [], schema: "{}"
+  }));
+
+  // agyInterviewResult
+  assert.equal(agyInterviewResult('{"status":"SUCCESS","response":"x","structured_output":{"a":1}}'), '{"a":1}');
+  assert.equal(agyInterviewResult('{"status":"SUCCESS","response":"{\\"a\\":2}"}'), '{"a":2}');
+  assert.equal(agyInterviewResult('{"status":"SUCCESS","response":"{\\"a\\":2}\\n"}'), '{"a":2}');
+  assert.equal(agyInterviewResult('{"status":"SUCCESS","response":"   "}'), null);
+  assert.equal(agyInterviewResult('{"status":"SUCCESS"}'), null);
+  assert.equal(agyInterviewResult("not json"), null);
+
+  // agy.run() interview: writes schemaFile, captures stdout separately, parses result, deletes schemaFile after close
+  const agyIvTmp = mkdtempSync(path.join(os.tmpdir(), "agy-iv-smoke-"));
+  try {
+    const agyIvScript = path.join(agyIvTmp, "fake-agy-iv.mjs");
+    writeFileSync(agyIvScript, [
+      'import fs from "node:fs";',
+      'const a = process.argv.slice(2);',
+      'const sFile = a[a.indexOf("--json-schema") + 1];',
+      'const prompt = a[a.indexOf("-p") + 1];',
+      'const schema = JSON.parse(fs.readFileSync(sFile, "utf8"));',
+      'process.stderr.write("stderr-noise\\n");',
+      'if (prompt === "STRUCTURED") {',
+      '  process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "ignored", structured_output: { kind: "ready", saw: schema.type } }));',
+      '} else if (prompt === "RESPONSE-ONLY") {',
+      '  process.stdout.write(JSON.stringify({ status: "SUCCESS", response: "{\\"a\\":2}\\n" }));',
+      '} else {',
+      '  process.stdout.write("not json");',
+      '}'
+    ].join("\n"), "utf8");
+    const createdSchemas: string[] = [];
+    const fakeAgyIv = {
+      ...agy,
+      exe: () => process.execPath,
+      buildArgs: (req: Parameters<typeof agy.buildArgs>[0]) => {
+        const built = agy.buildArgs(req);
+        const schemaFile = path.join(agyIvTmp, `agy-iv-${createdSchemas.length}-schema.json`);
+        createdSchemas.push(schemaFile);
+        const args = built.args.map(x => (x === built.schemaFile ? schemaFile : x));
+        return { ...built, args: [agyIvScript, ...args], schemaFile };
+      }
+    };
+    const r1 = fakeAgyIv.run({
+      kind: "interview", model: "gemini-4-neon-high", prompt: "STRUCTURED", cwd: agyIvTmp,
+      permission: "edits", addDirs: [], schema: '{"type":"object"}', agySettings: "X:\\iv.json"
+    });
+    assert.equal(await waitClose(r1.child), 0);
+    assert.equal(await r1.result(), '{"kind":"ready","saw":"object"}');
+    assert.ok(r1.read().includes("stderr-noise"), "read() keeps stderr for live view");
+    assert.equal(existsSync(createdSchemas.at(-1)!), false, "agy interview schemaFile must be deleted after close");
+
+    const r2 = fakeAgyIv.run({
+      kind: "interview", model: "gemini-4-neon-high", prompt: "RESPONSE-ONLY", cwd: agyIvTmp,
+      permission: "edits", addDirs: [], schema: "{}", agySettings: "X:\\iv.json"
+    });
+    assert.equal(await waitClose(r2.child), 0);
+    assert.equal(await r2.result(), '{"a":2}');
+    assert.equal(existsSync(createdSchemas.at(-1)!), false);
+
+    const r3 = fakeAgyIv.run({
+      kind: "interview", model: "gemini-4-neon-high", prompt: "BROKEN", cwd: agyIvTmp,
+      permission: "edits", addDirs: [], schema: "{}", agySettings: "X:\\iv.json"
+    });
+    assert.equal(await waitClose(r3.child), 0);
+    assert.equal(await r3.result(), null);
+    assert.equal(existsSync(createdSchemas.at(-1)!), false);
+  } finally {
+    rmSync(agyIvTmp, { recursive: true, force: true });
+  }
+
   console.error(`Engine adapter smoke passed (${golden.length} golden cases)`);
 }
 
@@ -1193,10 +1361,14 @@ if (!process.argv.includes("--capture")) {
   assert.deepEqual(defaultSettings().manager, { engine: "claude", model: "sonnet" });
   assert.deepEqual(managerRoute({ manager: { engine: "claude", model: "opus-high" } }), { engine: "claude", model: "opus-high" });
   assert.throws(() => managerRoute({ manager: { engine: "ghost", model: "x" } }), /^Error: Üst ajan motoru kullanılamıyor: ghost$/);
-  assert.throws(() => managerRoute({ manager: { engine: "agy", model: "gemini-4-neon-high" } }), /Üst ajan motoru kullanılamıyor: agy/);
+  assert.deepEqual(managerRoute({ manager: { engine: "agy", model: "gemini-4-neon-high" } }), { engine: "agy", model: "gemini-4-neon-high" });
   try {
-    setEnginesForTest([{ ...getEngine("claude")!, id: "fake-mgr", label: "Fake" }]);
+    setEnginesForTest([
+      { ...getEngine("claude")!, id: "fake-mgr", label: "Fake" },
+      { ...getEngine("agy")!, id: "no-mgr", label: "NoMgr", canManage: false }
+    ]);
     assert.deepEqual(managerRoute({ manager: { engine: "fake-mgr", model: "m@high" } }), { engine: "fake-mgr", model: "m@high" });
+    assert.throws(() => managerRoute({ manager: { engine: "no-mgr", model: "x" } }), /Üst ajan motoru kullanılamıyor: no-mgr/);
   } finally {
     setEnginesForTest(null);
   }
