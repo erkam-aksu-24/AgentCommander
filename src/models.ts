@@ -58,8 +58,8 @@ export function resolveRoute(task: { model?: string; level?: number }, settings:
 
 const MODEL_SUMMARY_LIMIT = 50;
 
-const formatModelLine = (engineId: string, label: string, m: ModelInfo) =>
-  `- ${engineId}:${m.id} - ${m.name} (${label})`;
+const formatModelLine = (engineId: string, m: ModelInfo, label?: string) =>
+  `- ${engineId}:${m.id}${m.name !== m.id ? ` - ${m.name}` : ""}${label ? ` (${label})` : ""}`;
 
 function usedModelsFor(engineId: string, list: ModelInfo[], settings: Settings): ModelInfo[] {
   const slots = [
@@ -87,7 +87,7 @@ export function modelsReport(known: Record<string, ModelInfo[]>, settings: Setti
     const label = getEngine(engine)?.label ?? engine;
     return [
       `# ${label} models (${list.length})`,
-      ...list.map(m => formatModelLine(engine, label, m)),
+      ...list.map(m => formatModelLine(engine, m)),
       ...(list.length ? [] : engine === "agy"
         ? ["", "(agy models could not be listed: is the Antigravity CLI installed and signed in?)"]
         : ["", `(${engine} models could not be listed)`]),
@@ -104,9 +104,9 @@ export function modelsReport(known: Record<string, ModelInfo[]>, settings: Setti
     const list = known[id]!;
     const label = getEngine(id)?.label ?? id;
     if (list.length < MODEL_SUMMARY_LIMIT) {
-      for (const m of list) modelLines.push(formatModelLine(id, label, m));
+      for (const m of list) modelLines.push(formatModelLine(id, m, label));
     } else {
-      for (const m of usedModelsFor(id, list, settings)) modelLines.push(formatModelLine(id, label, m));
+      for (const m of usedModelsFor(id, list, settings)) modelLines.push(formatModelLine(id, m, label));
       modelLines.push(`- ${label}: ${list.length} models; call collab_list_models with engine: "${id}" for the full list`);
     }
   }

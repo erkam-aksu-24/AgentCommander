@@ -861,6 +861,11 @@ await scoped.close();
   const models60 = Array.from({ length: 60 }, (_, i) => ({ id: `m-${i}`, name: `Model ${i}` }));
   const models49 = Array.from({ length: 49 }, (_, i) => ({ id: `s-${i}`, name: `Small ${i}` }));
   const models50 = Array.from({ length: 50 }, (_, i) => ({ id: `b-${i}`, name: `Boundary ${i}` }));
+  const models400 = Array.from({ length: 400 }, (_, i) => {
+    const id = `prov/model-${String(i).padStart(3, "0")}-${"x".repeat(25)}`;
+    return { id, name: id };
+  });
+  assert.ok(models400.every(m => m.id.length === 40 && m.name === m.id), "400 test models have 40-char ids with name === id");
   const realClaude = getEngine("claude")!;
   const realOpencode = getEngine("opencode")!;
   try {
@@ -868,7 +873,8 @@ await scoped.close();
       realClaude,
       { ...realOpencode, id: "fake60", label: "Fake60" },
       { ...realOpencode, id: "fake49", label: "Fake49" },
-      { ...realOpencode, id: "fake50", label: "Fake50" }
+      { ...realOpencode, id: "fake50", label: "Fake50" },
+      { ...realOpencode, id: "fake400", label: "Fake400" }
     ]);
     const s = defaultSettings();
     s.team["2"] = { engine: "fake60", model: "m-7" };
@@ -892,9 +898,19 @@ await scoped.close();
 
     const full = modelsReport({ fake60: models60, claude: [{ id: "sonnet", name: "Claude Sonnet" }] }, s, "fake60");
     assert.equal(full.split("\n").filter(l => l.startsWith("- fake60:")).length, 60, "engine filter returns all 60 lines");
+    assert.ok(full.split("\n").includes("- fake60:m-7 - Model 7"), "engine mode keeps - <name> when name differs from id and drops (Label)");
+    assert.ok(!full.includes("(Fake60)"), "engine mode omits (Label) suffix");
     assert.ok(!full.includes("60 models;"), "engine filter omits summary line");
     assert.ok(!full.includes("claude:sonnet"), "engine filter returns only requested engine");
     assert.ok(!full.includes("# Team"), "engine filter returns only the model list");
+
+    const full400 = modelsReport({ fake400: models400 }, s, "fake400");
+    assert.ok(full400.length < 25_000, `400-model engine list stays under 25,000 chars (got ${full400.length})`);
+    for (const m of models400) assert.ok(full400.includes(m.id), `400-model engine list contains ${m.id}`);
+    assert.ok(full400.split("\n").includes(`- fake400:${models400[0]!.id}`), "engine mode omits duplicate name and (Label) when name === id");
+
+    const sameNameDefault = modelsReport({ fake400: [models400[0]!] }, defaultSettings());
+    assert.ok(sameNameDefault.split("\n").includes(`- fake400:${models400[0]!.id} (Fake400)`), "default mode omits duplicate name but keeps (Label)");
   } finally {
     setEnginesForTest(null);
   }
