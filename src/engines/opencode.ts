@@ -2,6 +2,7 @@
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { CONTEXT7_URL } from "../context7.js";
 import type { ModelInfo } from "../store.js";
 import { mergeEnv, runShort, spawnBuilt } from "./spawn.js";
@@ -219,16 +220,16 @@ export function renderOpencodeEvents(jsonl: string): string {
   return out.join("\n");
 }
 
-/** Concatenates the `text` parts from the last step that produced text, or null if none. */
-export function finalOpencodeText(jsonl: string): string | null {
+function createOpencodeTextTracker() {
   let cur: string[] = [];
   let last: string[] = [];
-  for (const line of jsonl.split(/\r?\n/)) {
+  let pending = "";
+  const feedLine = (line: string) => {
     const trimmed = line.trim();
-    if (!trimmed.startsWith("{")) continue;
+    if (!trimmed.startsWith("{")) return;
     let parsed: unknown;
-    try { parsed = JSON.parse(trimmed); } catch { continue; }
-    if (!isRecord(parsed)) continue;
+    try { parsed = JSON.parse(trimmed); } catch { return; }
+    if (!isRecord(parsed)) return;
     if (parsed.type === "step_start" || parsed.type === "step_finish") {
       cur = [];
     } else if (parsed.type === "text") {
@@ -238,9 +239,46 @@ export function finalOpencodeText(jsonl: string): string | null {
         if (cur.join("").trim()) last = cur;
       }
     }
-  }
-  const joined = last.join("").trim();
-  return joined || null;
+  };
+  return {
+    push(chunk: string) {
+      if (!chunk) return;
+      const nl = chunk.indexOf("\n");
+      if (nl === -1) {
+        pending += chunk;
+        return;
+      }
+      feedLine(pending + chunk.slice(0, nl));
+      let start = nl + 1;
+      while (true) {
+        const next = chunk.indexOf("\n", start);
+        if (next === -1) {
+          pending = chunk.slice(start);
+          return;
+        }
+        feedLine(chunk.slice(start, next));
+        start = next + 1;
+      }
+    },
+    flush() {
+      if (!pending) return;
+      const rest = pending;
+      pending = "";
+      feedLine(rest);
+    },
+    text(): string | null {
+      const joined = last.join("").trim();
+      return joined || null;
+    }
+  };
+}
+
+/** Concatenates the `text` parts from the last step that produced text, or null if none. */
+export function finalOpencodeText(jsonl: string): string | null {
+  const tracker = createOpencodeTextTracker();
+  tracker.push(jsonl);
+  tracker.flush();
+  return tracker.text();
 }
 
 let modelsCache: { exe: string; at: number; models: ModelInfo[] } | null = null;
@@ -298,12 +336,19 @@ export const opencodeEngine: EngineAdapter = {
   run(req: RunRequest): Spawned {
     const self = this ?? opencodeEngine;
     const built = self.buildArgs(req);
-    const p = spawnBuilt(self.exe(), built, req.cwd, true, false, mergeEnv(req.env, built.env));
+    const p = spawnBuilt(self.exe(), built, req.cwd, false, false, mergeEnv(req.env, built.env));
+    const tracker = createOpencodeTextTracker();
+    const decoder = new StringDecoder("utf8");
+    p.child.stdout!.on("data", (b: Buffer) => tracker.push(decoder.write(b)));
+    p.child.stdout!.on("end", () => {
+      tracker.push(decoder.end());
+      tracker.flush();
+    });
     const read = () => renderOpencodeEvents(p.read());
     return {
       child: p.child,
       read,
-      result: async () => finalOpencodeText(p.stdout()) ?? read()
+      result: async () => tracker.text() ?? read()
     };
   },
 

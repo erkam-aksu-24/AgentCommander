@@ -338,6 +338,29 @@ try {
   const errRun = fakeOcErr.run({ kind: "worker", model: "opencode/big-pickle", prompt: "x", cwd: tmp, permission: "edits", addDirs: [] });
   assert.equal(await waitClose(errRun.child), 1);
   assert.equal(await errRun.result(), "Hata: bad variant");
+
+  // Long run exceeding 300 KB stdout cap: result() tracks final step text while streaming
+  const longScript = path.join(tmp, "fake-opencode-long.mjs");
+  writeFileSync(longScript, [
+    'process.stdout.write(JSON.stringify({ type: "step_start", part: { type: "step-start" } }) + "\\n");',
+    'process.stdout.write(JSON.stringify({ type: "text", part: { type: "text", text: "EARLY-STEP" } }) + "\\n");',
+    'process.stdout.write(JSON.stringify({ type: "step_finish", part: { type: "step-finish", reason: "tool-calls" } }) + "\\n");',
+    'const big = "X".repeat(10_240);',
+    'for (let i = 0; i < 40; i++) {',
+    '  process.stdout.write(JSON.stringify({ type: "tool_use", part: { type: "tool", tool: "shell", state: { status: "completed", input: { command: `cat f${i}` }, output: big } } }) + "\\n");',
+    '}',
+    'process.stdout.write(JSON.stringify({ type: "step_start", part: { type: "step-start" } }) + "\\n");',
+    'process.stdout.write(JSON.stringify({ type: "text", part: { type: "text", text: "FINAL-ANSWER" } }) + "\\n");',
+    'process.stdout.write(JSON.stringify({ type: "step_finish", part: { type: "step-finish", reason: "stop" } }) + "\\n");'
+  ].join("\n"), "utf8");
+  const fakeOcLong = {
+    ...oc,
+    exe: () => process.execPath,
+    buildArgs: (req: Parameters<typeof oc.buildArgs>[0]) => ({ ...oc.buildArgs(req), args: [longScript] })
+  };
+  const longRun = fakeOcLong.run({ kind: "manager", model: "opencode/big-pickle", prompt: "Plan", cwd: tmp, permission: "edits", addDirs: [] });
+  assert.equal(await waitClose(longRun.child), 0);
+  assert.equal(await longRun.result(), "FINAL-ANSWER");
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
