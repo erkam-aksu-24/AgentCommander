@@ -23,6 +23,8 @@ export interface EngineInfo {
   id: EngineId; label: string; installHint: string;
   efforts: readonly string[]; effortSep: "-" | "@" | null;
   canManage: boolean; mcp: boolean; permissions: readonly Permission[];
+  /** Stored model ids the panel picks when a level (1-6) or the manager switches to this engine. */
+  defaults?: { levels?: Record<number, string>; manager?: string };
 }
 export interface Spawned { child: ChildProcess; read: () => string; result: () => Promise<string | null> }
 export interface EngineStatus { state: "missing" | "logged-out" | "ready"; detail?: string }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApiState, EngineView, Profile, Run, Skill, Task } from "../api/types";
-import { effortOptions, engineLabel, engineModelOptions, joinModel, levelSkillInfo, levelUsage, managerEngines, nextLevels, profileBody, runKindTag, runLabel, splitList, splitModel, stateBadge } from "./models";
+import { effortOptions, engineLabel, engineModelOptions, joinModel, levelDefaultModel, levelSkillInfo, levelUsage, managerDefaultModel, managerEngines, nextLevels, profileBody, runKindTag, runLabel, splitList, splitModel, stateBadge } from "./models";
 
 function stateWith(partial: Record<string, unknown>): ApiState {
   return {
@@ -59,6 +59,26 @@ describe("models helpers", () => {
     expect(engineModelOptions(agyView, "")).toEqual(agyView.models);
     expect(engineModelOptions(view("agy", {}), "gemini-3.8-flash-low")).toEqual([{ id: "gemini-3.8-flash-low", name: "gemini-3.8-flash-low" }]);
     expect(engineModelOptions(codexView, "gpt-5.4@high").map(o => o.id)).toEqual(["gpt-5.5", "gpt-5.4"]);
+  });
+  it("levelDefaultModel / managerDefaultModel prefer the engine's declared default when it is usable", () => {
+    const claudeDefaults = { levels: { 1: "haiku-low", 3: "sonnet-medium", 6: "opus-xhigh" }, manager: "sonnet" };
+    const cl = { ...claudeView, defaults: claudeDefaults };
+    expect(levelDefaultModel(cl, 6)).toBe("opus-xhigh");                 // base "opus" is listed; the effort comes with the default
+    expect(levelDefaultModel(cl, 1)).toBe("haiku-low");
+    expect(levelDefaultModel(cl, 3)).toBe("haiku");                      // base "sonnet" not listed -> first model
+    expect(levelDefaultModel(cl, 4)).toBe("haiku");                      // no default for the level -> first model
+    expect(managerDefaultModel(cl)).toBe("haiku");
+    const clFull = { ...cl, models: [...cl.models, { id: "sonnet", name: "Claude Sonnet" }] };
+    expect(managerDefaultModel(clFull)).toBe("sonnet");
+    const ag = { ...agyView, defaults: { levels: { 6: "gemini-4-neon-xhigh", 2: "bad id" } } };
+    expect(levelDefaultModel(ag, 6)).toBe("gemini-x");                   // not listed -> first model
+    expect(levelDefaultModel({ ...ag, models: [...ag.models, { id: "gemini-4-neon-xhigh", name: "Neon" }] }, 6)).toBe("gemini-4-neon-xhigh");
+    expect(levelDefaultModel({ ...ag, models: [] }, 6)).toBe("gemini-4-neon-xhigh"); // empty list: a well-formed default is used
+    expect(levelDefaultModel({ ...ag, models: [] }, 2)).toBeUndefined();          // empty list and a malformed default
+    expect(levelDefaultModel({ ...ag, models: [] }, 1)).toBeUndefined();          // empty list and no default
+    expect(managerDefaultModel(ag)).toBe("gemini-x");
+    expect(levelDefaultModel(codexView, 5)).toBe("gpt-5.5");             // no defaults declared -> first model
+    expect(managerDefaultModel(codexView)).toBe("gpt-5.5");
   });
   it("effortOptions", () => {
     expect(effortOptions(claudeView).map(o => o.id)).toEqual(["", "low", "high", "xhigh"]);

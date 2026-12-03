@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { postJson } from "../../api/client";
-import { refreshEngine, useEngines } from "../../api/useEngines";
+import { refreshEngine, reloadEngines, useEngines } from "../../api/useEngines";
 import { stateBadge } from "../../lib/models";
 import { CopyButton } from "./ManualAgents";
 
@@ -11,11 +11,18 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 export function EnginesBox() {
   const { engines, loaded } = useEngines();
   const [busy, setBusy] = useState<Record<string, "login" | "check">>({});
+  const [retrying, setRetrying] = useState(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const mark = (id: string, what?: "login" | "check") => {
     if (alive.current) setBusy(b => { const n = { ...b }; if (what) n[id] = what; else delete n[id]; return n; });
   };
+
+  async function retry() {
+    setRetrying(true);
+    await reloadEngines();
+    if (alive.current) setRetrying(false);
+  }
 
   async function check(id: string) {
     mark(id, "check");
@@ -43,7 +50,12 @@ export function EnginesBox() {
         <span className="sub">Görevleri çalıştıran araçlar. Bağlan, aracın kendi giriş penceresini açar; bilgilerinizi orada girersiniz, panel görmez.</span>
       </div>
       {!loaded ? <div className="empty">Motorlar denetleniyor…</div>
-        : !engines.length ? <div className="empty">Motor listesi alınamadı.</div>
+        : !engines.length ? (
+          <div className="empty">
+            Motor listesi alınamadı.
+            <button type="button" className="btn sm eng-retry" disabled={retrying} onClick={() => void retry()}>{retrying ? "Deneniyor…" : "Yeniden dene"}</button>
+          </div>
+        )
         : (
           <div>
             {engines.map(e => {

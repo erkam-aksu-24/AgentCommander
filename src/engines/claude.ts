@@ -64,6 +64,10 @@ export const claudeEngine: EngineAdapter = {
   canManage: true,
   mcp: true,
   permissions: ["edits", "full"] as const,
+  defaults: {
+    levels: { 1: "haiku-low", 2: "haiku-medium", 3: "sonnet-medium", 4: "sonnet-high", 5: "opus-high", 6: "opus-xhigh" },
+    manager: "sonnet"
+  },
 
   exe: claudePath,
   split: splitClaude,

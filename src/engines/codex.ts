@@ -1,12 +1,11 @@
 /** OpenAI Codex headless CLI adapter (`codex exec`). */
-import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, promises as fs, unlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { CONTEXT7_URL } from "../context7.js";
 import { COLLAB_DIR, type ModelInfo } from "../store.js";
-import { OUTPUT_CAP, runShort, spawnBuilt, type BuiltProcess } from "./spawn.js";
+import { runShort, spawnBuilt, type BuiltProcess } from "./spawn.js";
 import { MODEL_ID_RE, type BuiltArgs, type EngineAdapter, type EngineStatus, type McpServer, type RunRequest, type Spawned } from "./types.js";
 
 /** Reasoning effort levels accepted by Codex `-c model_reasoning_effort=...`. */
@@ -18,6 +17,7 @@ const CMD_META_RE = /([()\][%!^"`<>&|;, *?])/g;
 const STATUS_TIMEOUT_MS = 15_000;
 const MODELS_TIMEOUT_MS = 15_000;
 const MODELS_TTL_MS = 10 * 60_000;
+const MODELS_RETRY_MS = 60_000;
 const MODELS_MAX_OUT = 4 * 1024 * 1024;
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -135,15 +135,30 @@ function pushMcpArgs(args: string[], name: string, srv: McpServer): void {
   if (srv.url) args.push("-c", `${prefix}.url=${tomlString(srv.url)}`);
 }
 
-/** CODEX_PATH env wins; else %APPDATA%\npm\codex.cmd on Windows; else rely on PATH. */
+/**
+ * Finds the codex launcher: CODEX_PATH; else npm's global folder (Windows: %APPDATA%\npm\codex.cmd); else the first match on PATH
+ * (Windows: codex.exe / codex.cmd in PATHEXT order, because a spawn without a shell never finds a .cmd shim by itself; elsewhere:
+ * codex), so nvm, fnm, Scoop or a custom npm prefix are found too; else the bare name "codex". Arguments are injectable for tests.
+ */
+export function findCodex(
+  env: NodeJS.ProcessEnv = process.env, exists: (p: string) => boolean = existsSync, platform: NodeJS.Platform = process.platform
+): string {
+  if (env.CODEX_PATH) return env.CODEX_PATH;
+  const win = platform === "win32";
+  const p = win ? path.win32 : path.posix;
+  const found: string[] = win ? [p.join(env.APPDATA ?? p.join(os.homedir(), "AppData", "Roaming"), "npm", "codex.cmd")] : [];
+  const pathKey = Object.keys(env).find(k => k.toUpperCase() === "PATH");
+  const dirs = (pathKey ? env[pathKey] ?? "" : "").split(win ? ";" : ":")
+    .map(d => d.trim().replace(/^"(.*)"$/, "$1"))
+    .filter(d => d && p.isAbsolute(d));
+  const exts = win ? (env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").map(e => e.trim().toLowerCase()).filter(e => e === ".exe" || e === ".cmd") : [""];
+  for (const d of dirs) for (const e of exts) found.push(p.join(d, "codex" + e));
+  return found.find(f => exists(f)) ?? "codex";
+}
+
+/** The codex launcher for this process (see findCodex). */
 export function codexPath(): string {
-  if (process.env.CODEX_PATH) return process.env.CODEX_PATH;
-  if (process.platform === "win32") {
-    const base = process.env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming");
-    const local = path.join(base, "npm", "codex.cmd");
-    if (existsSync(local)) return local;
-  }
-  return "codex";
+  return findCodex();
 }
 
 /** Resolves the @openai/codex JS entry next to a Windows npm .cmd shim, or null if absent. */
@@ -165,33 +180,19 @@ export function buildCmdLine(exe: string, args: string[]): string {
   return `"${cmd}${args.length ? " " + args.map(escapeCmdArg).join(" ") : ""}"`;
 }
 
-/** Spawns a Windows .cmd/.bat shim via cmd.exe /d /s /c when no sibling codex.js entry exists. */
-function spawnCmd(exe: string, built: BuiltArgs, cwd: string): BuiltProcess {
-  const child = spawn(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", buildCmdLine(exe, built.args)], {
-    cwd,
-    shell: false,
-    windowsHide: true,
-    windowsVerbatimArguments: true,
-    stdio: [built.stdin !== undefined ? "pipe" : "ignore", "pipe", "pipe"]
-  });
-  if (built.stdin !== undefined) {
-    child.stdin!.on("error", () => undefined);
-    child.stdin!.end(built.stdin, "utf8");
+/** How to start `exe args` without a shell: a Windows .cmd/.bat shim runs as node + its codex.js entry, else via cmd.exe /d /s /c. */
+function codexCommand(exe: string, args: string[]): { bin: string; args: string[]; verbatim: boolean } {
+  if (process.platform === "win32" && /\.(cmd|bat)$/i.test(exe)) {
+    const js = resolveCodexJs(exe);
+    if (js) return { bin: process.execPath, args: [js, ...args], verbatim: false };
+    return { bin: process.env.ComSpec ?? "cmd.exe", args: ["/d", "/s", "/c", buildCmdLine(exe, args)], verbatim: true };
   }
-  let tail = "";
-  const onData = (b: Buffer) => { tail = (tail + b.toString("utf8")).slice(-OUTPUT_CAP); };
-  child.stdout!.on("data", onData);
-  child.stderr!.on("data", onData);
-  return { child, read: () => tail, stdout: () => "" };
+  return { bin: exe, args, verbatim: false };
 }
 
 function spawnCodex(exe: string, built: BuiltArgs, cwd: string): BuiltProcess {
-  if (process.platform === "win32" && /\.(cmd|bat)$/i.test(exe)) {
-    const js = resolveCodexJs(exe);
-    if (js) return spawnBuilt(process.execPath, { ...built, args: [js, ...built.args] }, cwd, false);
-    return spawnCmd(exe, built, cwd);
-  }
-  return spawnBuilt(exe, built, cwd, false);
+  const c = codexCommand(exe, built.args);
+  return spawnBuilt(c.bin, { ...built, args: c.args }, cwd, false, c.verbatim);
 }
 
 /** Fixed UI strings for known `codex login status` lines. Raw CLI text is never exposed (it can carry a key fragment). */
@@ -228,15 +229,10 @@ export function parseCodexModels(stdout: string): ModelInfo[] {
   return out;
 }
 
-/** Resolves a short Codex subcommand for `runShort` (Windows `.cmd` shim -> node codex.js, else cmd.exe /d /s /c); null if exe is missing. */
+/** Resolves a short Codex subcommand for `runShort` (see codexCommand); null if exe is missing. */
 function resolveShortCmd(exe: string, subArgs: string[]): { bin: string; args: string[]; verbatim: boolean } | null {
   if ((path.isAbsolute(exe) || /\.(cmd|bat|exe)$/i.test(exe)) && !existsSync(exe)) return null;
-  if (process.platform === "win32" && /\.(cmd|bat)$/i.test(exe)) {
-    const js = resolveCodexJs(exe);
-    if (js) return { bin: process.execPath, args: [js, ...subArgs], verbatim: false };
-    return { bin: process.env.ComSpec ?? "cmd.exe", args: ["/d", "/s", "/c", buildCmdLine(exe, subArgs)], verbatim: true };
-  }
-  return { bin: exe, args: subArgs, verbatim: false };
+  return codexCommand(exe, subArgs);
 }
 
 function runStatusCheck(exe: string): Promise<EngineStatus> {
@@ -247,6 +243,21 @@ function runStatusCheck(exe: string): Promise<EngineStatus> {
 }
 
 let modelsCache: { exe: string; at: number; models: ModelInfo[] } | null = null;
+let modelsFailed: { exe: string; at: number } | null = null; // last failed fetch: no retry for MODELS_RETRY_MS
+const modelsInFlight = new Map<string, Promise<ModelInfo[]>>();
+
+/** Runs `codex debug models` once; a failure (spawn error, non-zero exit, nothing parsable) returns the last good list or []. */
+async function fetchCodexModels(exe: string, cmd: { bin: string; args: string[]; verbatim: boolean }): Promise<ModelInfo[]> {
+  const r = await runShort(cmd.bin, cmd.args, MODELS_TIMEOUT_MS, cmd.verbatim, MODELS_MAX_OUT);
+  const parsed = r.code === 0 ? parseCodexModels(r.stdout) : [];
+  if (parsed.length) {
+    modelsCache = { exe, at: Date.now(), models: parsed };
+    if (modelsFailed?.exe === exe) modelsFailed = null;
+    return parsed;
+  }
+  modelsFailed = { exe, at: Date.now() };
+  return modelsCache?.exe === exe ? modelsCache.models : [];
+}
 
 export const codexEngine: EngineAdapter = {
   id: "codex",
@@ -278,7 +289,9 @@ export const codexEngine: EngineAdapter = {
       "--ephemeral", "--skip-git-repo-check",
       ...req.addDirs.flatMap(d => ["--add-dir", d])
     ];
-    if (req.permission === "full") {
+    if (req.kind === "interview") {
+      args.push("-c", 'sandbox_mode="read-only"', "-c", 'approval_policy="never"'); // discovery is Q&A only, whatever the permission
+    } else if (req.permission === "full") {
       args.push("--dangerously-bypass-approvals-and-sandbox");
     } else {
       args.push("-c", 'sandbox_mode="workspace-write"', "-c", 'approval_policy="never"');
@@ -291,29 +304,25 @@ export const codexEngine: EngineAdapter = {
         args.push("-c", `mcp_servers.context7.url=${tomlString(CONTEXT7_URL)}`);
       }
     }
-    let schemaFile: string | undefined;
-    let outFile: string | undefined;
-    if (req.kind === "interview") {
-      const tmpDir = path.join(COLLAB_DIR, "tmp");
-      const id = randomBytes(8).toString("hex");
-      schemaFile = path.join(tmpDir, `codex-${id}-schema.json`);
-      outFile = path.join(tmpDir, `codex-${id}-out.json`);
-      args.push("--output-schema", schemaFile, "-o", outFile);
-    }
-    args.push("-");
-    return { args, stdin: req.prompt, ...(schemaFile ? { schemaFile } : {}), ...(outFile ? { outFile } : {}) };
+    // Every run writes its final message to a temp file (-o); an interview also gets its JSON schema file.
+    const tmpDir = path.join(COLLAB_DIR, "tmp");
+    const id = randomBytes(8).toString("hex");
+    const interview = req.kind === "interview";
+    const outFile = path.join(tmpDir, `codex-${id}-out.${interview ? "json" : "txt"}`);
+    const schemaFile = interview ? path.join(tmpDir, `codex-${id}-schema.json`) : undefined;
+    if (schemaFile) args.push("--output-schema", schemaFile);
+    args.push("-o", outFile, "-");
+    return { args, stdin: req.prompt, ...(schemaFile ? { schemaFile } : {}), outFile };
   },
 
   run(req: RunRequest): Spawned {
     const self = this ?? codexEngine;
     const interview = req.kind === "interview";
     const built = self.buildArgs(req);
+    if (built.outFile) mkdirSync(path.dirname(built.outFile), { recursive: true });
     if (interview && built.schemaFile) {
       mkdirSync(path.dirname(built.schemaFile), { recursive: true });
       writeFileSync(built.schemaFile, strictSchemaText(req.schema), "utf8");
-    }
-    if (interview && built.outFile) {
-      mkdirSync(path.dirname(built.outFile), { recursive: true });
     }
     let p: BuiltProcess;
     try {
@@ -322,38 +331,34 @@ export const codexEngine: EngineAdapter = {
       if (built.schemaFile) try { unlinkSync(built.schemaFile); } catch { /* ignore */ }
       throw err;
     }
-    let finalize: Promise<string | null> | null = null;
-    if (interview) {
-      const readAndClean = async (): Promise<string | null> => {
-        let text: string | null = null;
-        if (built.outFile) {
-          try {
-            const raw = await fs.readFile(built.outFile, "utf8");
-            const trimmed = raw.trim();
-            text = trimmed ? cleanInterviewOutput(trimmed) : null;
-          } catch { /* missing or unreadable */ }
-        }
-        await Promise.all([
-          built.outFile ? fs.unlink(built.outFile).catch(() => undefined) : Promise.resolve(),
-          built.schemaFile ? fs.unlink(built.schemaFile).catch(() => undefined) : Promise.resolve()
-        ]);
-        return text;
+    // Once the process is gone: read the final message (-o, trimmed; null if missing or empty) and remove the temp files.
+    const readAndClean = async (): Promise<string | null> => {
+      let text: string | null = null;
+      if (built.outFile) {
+        try { text = (await fs.readFile(built.outFile, "utf8")).trim() || null; } catch { /* missing or unreadable */ }
+      }
+      await Promise.all([built.outFile, built.schemaFile].map(f => (f ? fs.unlink(f).catch(() => undefined) : undefined)));
+      return text;
+    };
+    const finalText = new Promise<string | null>(resolve => {
+      let started = false;
+      const finish = () => {
+        if (started) return;
+        started = true;
+        void readAndClean().then(resolve);
       };
-      finalize = new Promise<string | null>(resolve => {
-        let started = false;
-        const finish = () => {
-          if (started) return;
-          started = true;
-          void readAndClean().then(resolve);
-        };
-        p.child.once("close", finish);
-        p.child.once("error", finish);
-      });
-    }
+      p.child.once("close", finish);
+      p.child.once("error", finish);
+    });
     return {
       child: p.child,
       read: p.read,
-      result: async () => (finalize ? await finalize : p.read())
+      // interview: the schema JSON (nulls stripped) or null; other runs: the final message, else the output tail
+      result: async () => {
+        const text = await finalText;
+        if (interview) return text === null ? null : cleanInterviewOutput(text);
+        return text ?? p.read();
+      }
     };
   },
 
@@ -364,19 +369,25 @@ export const codexEngine: EngineAdapter = {
   loginCommand(): string[] {
     return ["login"];
   },
+  /**
+   * `codex debug models`, cached 10 min per exe. Concurrent calls share one process; after a failed fetch the last good list (or [])
+   * is returned for 60 s without a new process. `force` bypasses the cache, the 60 s wait and a fetch already in flight.
+   */
   async models(force = false): Promise<ModelInfo[]> {
     const exe = (this ?? codexEngine).exe();
     const cmd = resolveShortCmd(exe, ["debug", "models"]);
     if (!cmd) return [];
-    const hit = modelsCache && modelsCache.exe === exe ? modelsCache : null;
-    if (hit && !force && Date.now() - hit.at < MODELS_TTL_MS) return [...hit.models];
-    const r = await runShort(cmd.bin, cmd.args, MODELS_TIMEOUT_MS, cmd.verbatim, MODELS_MAX_OUT);
-    if (r.errCode === "ENOENT") return [];
-    const parsed = r.code === 0 ? parseCodexModels(r.stdout) : [];
-    if (parsed.length) {
-      modelsCache = { exe, at: Date.now(), models: parsed };
-      return [...parsed];
+    if (!force) {
+      const hit = modelsCache?.exe === exe ? modelsCache : null;
+      if (hit && Date.now() - hit.at < MODELS_TTL_MS) return [...hit.models];
+      if (modelsFailed?.exe === exe && Date.now() - modelsFailed.at < MODELS_RETRY_MS) return hit ? [...hit.models] : [];
+      const pending = modelsInFlight.get(exe);
+      if (pending) return [...await pending];
     }
-    return hit ? [...hit.models] : [];
+    const fetching = fetchCodexModels(exe, cmd).finally(() => {
+      if (modelsInFlight.get(exe) === fetching) modelsInFlight.delete(exe);
+    });
+    modelsInFlight.set(exe, fetching);
+    return [...await fetching];
   }
 };

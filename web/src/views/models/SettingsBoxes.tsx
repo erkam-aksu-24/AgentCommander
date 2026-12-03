@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useApp } from "../../api/AppState";
 import { useEngines } from "../../api/useEngines";
-import { managerEngines, splitList, stateBadge } from "../../lib/models";
+import { managerDefaultModel, managerEngines, splitList, stateBadge } from "../../lib/models";
 import type { Settings } from "../../api/types";
 import { ModelPicker } from "./ModelPicker";
 
@@ -48,7 +48,8 @@ export function ManagerBox() {
   }
   const pickEngine = (id: string) => {
     const next = engines.find(e => e.id === id);
-    if (next?.models.length && id !== st.manager.engine) void save({ manager: { engine: id, model: next.models[0].id } });
+    const model = next?.models.length ? managerDefaultModel(next) : undefined;
+    if (model && id !== st.manager.engine) void save({ manager: { engine: id, model } });
   };
   return (
     <div className="box">
@@ -72,7 +73,7 @@ export function ManagerBox() {
 }
 
 const PERMS: { id: Settings["permission"]; label: string; desc: string }[] = [
-  { id: "edits", label: "Yalnız düzenleme", desc: "Dosya düzenler; komut çalıştıramaz (npm, test gibi komutlar reddedilir ve görev engellenir)." },
+  { id: "edits", label: "Yalnız düzenleme", desc: "Claude ve Antigravity işçileri dosya düzenler, komut çalıştıramaz (npm, test gibi komut isteyen görev engellenir). Codex işçileri komutları kendi korumalı alanında çalıştırır." },
   { id: "sandbox", label: "Korumalı alan (önerilen)", desc: "Komutlar işletim sistemi kısıtlamalı bir alanda çalışır (agy --sandbox)." },
   { id: "full", label: "Tam izin", desc: "Her komutu sormadan çalıştırır. Tehlikeli: yalnızca güvendiğiniz projelerde." },
 ];

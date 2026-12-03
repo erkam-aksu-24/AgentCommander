@@ -22,6 +22,11 @@ function load(): Promise<void> {
   return pending;
 }
 
+/** Loads the engine list again after a failed first load (an in-flight load is shared). */
+export function reloadEngines(): Promise<void> {
+  return load();
+}
+
 /** Re-checks one engine's status and models on the server and shares the result with every useEngines user. */
 export async function refreshEngine(id: string): Promise<EngineView | null> {
   const r = await postJson("/api/engines/" + encodeURIComponent(id) + "/refresh", {});

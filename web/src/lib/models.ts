@@ -1,5 +1,6 @@
 import type { ApiState, EngineView, Profile, Run } from "../api/types";
 import type { ModelOption } from "../api/useModels";
+import { MODEL_ID_RE } from "../../../src/engines/types";
 
 const EFFORT_LABEL: Record<string, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "XHigh", max: "Max" };
 
@@ -32,6 +33,25 @@ export function engineModelOptions(eng: EngineView, current: string): ModelOptio
 export function effortOptions(eng: EngineView): { id: string; label: string }[] {
   if (!eng.effortSep || !eng.efforts.length) return [];
   return [{ id: "", label: "Varsayılan efor" }, ...eng.efforts.map(e => ({ id: e, label: (EFFORT_LABEL[e] ?? e) + " efor" }))];
+}
+
+/** `want` when its base model is listed (or the list is empty and the id is well formed), else the engine's first model. */
+function usableDefault(eng: EngineView, want: string | undefined): string | undefined {
+  if (want) {
+    const base = splitModel(want, eng).base;
+    if (eng.models.length ? eng.models.some(m => splitModel(m.id, eng).base === base) : MODEL_ID_RE.test(base)) return want;
+  }
+  return eng.models[0]?.id;
+}
+
+/** The model a level gets when it switches to `eng`: the engine's default for that level if usable, else its first model. */
+export function levelDefaultModel(eng: EngineView, level: number): string | undefined {
+  return usableDefault(eng, eng.defaults?.levels?.[level]);
+}
+
+/** The model the manager gets when it switches to `eng`: the engine's manager default if usable, else its first model. */
+export function managerDefaultModel(eng: EngineView): string | undefined {
+  return usableDefault(eng, eng.defaults?.manager);
 }
 
 export function managerEngines(list: EngineView[]): EngineView[] {

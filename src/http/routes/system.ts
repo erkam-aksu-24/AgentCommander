@@ -347,8 +347,9 @@ systemRoutes.post("/api/settings", async c => {
   const mgr = b.manager as { engine?: unknown; model?: unknown } | undefined;
   const mgrEngine = trimText(mgr?.engine, 40), mgrModel = trimText(mgr?.model, 80);
   let nextManager: { engine: Engine; model: string } | undefined;
-  if (mgrEngine || mgrModel) { // a missing engine or model keeps the current one
+  if (mgrEngine || mgrModel) { // a missing engine keeps the current one; a missing model too, unless the engine changes
     const cur = await read(st => st.settings.get().manager);
+    if (mgrEngine && mgrEngine !== cur.engine && !mgrModel) return bad(c, "Üst ajan motoru değişirken model de seçilmeli.");
     nextManager = { engine: mgrEngine || cur.engine, model: mgrModel || cur.model };
     const err = await managerChoiceError(nextManager.engine, nextManager.model);
     if (err) return bad(c, err);

@@ -69,6 +69,12 @@ export const agyEngine: EngineAdapter = {
   canManage: false,
   mcp: true,
   permissions: ["edits", "sandbox", "full"] as const,
+  defaults: {
+    levels: {
+      1: "gemini-3.8-flash-low", 2: "gemini-3.8-flash-medium", 3: "gemini-4-hydrogen-high",
+      4: "gemini-4-neon-high", 5: "gemini-4-neon-xhigh", 6: "gemini-4-neon-xhigh"
+    }
+  },
 
   exe: agyPath,
   split(id: string): { model: string; effort?: string } {

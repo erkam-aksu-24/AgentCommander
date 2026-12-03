@@ -1,7 +1,8 @@
 /**
  * Model helpers shared by the MCP server, the dispatcher and the dashboard.
- * Two engines can do work: the Antigravity CLI (`agy`, any id from `agy models`) and Claude Code headless (`claude -p`, aliases haiku | sonnet | opus, optionally with an effort suffix like "opus-high").
- * A task's model override is written "agy:<id>" or "claude:<alias>".
+ * Every engine registered in src/engines (agy, claude, codex, ...) can do work; each module owns its model ids and effort suffix
+ * (claude "opus-high", codex "gpt-5.5@high", agy none). A task's model override is written "<engine>:<model>", e.g. "agy:<id>",
+ * "claude:<alias>" or "codex:<model>"; it splits at the first ':'.
  */
 import { read, write } from "./db/tx.js";
 import { agyPath, fetchModels, parseModels, refreshModels } from "./engines/agy.js";

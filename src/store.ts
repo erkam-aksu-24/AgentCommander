@@ -19,7 +19,7 @@ export const LEVEL_LABELS: Record<number, string> = { 1: "Çok basit", 2: "Basit
 export type Engine = string;
 export type Permission = "edits" | "sandbox" | "full";
 export interface ModelInfo { id: string; name: string }
-/** Who does the work for a level: the Antigravity CLI (any `agy models` id) or Claude Code headless (alias haiku | sonnet | opus, optionally "-<effort>", e.g. "opus-high"). */
+/** Who does the work for a level: a registered engine id ("agy", "claude", "codex", ...) and a model id in that engine's own format (e.g. "opus-high", "gpt-5.5@high"). */
 export interface TeamSlot { engine: Engine; model: string }
 export interface Settings {
   team: Record<string, TeamSlot>; // keys "1".."6"
@@ -63,7 +63,7 @@ export const defaultSettings = (): Settings => ({
 });
 export interface Task {
   id: number; title: string; description: string; status: TaskStatus; project?: string; priority?: "low" | "medium" | "high" | "critical";
-  /** Manager's difficulty rating 1–6 → engine/model via settings.team. `model` ("agy:<id>" or "claude:<alias>") overrides it. */
+  /** Manager's difficulty rating 1–6 → engine/model via settings.team. `model` ("<engine>:<model>", e.g. "claude:opus-high") overrides it. */
   level?: number; model?: string; dependsOn?: number[]; skills?: string[];
   /** Name of the team (state.teams) that does this task; it supplies skills, instructions, start order and the bridge to other teams. */
   team?: string;

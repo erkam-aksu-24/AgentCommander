@@ -109,7 +109,10 @@ function buildRunRequest(
   return { kind: "worker", model, prompt, cwd, permission, addDirs, ctx7, agySettings };
 }
 
-/** Builds CLI arguments (and stdin payload for interview runs) without spawning a process. */
+/**
+ * Builds CLI arguments (and stdin payload for interview runs) without spawning a process.
+ * Test-only: scripts/engines-smoke.ts checks the claude/agy golden file through it; runs go through spawnEngine.
+ */
 export function engineArgs(
   r: { engine: Engine; model: string }, prompt: string, permission: Permission,
   manager?: ManagerOpts, addDirs: string[] = [], ctx7?: Ctx7Files, agySettings?: string,

@@ -360,7 +360,8 @@ export function validateTurn(
       requirements: (d.requirements as string).trim().slice(0, MAX_DOC),
       agents: (d.agents as string).trim().slice(0, MAX_DOC)
     };
-    if (d.teams !== undefined) {
+    // An empty list means no team proposal, like an absent field (Codex strict mode emits [] for "no teams").
+    if (d.teams !== undefined && !(Array.isArray(d.teams) && d.teams.length === 0)) {
       const teams = normalizeDraftTeams(d.teams, skillNames);
       if (!teams.ok) return { ok: false, reason: teams.reason };
       draft.teams = teams.teams;

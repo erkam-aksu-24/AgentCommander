@@ -131,7 +131,7 @@ Set unread_only=false to review recent history (does not move your read cursor).
       priority: z.enum(["low", "medium", "high", "critical"]).optional().describe("Task priority shown on the dashboard board (default medium)"),
       level: z.number().int().min(1).max(6).optional().describe("Difficulty 1-6 (1 trivial, 6 hardest). The dashboard maps the level to a model via the team table (collab_list_models shows it). Always pick the LOWEST level that can do the job well: 1 rename/one-line change, 2 one small function or file, 3 normal feature or fix in a few files, 4 tricky logic or debugging, 5 architecture/concurrency/security-sensitive, 6 open-ended design or deep refactor. Split big work into many small low-level tasks."),
       dependsOn: z.array(z.number().int().min(1)).max(20).optional().describe("Task ids that must be done before this one starts (use ids returned by earlier collab_create_task calls)"),
-      model: z.string().max(80).optional().describe("Optional exact model override, qualified: agy:<id> or claude:<haiku|sonnet|opus>[-<low|medium|high|xhigh|max>], e.g. claude:opus-high (ids from collab_list_models). Normally leave empty and set level instead."),
+      model: z.string().max(80).optional().describe("Optional exact model override, qualified <engine>:<model> where <engine> is any registered engine id (e.g. agy:, claude:, codex:), e.g. claude:opus-high (ids from collab_list_models). Normally leave empty and set level instead."),
       skills: z.array(z.string().max(60)).max(MAX_SKILLS_PER_TASK).optional().describe("Skill names (from collab_list_skills) the worker should read for this task, e.g. a design skill for UI work. Keep to 1-3 task-specific ones; the team's own skills are added automatically. Only attach when clearly useful."),
       team: z.string().max(40).optional().describe("Team that does this task (see the Teams list in your prompt). It supplies skills, instructions and the shared API folder, and its start order is enforced automatically. Defaults the project to the team's project.")
     }),
@@ -153,7 +153,7 @@ Set unread_only=false to review recent history (does not move your read cursor).
     if (model) {
       const q = parseQualified(model);
       if (!q || !validModel(q.engine, q.model, await knownModels()))
-        return fail(`Unknown model "${model}". Call collab_list_models and pass one of its qualified ids (agy:<id> or claude:<alias>), or just set level.`);
+        return fail(`Unknown model "${model}". Call collab_list_models and pass one of its qualified ids (<engine>:<model>, e.g. agy:, claude:, codex:), or just set level.`);
     }
     if (dependsOn?.length) {
       const missing = await read(st => dependsOn.filter(id => !st.tasks.get(id)));
@@ -205,7 +205,7 @@ Example: id=3, claim=true → you own task 3 and it becomes in_progress. Later: 
       level: z.number().int().min(1).max(6).optional().describe("Change the difficulty level 1-6 (e.g. raise it by one when a weaker model failed, then set status todo to retry)"),
       note: z.string().max(2000).optional().describe("Progress note appended to the task log"),
       description: z.string().max(4000).optional().describe("MANAGER ONLY: rewrite the task text so a worker can succeed"),
-      model: z.string().max(80).optional().describe("MANAGER ONLY: model override (agy:<id> or claude:<alias>); an empty string clears it"),
+      model: z.string().max(80).optional().describe("MANAGER ONLY: model override, qualified <engine>:<model> (e.g. agy:, claude:, codex:); an empty string clears it"),
       retry: z.boolean().default(false).describe("MANAGER ONLY: reopen (status todo) with a fresh attempt counter, after you fixed the cause"),
       dependsOn: z.array(z.number().int().min(1)).max(20).optional().describe("MANAGER ONLY: REPLACE this task's dependencies with these task ids (it starts only when they are all done). An empty array clears them. Loops and self-dependence are rejected.")
     }),
@@ -214,7 +214,7 @@ Example: id=3, claim=true → you own task 3 and it becomes in_progress. Later: 
     if ((description !== undefined || model !== undefined || retry || dependsOn !== undefined) && ROLE !== "manager") return fail("Only the manager can change a task's description, model or dependencies, or retry it.");
     if (model) {
       const q = parseQualified(model);
-      if (!q || !validModel(q.engine, q.model, await knownModels())) return fail(`Unknown model "${model}". Use agy:<id> or claude:<alias> from collab_list_models.`);
+      if (!q || !validModel(q.engine, q.model, await knownModels())) return fail(`Unknown model "${model}". Use a qualified <engine>:<model> id (e.g. agy:, claude:, codex:) from collab_list_models.`);
     }
     const r = await tx(st => {
       const t = st.tasks.get(id);
@@ -365,8 +365,8 @@ If it returns "Nothing new", simply call it again.`,
   server.registerTool("collab_list_models", {
     title: "Show the team",
     description:
-      `Shows who does the work at each difficulty level 1-6 (the team table the user configured in the dashboard), the manager model, and every model that can be used (Antigravity models from agy + Claude haiku/sonnet/opus, each optionally with an effort level). Call it before planning so you rate tasks sensibly: lower levels run on cheaper models.`,
-    inputSchema: z.strictObject({ refresh: z.boolean().default(false).describe("Re-query agy instead of using the cache") }),
+      `Shows who does the work at each difficulty level 1-6 (the team table the user configured in the dashboard), the manager model, and every model that can be used on each registered engine (e.g. Antigravity, Claude Code, Codex), with qualified <engine>:<model> ids. Call it before planning so you rate tasks sensibly: lower levels run on cheaper models.`,
+    inputSchema: z.strictObject({ refresh: z.boolean().default(false).describe("Re-query every engine's model list instead of using the cache") }),
     annotations: { ...RO, openWorldHint: true }
   }, async ({ refresh }) => {
     const known = await knownModels(refresh);

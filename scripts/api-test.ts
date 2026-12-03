@@ -562,6 +562,7 @@ try {
       [{ manager: { model: "gpt" } }, 'Üst ajan: bilinmeyen model "gpt"'],
       [{ manager: { engine: "ghost", model: "x" } }, "Bilinmeyen motor"],
       [{ manager: { engine: "agy", model: "gemini-4-neon-high" } }, "Antigravity üst ajan olamaz."],
+      [{ manager: { engine: "codex" } }, "Üst ajan motoru değişirken model de seçilmeli."],
       [{ permission: "x" }, "İzin modu: edits, sandbox veya full."],
       [{ sandboxAllow: ["bad"] }, "Geçersiz kural: bad — biçim: read_url(adres), read_file(yol), write_file(yol), command(komut)"],
       [{ managerCommands: ["a b"] }, "Komutlar: en fazla 20 adet, yalnızca harf/rakam/. _ - (örn. dotnet, npm)."],
@@ -592,6 +593,9 @@ try {
     assert.deepEqual((await post("/api/settings", { manager: { model: "sonnet-low" } })).json, { ok: true });
     assert.deepEqual((await get("/api/state")).json.settings.manager, { engine: "claude", model: "sonnet-low" });
     assert.deepEqual((await post("/api/settings", { manager: { engine: "claude", model: "haiku" } })).json, { ok: true });
+    assert.deepEqual((await get("/api/state")).json.settings.manager, { engine: "claude", model: "haiku" });
+    // naming the current engine without a model is not a change: the model stays
+    assert.deepEqual((await post("/api/settings", { manager: { engine: "claude" } })).json, { ok: true });
     assert.deepEqual((await get("/api/state")).json.settings.manager, { engine: "claude", model: "haiku" });
   });
 
@@ -1038,6 +1042,14 @@ try {
     assert.deepEqual(cl.permissions, ["edits", "full"]);
     assert.ok(cl.models.some((m: { id: string }) => m.id === "sonnet"));
     assert.equal(byId.get("codex").effortSep, "@");
+    // per-level and manager defaults the panel uses when a level or the manager switches engine
+    assert.deepEqual(cl.defaults, {
+      levels: { 1: "haiku-low", 2: "haiku-medium", 3: "sonnet-medium", 4: "sonnet-high", 5: "opus-high", 6: "opus-xhigh" },
+      manager: "sonnet"
+    });
+    assert.equal(byId.get("agy").defaults.levels["6"], "gemini-4-neon-xhigh");
+    assert.equal(byId.get("agy").defaults.manager, undefined);
+    assert.equal("defaults" in byId.get("codex"), false);
 
     const l1 = await post("/api/engines/fake-ready/login", {});
     assert.equal(l1.status, 202);

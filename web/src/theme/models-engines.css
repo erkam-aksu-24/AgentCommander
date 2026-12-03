@@ -9,5 +9,4 @@
 @media(max-width:1100px){.eng-row{grid-template-columns:1fr;row-gap:8px}}
 .set-picker{display:flex;gap:6px;flex:1 1 280px;min-width:0}.set-picker select.sel{flex:1 1 0;min-width:0}
 .set-eng-warn{margin-top:8px}
-.seg button{white-space:nowrap}.seg button:disabled{opacity:.45;cursor:not-allowed}
-.sel:disabled,label.chk:has(input:disabled){opacity:.55;cursor:not-allowed}
+.eng-retry{margin-left:8px}

@@ -465,6 +465,8 @@ assert.equal(iv.validateTurn({ kind: "draft", draft: { ...base, teams: [tm("a"),
 assert.equal(iv.validateTurn({ kind: "draft", draft: { ...base, teams: [tm("a", { startAfter: ["b"] }), tm("b", { startAfter: ["a"] })] } }, true, lib).ok, false, "cycle");
 assert.equal(iv.validateTurn({ kind: "draft", draft: { ...base, teams: Array.from({ length: 7 }, (_, i) => tm("t" + i)) } }, true, lib).ok, false, "> 6");
 assert.ok(iv.validateTurn({ kind: "draft", draft: base }, true, lib).ok, "no teams is fine");
+// an empty list (what Codex strict mode emits for "no teams") reads as no team proposal
+assert.deepEqual(iv.validateTurn({ kind: "draft", draft: { ...base, teams: [] } }, true, lib), { ok: true, value: { kind: "draft", draft: base } });
 // strict check for apply
 assert.deepEqual(iv.checkDraftTeams([tm("a", { skills: [{ name: "nope", why: "" }] })], { tdd: {} }), { ok: false, error: "Bilinmeyen beceri: nope" });
 assert.deepEqual(iv.checkDraftTeams([tm("a", { skills: [null] })], { tdd: {} }), { ok: false, error: "Geçersiz beceri." });

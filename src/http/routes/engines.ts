@@ -12,7 +12,7 @@ async function engineView(e: EngineAdapter, force = false) {
   const [st, models] = await Promise.all([engineStatus(e.id, force), e.models(force).catch((): ModelInfo[] => [])]);
   return {
     id: e.id, label: e.label, state: st.state, detail: st.detail, installHint: e.installHint,
-    efforts: e.efforts, effortSep: e.effortSep, canManage: e.canManage, permissions: e.permissions, models
+    efforts: e.efforts, effortSep: e.effortSep, canManage: e.canManage, permissions: e.permissions, defaults: e.defaults, models
   };
 }
 

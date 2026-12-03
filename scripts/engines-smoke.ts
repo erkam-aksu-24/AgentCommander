@@ -223,6 +223,16 @@ if (process.argv.includes("--capture")) {
   assert.deepEqual(agy.permissions, ["edits", "sandbox", "full"]);
   assert.equal(agy.installHint, "Antigravity'yi kurun: https://antigravity.google");
 
+  // I3: per-level and manager default models (the values main used); an engine may declare none
+  assert.deepEqual(claude.defaults, {
+    levels: { 1: "haiku-low", 2: "haiku-medium", 3: "sonnet-medium", 4: "sonnet-high", 5: "opus-high", 6: "opus-xhigh" },
+    manager: "sonnet"
+  });
+  assert.deepEqual(agy.defaults, {
+    levels: { 1: "gemini-3.8-flash-low", 2: "gemini-3.8-flash-medium", 3: "gemini-4-hydrogen-high", 4: "gemini-4-neon-high", 5: "gemini-4-neon-xhigh", 6: "gemini-4-neon-xhigh" }
+  });
+  assert.equal(getEngine("codex")!.defaults, undefined);
+
   // exe() honors env overrides
   const prevClaude = process.env.CLAUDE_PATH;
   const prevAgy = process.env.AGY_PATH;
@@ -512,6 +522,18 @@ if (process.argv.includes("--capture")) {
   assert.deepEqual(cx.permissions, ["edits", "sandbox", "full"]);
   assert.equal(cx.installHint, "npm i -g @openai/codex");
 
+  // I1: findCodex = CODEX_PATH, then npm's global folder (Windows), then PATH (Windows: codex.exe/codex.cmd in PATHEXT order), else "codex"
+  const { findCodex } = await import("../dist/engines/codex.js");
+  const has = (...ps: string[]) => (p: string) => ps.includes(p);
+  assert.equal(findCodex({ CODEX_PATH: "X:\\c.cmd", APPDATA: "C:\\R", PATH: "C:\\bin" }, has("C:\\R\\npm\\codex.cmd"), "win32"), "X:\\c.cmd");
+  assert.equal(findCodex({ APPDATA: "C:\\R", PATH: "C:\\bin" }, has("C:\\R\\npm\\codex.cmd", "C:\\bin\\codex.exe"), "win32"), "C:\\R\\npm\\codex.cmd");
+  assert.equal(findCodex({ APPDATA: "C:\\R", Path: '"C:\\nvm";;rel\\dir;C:\\fnm', PATHEXT: ".COM;.EXE;.BAT;.CMD" },
+    has("C:\\fnm\\codex.cmd", "C:\\fnm\\codex.exe", "rel\\dir\\codex.cmd"), "win32"), "C:\\fnm\\codex.exe");
+  assert.equal(findCodex({ APPDATA: "C:\\R", PATH: "C:\\a;C:\\b", PATHEXT: ".CMD;.EXE" }, has("C:\\b\\codex.exe", "C:\\b\\codex.cmd"), "win32"), "C:\\b\\codex.cmd");
+  assert.equal(findCodex({ APPDATA: "C:\\R", PATH: "C:\\a;C:\\b" }, () => false, "win32"), "codex");
+  assert.equal(findCodex({ PATH: "/usr/bin:/opt/n/bin" }, has("/opt/n/bin/codex"), "linux"), "/opt/n/bin/codex");
+  assert.equal(findCodex({ PATH: "/usr/bin" }, () => false, "linux"), "codex");
+
   // exe() honors CODEX_PATH env override
   const prevCodex = process.env.CODEX_PATH;
   try {
@@ -576,6 +598,24 @@ if (process.argv.includes("--capture")) {
   assert.equal(iv.args[iv.args.indexOf("-o") + 1], iv.outFile);
   assert.equal(iv.args.at(-1), "-");
   assert.equal(existsSync(iv.schemaFile!), false, "buildArgs must be pure and not create temp files");
+
+  // I2: an interview turn is read-only Q&A whatever the permission (workers and the manager keep the permission mapping)
+  for (const permission of ["edits", "sandbox", "full"] as const) {
+    const ivp = cx.buildArgs({ kind: "interview", model: "gpt-5.5", prompt: "x", cwd: "C:\\w", permission, addDirs: [], schema: "{}" });
+    assert.ok(ivp.args.includes('sandbox_mode="read-only"') && ivp.args.includes('approval_policy="never"'), `interview/${permission} must be read-only`);
+    assert.ok(!ivp.args.includes('sandbox_mode="workspace-write"') && !ivp.args.includes("--dangerously-bypass-approvals-and-sandbox"), `interview/${permission}`);
+  }
+  assert.ok(m.args.includes('sandbox_mode="workspace-write"'), "manager keeps workspace-write");
+
+  // M2: worker and manager runs also write the final message to a temp -o file (no schema file)
+  for (const b of [w, sbx, f, m]) {
+    assert.ok(b.outFile && !b.schemaFile, "worker/manager: outFile only");
+    assert.equal(path.dirname(b.outFile!), path.join(COLLAB_DIR, "tmp"));
+    assert.match(path.basename(b.outFile!), /^codex-.*\.txt$/);
+    assert.equal(b.args[b.args.indexOf("-o") + 1], b.outFile);
+    assert.ok(!b.args.includes("--output-schema"));
+    assert.equal(existsSync(b.outFile!), false, "buildArgs must be pure and not create temp files");
+  }
 
   // split / join / validModel / parseQualified / loginCommand
   assert.deepEqual(cx.split("gpt-5.5@xhigh"), { model: "gpt-5.5", effort: "xhigh" });
@@ -848,6 +888,49 @@ if (process.argv.includes("--capture")) {
     assert.equal(await emptyRun.result(), null);
     assert.equal(existsSync(ivEmptyFiles.schemaFile!), false, "schemaFile must be deleted even when outFile is missing");
 
+    // 2b. M2: worker/manager result() is the -o final message when present (temp file removed after close), else the output tail
+    const finalScript = path.join(cxTmp, "fake-final.mjs");
+    writeFileSync(finalScript, [
+      'import fs from "node:fs";',
+      'const a = process.argv.slice(2);',
+      'const oFile = a[a.indexOf("-o") + 1];',
+      'let stdin = "";',
+      'process.stdin.setEncoding("utf8");',
+      'process.stdin.on("data", c => { stdin += c; });',
+      'process.stdin.on("end", () => {',
+      '  process.stderr.write("progress noise\\n");',
+      '  process.stdout.write("tail text\\n");',
+      '  if (stdin === "WRITE") fs.writeFileSync(oFile, "\\nFINAL MESSAGE\\n", "utf8");',
+      '  if (stdin === "EMPTY") fs.writeFileSync(oFile, "  \\n", "utf8");',
+      '});'
+    ].join("\n"), "utf8");
+    const finalOut: string[] = [];
+    const fakeCxFinal = {
+      ...cx,
+      exe: () => process.execPath,
+      buildArgs: (req: Parameters<typeof cx.buildArgs>[0]) => {
+        const built = cx.buildArgs(req);
+        const outFile = path.join(cxTmp, `codex-final-${finalOut.length}-out.txt`);
+        finalOut.push(outFile);
+        const args = built.args.map(a => (a === built.outFile ? outFile : a));
+        return { ...built, args: [finalScript, ...args], outFile };
+      }
+    };
+    for (const kind of ["worker", "manager"] as const) {
+      const wrote = fakeCxFinal.run({ kind, model: "gpt-5.5", prompt: "WRITE", cwd: cxTmp, permission: "edits", addDirs: [] });
+      assert.equal(await waitClose(wrote.child), 0);
+      assert.equal(await wrote.result(), "FINAL MESSAGE", `${kind}: result() is the -o file text`);
+      assert.ok(wrote.read().includes("progress noise"), `${kind}: read() stays the live log`);
+      assert.equal(existsSync(finalOut.at(-1)!), false, `${kind}: the -o file is deleted after close`);
+      for (const prompt of ["NONE", "EMPTY"]) {
+        const tail = fakeCxFinal.run({ kind, model: "gpt-5.5", prompt, cwd: cxTmp, permission: "edits", addDirs: [] });
+        assert.equal(await waitClose(tail.child), 0);
+        const res = (await tail.result())!;
+        assert.ok(res.includes("tail text") && res.includes("progress noise"), `${kind}/${prompt}: falls back to the output tail`);
+        assert.equal(existsSync(finalOut.at(-1)!), false, `${kind}/${prompt}: no -o file is left behind`);
+      }
+    }
+
     // 3. Windows .cmd launch paths: preferred npm JS entry via process.execPath + cmd.exe /d /s /c fallback
     const npmPrefix = path.join(cxTmp, "npm-prefix");
     const jsEntry = path.join(npmPrefix, "node_modules", "@openai", "codex", "bin", "codex.js");
@@ -973,6 +1056,68 @@ if (process.argv.includes("--capture")) {
       writeFileSync(fbModelsJs, 'if (process.argv.slice(2).join(" ") === "debug models") process.stdout.write(JSON.stringify({ models: [{ slug: "gpt-6-luna", display_name: "GPT-6-Luna", visibility: "list" }] }));\n', "utf8");
       writeFileSync(fbModelsCmd, `@echo off\r\n"${process.execPath}" "${fbModelsJs}" %*\r\n`, "utf8");
       assert.deepEqual(await ({ ...cx, exe: () => fbModelsCmd }).models(), [{ id: "gpt-6-luna", name: "GPT-6-Luna" }]);
+
+      // M3: a spawn error (ENOENT) returns the last good cache like the other failures
+      const prevComSpec = process.env.ComSpec;
+      try {
+        process.env.ComSpec = path.join(cxTmp, "no-such-cmd.exe");
+        assert.deepEqual(await ({ ...cx, exe: () => fbModelsCmd }).models(true), [{ id: "gpt-6-luna", name: "GPT-6-Luna" }]);
+      } finally {
+        if (prevComSpec === undefined) delete process.env.ComSpec; else process.env.ComSpec = prevComSpec;
+      }
+
+      // M3: concurrent calls share one `debug models` process; a failure is not retried for 60 s; force bypasses both
+      const dDir = path.join(cxTmp, "models-dedupe");
+      const dJs = path.join(dDir, "node_modules", "@openai", "codex", "bin", "codex.js");
+      const dCmd = path.join(dDir, "codex.cmd");
+      const dMode = path.join(cxTmp, "dedupe-mode.txt");
+      const dCount = path.join(cxTmp, "dedupe-count.txt");
+      mkdirSync(path.dirname(dJs), { recursive: true });
+      writeFileSync(dMode, "fail", "utf8");
+      writeFileSync(dCount, "", "utf8");
+      writeFileSync(dJs, [
+        'const fs = require("node:fs");',
+        `fs.appendFileSync(${JSON.stringify(dCount)}, "x", "utf8");`,
+        `const mode = fs.readFileSync(${JSON.stringify(dMode)}, "utf8").trim();`,
+        'setTimeout(() => {',
+        '  if (mode === "fail") process.exit(1);',
+        '  process.stdout.write(JSON.stringify({ models: [{ slug: "gpt-d", display_name: "D", visibility: "list" }] }));',
+        '}, 300);'
+      ].join("\n"), "utf8");
+      writeFileSync(dCmd, "@echo off\r\nexit /b 99\r\n", "utf8");
+      const dCx = { ...cx, exe: () => dCmd };
+      const count = () => String(readFileSync(dCount, "utf8").length); // one "x" per process: safe for parallel runs
+      const realNow = Date.now;
+      const shiftNow = (ms: number) => { Date.now = () => realNow() + ms; };
+      try {
+        assert.deepEqual(await Promise.all([dCx.models(), dCx.models(), dCx.models()]), [[], [], []]);
+        assert.equal(count(), "1", "concurrent cold calls share one process");
+        assert.deepEqual(await dCx.models(), []);
+        assert.equal(count(), "1", "a failed fetch with no cache is not retried within 60 s");
+        shiftNow(61_000);
+        assert.deepEqual(await dCx.models(), []);
+        assert.equal(count(), "2", "retried after 60 s");
+        assert.deepEqual(await dCx.models(true), []);
+        assert.equal(count(), "3", "force bypasses the negative cache");
+        writeFileSync(dMode, "ok", "utf8");
+        assert.deepEqual(await dCx.models(), []);
+        assert.equal(count(), "3", "still inside the 60 s window of the last failure");
+        const forced = await Promise.all([dCx.models(true), dCx.models(true)]);
+        assert.deepEqual(forced, [[{ id: "gpt-d", name: "D" }], [{ id: "gpt-d", name: "D" }]]);
+        assert.equal(count(), "5", "force does not join an in-flight fetch");
+        const shared = await Promise.all([dCx.models(), dCx.models()]);
+        assert.deepEqual(shared, [[{ id: "gpt-d", name: "D" }], [{ id: "gpt-d", name: "D" }]]);
+        assert.equal(count(), "5", "fresh cache: no process");
+        // a stale cache whose refresh fails keeps serving the cache and also waits 60 s before the next try
+        writeFileSync(dMode, "fail", "utf8");
+        shiftNow(61_000 + 11 * 60_000);
+        assert.deepEqual(await dCx.models(), [{ id: "gpt-d", name: "D" }]);
+        assert.equal(count(), "6");
+        assert.deepEqual(await dCx.models(), [{ id: "gpt-d", name: "D" }]);
+        assert.equal(count(), "6", "no retry within 60 s of the failed refresh");
+      } finally {
+        Date.now = realNow;
+      }
     }
 
     // Missing exe returns [] without spawning

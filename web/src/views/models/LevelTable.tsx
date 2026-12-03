@@ -3,7 +3,7 @@ import { useApp } from "../../api/AppState";
 import { useEngines } from "../../api/useEngines";
 import { Dialog } from "../../components/Dialog";
 import { LEVEL_NAMES } from "../../lib/board";
-import { LEVEL_DESCRIPTIONS, levelSkillInfo, levelUsage, nextLevels, stateBadge } from "../../lib/models";
+import { LEVEL_DESCRIPTIONS, levelDefaultModel, levelSkillInfo, levelUsage, nextLevels, stateBadge } from "../../lib/models";
 import { matchSkills, skillKb } from "../../lib/teams";
 import { ModelPicker } from "./ModelPicker";
 
@@ -26,6 +26,9 @@ export function LevelTable() {
         <h3>Zorluk → ajan</h3>
         <span className="sub">Üst ajan her göreve 1–6 arası zorluk yazar; o seviyedeki işi burada seçtiğiniz model yapar. Değişiklikler anında kaydedilir.</span>
       </div>
+      {engines.filter(e => e.state === "ready" && !e.models.length).map(e => (
+        <div className="hint lv-warn" key={e.id}>{e.label + ": Model listesi alınamadı."}</div>
+      ))}
       <div>
         {LEVELS.map(lv => {
           const slot = state.settings.team[String(lv)] ?? { engine: "agy", model: "" };
@@ -38,8 +41,8 @@ export function LevelTable() {
               <div className="seg">
                 {engines.map(e => (
                   <button key={e.id} type="button" className={slot.engine === e.id ? "on" : ""} disabled={!e.models.length}
-                    title={e.state === "ready" ? undefined : e.label + ": " + stateBadge(e.state).text}
-                    onClick={() => { if (slot.engine !== e.id) void save(lv, e.id, e.models[0].id); }}>
+                    title={e.state !== "ready" ? e.label + ": " + stateBadge(e.state).text : !e.models.length ? e.label + ": Model listesi alınamadı." : undefined}
+                    onClick={() => { const m = levelDefaultModel(e, lv); if (slot.engine !== e.id && m) void save(lv, e.id, m); }}>
                     {e.label}
                   </button>
                 ))}

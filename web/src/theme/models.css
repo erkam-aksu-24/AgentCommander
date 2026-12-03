@@ -2,5 +2,7 @@
 .seg{display:inline-flex;border:1px solid var(--line3);border-radius:4px;overflow:hidden}
 .seg button{height:30px;padding:0 11px;background:var(--bg);border:0;color:var(--mut2);font:500 11px/16px var(--sans);cursor:pointer}
 .seg button+button{border-left:1px solid var(--line3)}.seg button.on{background:rgba(99,102,241,.18);color:var(--ind2)}
+.seg button{white-space:nowrap}.seg button:disabled{opacity:.45;cursor:not-allowed}
+.sel:disabled,label.chk:has(input:disabled){opacity:.55;cursor:not-allowed}
 .stepper{display:inline-flex;align-items:center;gap:8px}.stepper b{font:600 14px/1 var(--mono);color:#fff;min-width:18px;text-align:center}
 .warnbox{border:1px solid rgba(244,63,94,.3);background:rgba(76,5,25,.15);border-radius:6px;padding:10px 12px}
