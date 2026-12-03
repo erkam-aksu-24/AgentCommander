@@ -1089,6 +1089,54 @@ try {
     assert.deepEqual(f2.json, { error: "Bilinmeyen motor" });
   });
 
+  // Engine manager-setup (E7) — fake-setup flips missing -> ok on install; real agy is missing (no spawn)
+  await test("E7", async () => {
+    const g1 = await get("/api/engines");
+    assert.equal(g1.status, 200);
+    const byId1 = new Map<string, any>(g1.json.engines.map((e: { id: string }) => [e.id, e]));
+    assert.deepEqual(byId1.get("fake-setup")?.managerSetup, { state: "missing", legacy: [] });
+    assert.equal("managerSetup" in byId1.get("fake-ready"), false, "E7 engines without managerSetup must omit the field");
+    assert.equal("managerSetup" in byId1.get("claude"), false, "E7 claude must omit managerSetup");
+    assert.equal("managerSetup" in byId1.get("codex"), false, "E7 codex must omit managerSetup");
+    assert.equal("managerSetup" in byId1.get("opencode"), false, "E7 opencode must omit managerSetup");
+    // real agy (AGY_PATH points to a non-existent file): missing without spawning
+    assert.deepEqual(byId1.get("agy")?.managerSetup, { state: "missing", legacy: [] });
+    // missing engine with managerSetup skips status() and reports missing
+    assert.deepEqual(byId1.get("fake-setup-missing")?.managerSetup, { state: "missing", legacy: [] });
+    // status() error is caught and reported as missing
+    assert.deepEqual(byId1.get("fake-setup-fail")?.managerSetup, { state: "missing", legacy: [] });
+
+    const s1 = await post("/api/engines/fake-setup/manager-setup", {});
+    assert.equal(s1.status, 200);
+    assert.equal(s1.json.id, "fake-setup");
+    assert.deepEqual(s1.json.managerSetup, { state: "ok", legacy: [] });
+
+    const g2 = await get("/api/engines");
+    assert.equal(g2.status, 200);
+    const byId2 = new Map<string, any>(g2.json.engines.map((e: { id: string }) => [e.id, e]));
+    assert.deepEqual(byId2.get("fake-setup")?.managerSetup, { state: "ok", legacy: [] });
+
+    const sNoSetup = await post("/api/engines/fake-ready/manager-setup", {});
+    assert.equal(sNoSetup.status, 409);
+    assert.deepEqual(sNoSetup.json, { error: "Bu motor ayrı bağlantı istemez" });
+
+    const sUnknown = await post("/api/engines/nope/manager-setup", {});
+    assert.equal(sUnknown.status, 404);
+    assert.deepEqual(sUnknown.json, { error: "Bilinmeyen motor" });
+
+    const sAgyMissing = await post("/api/engines/agy/manager-setup", {});
+    assert.equal(sAgyMissing.status, 409);
+    assert.deepEqual(sAgyMissing.json, { error: "Araç kurulu değil" });
+
+    const sFakeMissing = await post("/api/engines/fake-setup-missing/manager-setup", {});
+    assert.equal(sFakeMissing.status, 409);
+    assert.deepEqual(sFakeMissing.json, { error: "Araç kurulu değil" });
+
+    const sFail = await post("/api/engines/fake-setup-fail/manager-setup", {});
+    assert.equal(sFail.status, 500);
+    assert.deepEqual(sFail.json, { error: "Üst ajan bağlantısı kurulamadı" });
+  });
+
   // Z: MUST be last — shuts down the temporary server cleanly.
   await test("Z", async () => {
     const st = await get("/api/state");

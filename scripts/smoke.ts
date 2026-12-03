@@ -89,6 +89,10 @@ else {
   assert.match(r.t, /Level 1 \(Çok basit\)/);
   assert.match(r.t, /claude:haiku/);
 }
+r = await call(cc, "collab_list_models", { engine: "claude" });
+assert.ok(!r.isError && /claude:haiku/.test(r.t) && !/# Team/.test(r.t), "collab_list_models engine=claude: " + r.t);
+r = await call(cc, "collab_list_models", { engine: "nope" });
+assert.ok(r.isError && /claude/.test(r.t) && /agy/.test(r.t) && /codex/.test(r.t) && /opencode/.test(r.t), "unknown engine rejected: " + r.t);
 r = await call(cc, "collab_create_task", { title: "Tiny edit", level: 2, priority: "low" });
 assert.ok(!r.isError && /level: 2/.test(r.t), "level should be stored: " + r.t);
 r = await call(cc, "collab_create_task", { title: "Second", level: 3, dependsOn: [999] });
@@ -635,12 +639,8 @@ await scoped.close();
 {
   const { spawn } = await import("node:child_process");
   const { getEngine, setEnginesForTest } = await import("../dist/engines/index.js");
-  const disp = await import("../dist/dispatcher.js") as Record<string, unknown>;
+  const { startPlan, startInterviewTurn, managerActive, collabEnv, resetManagerBackoffForTest } = await import("../dist/dispatcher.js");
   const { COLLAB_DIR } = await import("../dist/store.js");
-  const startPlan = disp.startPlan as (projectName: string) => Promise<{ ok: boolean; error?: string }>;
-  const startInterviewTurn = disp.startInterviewTurn as (projectName: string) => Promise<{ ok: boolean; error?: string }>;
-  const managerActive = disp.managerActive as () => boolean;
-  const collabEnv = disp.collabEnv as (o: { role: "worker" | "manager"; agent: string; project?: string; chat?: boolean }) => Record<string, string>;
 
   const dispProj = path.join(dir, "disp-proj");
   mkdirSync(dispProj, { recursive: true });
@@ -670,6 +670,7 @@ await scoped.close();
   const realCodex = getEngine("codex")!;
   const realClaude = getEngine("claude")!;
   const realOpencode = getEngine("opencode")!;
+  const prevSettings = await read(st => st.settings.get());
 
   try {
     // 1. agy manager with missing setup fails before spawning with the Turkish setup message
@@ -843,6 +844,57 @@ await scoped.close();
     assert.deepEqual(JSON.parse(readFileSync(reqIv.agySettings!, "utf8")), {
       permissions: { deny: ["write_file(*)", "command(*)", "mcp(collab/*)"] }
     });
+  } finally {
+    setEnginesForTest(null);
+    resetManagerBackoffForTest();
+    await write("smoke", undefined, st => { st.settings.set(prevSettings); });
+  }
+}
+
+// Task 5 (opencode-any-manager): modelsReport summary for 50+ model engines and per-engine full list
+{
+  const { getEngine, setEnginesForTest } = await import("../dist/engines/index.js");
+  const { defaultSettings } = await import("../dist/store.js");
+  const { modelsReport } = await import("../dist/models.js");
+  assert.equal(typeof modelsReport, "function", "modelsReport must be exported from src/models.ts");
+
+  const models60 = Array.from({ length: 60 }, (_, i) => ({ id: `m-${i}`, name: `Model ${i}` }));
+  const models49 = Array.from({ length: 49 }, (_, i) => ({ id: `s-${i}`, name: `Small ${i}` }));
+  const models50 = Array.from({ length: 50 }, (_, i) => ({ id: `b-${i}`, name: `Boundary ${i}` }));
+  const realClaude = getEngine("claude")!;
+  const realOpencode = getEngine("opencode")!;
+  try {
+    setEnginesForTest([
+      realClaude,
+      { ...realOpencode, id: "fake60", label: "Fake60" },
+      { ...realOpencode, id: "fake49", label: "Fake49" },
+      { ...realOpencode, id: "fake50", label: "Fake50" }
+    ]);
+    const s = defaultSettings();
+    s.team["2"] = { engine: "fake60", model: "m-7" };
+    s.team["3"] = { engine: "fake60", model: "m-15#high" };
+    s.manager = { engine: "fake60", model: "m-42" };
+
+    const rep = modelsReport({ fake60: models60 }, s);
+    const fake60Lines = rep.split("\n").filter(l => l.startsWith("- fake60:"));
+    assert.equal(fake60Lines.length, 3, "only team + manager used models are listed for 60-model engine: " + fake60Lines.join(" | "));
+    assert.ok(rep.includes("- fake60:m-7 - Model 7 (Fake60)"), "team level model listed");
+    assert.ok(rep.includes("- fake60:m-15 - Model 15 (Fake60)"), "team level model with effort suffix matched");
+    assert.ok(rep.includes("- fake60:m-42 - Model 42 (Fake60)"), "manager model listed");
+    assert.ok(rep.includes('- Fake60: 60 models; call collab_list_models with engine: "fake60" for the full list'), "summary line matches exact wording");
+    assert.ok(rep.includes("# Team") && rep.includes("(agy models could not be listed") && rep.includes("Set level (1-6) in collab_create_task"), "keeps team table, agy notice, and closing hint");
+
+    const boundary = modelsReport({ fake49: models49, fake50: models50 }, defaultSettings());
+    assert.equal(boundary.split("\n").filter(l => l.startsWith("- fake49:")).length, 49, "49 models listed in full");
+    assert.ok(!boundary.includes("49 models;"), "no summary for <50 models");
+    assert.equal(boundary.split("\n").filter(l => l.startsWith("- fake50:")).length, 0, "50 models summarized when none used");
+    assert.ok(boundary.includes('- Fake50: 50 models; call collab_list_models with engine: "fake50" for the full list'), "50 models triggers summary");
+
+    const full = modelsReport({ fake60: models60, claude: [{ id: "sonnet", name: "Claude Sonnet" }] }, s, "fake60");
+    assert.equal(full.split("\n").filter(l => l.startsWith("- fake60:")).length, 60, "engine filter returns all 60 lines");
+    assert.ok(!full.includes("60 models;"), "engine filter omits summary line");
+    assert.ok(!full.includes("claude:sonnet"), "engine filter returns only requested engine");
+    assert.ok(!full.includes("# Team"), "engine filter returns only the model list");
   } finally {
     setEnginesForTest(null);
   }

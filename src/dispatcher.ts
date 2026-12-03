@@ -37,6 +37,7 @@ interface Handle { child: ChildProcess; kind: NonNullable<Run["kind"]>; taskId: 
 const handles = new Map<number, Handle>(); // by run id
 const reviewAttempts = new Map<number, number>(); // task id → automatic reviews that left it in `review`
 let managerBackoffUntil = 0;
+export function resetManagerBackoffForTest() { managerBackoffUntil = 0; }
 
 export const isRunning = (runId: number) => handles.has(runId);
 export const managerActive = () => [...handles.values()].some(h => h.kind !== "worker");

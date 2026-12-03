@@ -1376,19 +1376,8 @@ if (!process.argv.includes("--capture")) {
   console.error("Manager engine routing smoke passed");
 
   // Task 4 (opencode-any-manager): collabEnv, managerSetupError, managerSandboxNote, agy manager/interview engineArgs
-  const dispMod = await import("../dist/dispatcher.js") as Record<string, unknown>;
+  const { collabEnv, managerSetupError, managerSandboxNote, engineArgs } = await import("../dist/dispatcher.js");
   const { COLLAB_DIR } = await import("../dist/store.js");
-  assert.equal(typeof dispMod.collabEnv, "function", "collabEnv must be exported from dispatcher.ts");
-  assert.equal(typeof dispMod.managerSetupError, "function", "managerSetupError must be exported from dispatcher.ts");
-  assert.equal(typeof dispMod.managerSandboxNote, "function", "managerSandboxNote must be exported from dispatcher.ts");
-  const collabEnv = dispMod.collabEnv as (o: { role: "worker" | "manager"; agent: string; project?: string; chat?: boolean }) => Record<string, string>;
-  const managerSetupError = dispMod.managerSetupError as (engine: string) => Promise<string | null>;
-  const managerSandboxNote = dispMod.managerSandboxNote as (dirs: string[]) => string;
-  const engineArgs = dispMod.engineArgs as (
-    r: { engine: string; model: string }, prompt: string, permission: "edits" | "sandbox" | "full",
-    manager?: { mcpConfig: string; addDirs: string[]; commands: string[]; context7?: boolean; figma?: boolean },
-    addDirs?: string[], ctx7?: unknown, agySettings?: string, interview?: { schema: string }
-  ) => { args: string[]; stdin?: string };
 
   assert.deepEqual(
     collabEnv({ role: "worker", agent: "gemini-x" }),

@@ -14,8 +14,9 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod/v4";
-import { COLLAB_DIR, depsCreateCycle, TASK_STATUSES, LEVELS, LEVEL_LABELS, type Message, type Task } from "./store.js";
-import { knownModels, allQualified, parseQualified, validModel } from "./models.js";
+import { COLLAB_DIR, depsCreateCycle, TASK_STATUSES, type Message, type ModelInfo, type Task } from "./store.js";
+import { knownModels, modelsReport, parseQualified, validModel } from "./models.js";
+import { getEngine, listEngines } from "./engines/index.js";
 import { readSkillContent, MAX_SKILLS_PER_TASK } from "./skills.js";
 import { addMessage, inboxFor, projectForSender, unreadFor } from "./chat.js";
 import type { Store } from "./db/api.js";
@@ -365,22 +366,23 @@ If it returns "Nothing new", simply call it again.`,
   server.registerTool("collab_list_models", {
     title: "Show the team",
     description:
-      `Shows who does the work at each difficulty level 1-6 (the team table the user configured in the dashboard), the manager model, and every model that can be used on each registered engine (e.g. Antigravity, Claude Code, Codex), with qualified <engine>:<model> ids. Call it before planning so you rate tasks sensibly: lower levels run on cheaper models.`,
-    inputSchema: z.strictObject({ refresh: z.boolean().default(false).describe("Re-query every engine's model list instead of using the cache") }),
+      `Shows who does the work at each difficulty level 1-6 (the team table the user configured in the dashboard), the manager model, and models for each registered engine (e.g. Antigravity, Claude Code, Codex, OpenCode), with qualified <engine>:<model> ids. Engines with 50 or more models are summarized (only models used in the team table or manager are listed); pass engine="<id>" to get the full model list for one engine. Call it before planning so you rate tasks sensibly: lower levels run on cheaper models.`,
+    inputSchema: z.strictObject({
+      refresh: z.boolean().default(false).describe("Re-query model list(s) instead of using the cache"),
+      engine: z.string().max(40).optional().describe("Engine id (e.g. 'opencode') to return that engine's full model list")
+    }),
     annotations: { ...RO, openWorldHint: true }
-  }, async ({ refresh }) => {
+  }, async ({ refresh, engine }) => {
+    if (engine !== undefined) {
+      const adapter = getEngine(engine);
+      if (!adapter) return fail(`Unknown engine "${engine}". Known engines: ${listEngines().map(e => e.id).join(", ")}.`);
+      const list = await adapter.models(refresh).catch((): ModelInfo[] => []);
+      const settings = await read(st => st.settings.get());
+      return text(modelsReport({ [engine]: list }, settings, engine));
+    }
     const known = await knownModels(refresh);
     const settings = await read(st => st.settings.get());
-    const all = allQualified(known);
-    return text([
-      "# Team (difficulty level -> engine / model)",
-      ...LEVELS.map(l => { const t = settings.team[String(l)]; return `- Level ${l} (${LEVEL_LABELS[l]}): ${t ? `${t.engine} / ${t.model}` : "unset"}`; }),
-      `Manager (you): ${settings.manager.engine} / ${settings.manager.model}. Parallel workers: ${settings.parallel}.`, "",
-      `# Models you may name in collab_create_task model= (${all.length})`,
-      ...all.map(m => `- ${m.id} - ${m.name}`),
-      ...((known.agy?.length ?? 0) ? [] : ["", "(agy models could not be listed: is the Antigravity CLI installed and signed in?)"]),
-      "", "Set level (1-6) in collab_create_task; set model only to override."
-    ].join("\n"));
+    return text(modelsReport(known, settings));
   });
 
   server.registerTool("collab_list_skills", {
