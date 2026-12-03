@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { ApiState, Profile, Run, Skill, Task } from "../api/types";
-import { claudeBaseOptions, claudeLabel, defaultModel, EFFORT_OPTIONS, joinClaude, levelModelOptions, levelSkillInfo, levelUsage, nextLevels, profileBody, runKindTag, runLabel, splitAlias, splitList } from "./models";
+import type { ApiState, EngineView, Profile, Run, Skill, Task } from "../api/types";
+import { effortOptions, engineLabel, engineModelOptions, joinModel, levelDefaultModel, levelSkillInfo, levelUsage, managerDefaultModel, managerEngines, nextLevels, profileBody, runKindTag, runLabel, splitList, splitModel, stateBadge } from "./models";
 
 function stateWith(partial: Record<string, unknown>): ApiState {
   return {
     nextMessageId: 1, nextTaskId: 1, messages: [], tasks: [], notes: {}, locks: {}, agents: {}, cursors: {},
     profiles: {}, skills: {}, projects: {}, teams: {}, runs: [], nextRunId: 1,
-    settings: { manager: { model: "opus" }, parallel: 2, paused: false },
+    settings: { manager: { engine: "claude", model: "opus" }, parallel: 2, paused: false },
     dir: "", me: "you", displayName: "You", version: "1", buildId: 1, cpu: 0, now: Date.now(), running: [], managerBusy: false,
     ...partial,
   } as unknown as ApiState;
@@ -15,6 +15,15 @@ function stateWith(partial: Record<string, unknown>): ApiState {
 const tk = (id: number, status: Task["status"], level?: number, title = ""): Task => ({ id, status, level, title }) as Task;
 const sk = (name: string, size: number, extra: Partial<Skill> = {}): Skill => ({ name, size, global: false, ...extra }) as Skill;
 const run = (partial: Partial<Run>): Run => ({ id: 1, ...partial }) as Run;
+const view = (id: string, over: Partial<EngineView>): EngineView => ({
+  id, label: id, state: "ready", installHint: "", efforts: [], effortSep: null, canManage: false, permissions: [], models: [], ...over,
+});
+const claudeView = view("claude", {
+  label: "Claude Code", efforts: ["low", "high", "xhigh"], effortSep: "-", canManage: true,
+  models: [{ id: "haiku", name: "Claude Haiku" }, { id: "haiku-low", name: "Claude Haiku (Low)" }, { id: "opus", name: "Claude Opus" }, { id: "opus-high", name: "Claude Opus (High)" }],
+});
+const codexView = view("codex", { label: "Codex", efforts: ["low", "high"], effortSep: "@", canManage: true, models: [{ id: "gpt-5.5", name: "GPT-5.5" }, { id: "gpt-5.4", name: "GPT-5.4" }] });
+const agyView = view("agy", { label: "Antigravity", models: [{ id: "gemini-x", name: "Gemini X" }] });
 
 const s = stateWith({
   tasks: [tk(1, "todo", 2), tk(2, "done", 2), tk(3, "todo"), tk(7, "todo", 4, "Login")],
@@ -27,42 +36,65 @@ const s = stateWith({
 });
 
 describe("models helpers", () => {
-  it("splitAlias / joinClaude", () => {
-    expect(splitAlias("opus-high")).toEqual({ base: "opus", effort: "high" });
-    expect(splitAlias("sonnet")).toEqual({ base: "sonnet", effort: "" });
-    expect(splitAlias("weird-name")).toEqual({ base: "weird-name", effort: "" });
-    expect(joinClaude("opus", "xhigh")).toBe("opus-xhigh");
-    expect(joinClaude("haiku", "")).toBe("haiku");
+  it("splitModel / joinModel follow the engine's effort separator", () => {
+    expect(splitModel("gpt-5.5@high", codexView)).toEqual({ base: "gpt-5.5", effort: "high" });
+    expect(splitModel("gpt-5.5", codexView)).toEqual({ base: "gpt-5.5", effort: "" });
+    expect(splitModel("bad@model@high", codexView)).toEqual({ base: "bad@model@high", effort: "" });
+    expect(splitModel("opus-xhigh", claudeView)).toEqual({ base: "opus", effort: "xhigh" });
+    expect(splitModel("weird-name", claudeView)).toEqual({ base: "weird-name", effort: "" });
+    expect(splitModel("-high", claudeView)).toEqual({ base: "-high", effort: "" });
+    expect(splitModel("m-very-high", view("x", { efforts: ["high", "very-high"], effortSep: "-" }))).toEqual({ base: "m", effort: "very-high" });
+    expect(splitModel("gemini-x-high", agyView)).toEqual({ base: "gemini-x-high", effort: "" });
+    expect(joinModel("opus", "", claudeView)).toBe("opus");
+    expect(joinModel("opus", "high", claudeView)).toBe("opus-high");
+    expect(joinModel("gpt-5.5", "low", codexView)).toBe("gpt-5.5@low");
+    expect(joinModel("gemini-x", "high", agyView)).toBe("gemini-x");
   });
-  it("claudeBaseOptions", () => {
-    expect(claudeBaseOptions(["haiku", "haiku-low", "sonnet", "sonnet-max", "opus", "opus-high"], "opus-high")).toEqual(["haiku", "sonnet", "opus"]);
-    expect(claudeBaseOptions(["haiku", "opus"], "fable-high")).toEqual(["haiku", "opus", "fable"]);
-    expect(EFFORT_OPTIONS.map(o => o.id)).toEqual(["", "low", "medium", "high", "xhigh", "max"]);
+  it("engineModelOptions lists base models and keeps an unknown current one", () => {
+    expect(engineModelOptions(claudeView, "opus-high")).toEqual([{ id: "haiku", name: "Claude Haiku" }, { id: "opus", name: "Claude Opus" }]);
+    const opts = engineModelOptions(claudeView, "opus-weird");
+    expect(opts[opts.length - 1]).toEqual({ id: "opus-weird", name: "opus-weird" });
+    const customEffortOpts = engineModelOptions(claudeView, "fable-high");
+    expect(customEffortOpts[customEffortOpts.length - 1]).toEqual({ id: "fable", name: "fable" });
+    expect(engineModelOptions(agyView, "")).toEqual(agyView.models);
+    expect(engineModelOptions(view("agy", {}), "gemini-3.8-flash-low")).toEqual([{ id: "gemini-3.8-flash-low", name: "gemini-3.8-flash-low" }]);
+    expect(engineModelOptions(codexView, "gpt-5.4@high").map(o => o.id)).toEqual(["gpt-5.5", "gpt-5.4"]);
   });
-  it("claudeLabel", () => {
-    expect(claudeLabel("opus-high")).toBe("Claude Opus (High)");
-    expect(claudeLabel("sonnet")).toBe("Claude Sonnet");
-    expect(claudeLabel("haiku-xhigh")).toBe("Claude Haiku (XHigh)");
-    expect(claudeLabel("weird_name")).toBe("Claude weird_name");
+  it("levelDefaultModel / managerDefaultModel prefer the engine's declared default when it is usable", () => {
+    const claudeDefaults = { levels: { 1: "haiku-low", 3: "sonnet-medium", 6: "opus-xhigh" }, manager: "sonnet" };
+    const cl = { ...claudeView, defaults: claudeDefaults };
+    expect(levelDefaultModel(cl, 6)).toBe("opus-xhigh");                 // base "opus" is listed; the effort comes with the default
+    expect(levelDefaultModel(cl, 1)).toBe("haiku-low");
+    expect(levelDefaultModel(cl, 3)).toBe("haiku");                      // base "sonnet" not listed -> first model
+    expect(levelDefaultModel(cl, 4)).toBe("haiku");                      // no default for the level -> first model
+    expect(managerDefaultModel(cl)).toBe("haiku");
+    const clFull = { ...cl, models: [...cl.models, { id: "sonnet", name: "Claude Sonnet" }] };
+    expect(managerDefaultModel(clFull)).toBe("sonnet");
+    const ag = { ...agyView, defaults: { levels: { 6: "gemini-4-neon-xhigh", 2: "bad id" } } };
+    expect(levelDefaultModel(ag, 6)).toBe("gemini-x");                   // not listed -> first model
+    expect(levelDefaultModel({ ...ag, models: [...ag.models, { id: "gemini-4-neon-xhigh", name: "Neon" }] }, 6)).toBe("gemini-4-neon-xhigh");
+    expect(levelDefaultModel({ ...ag, models: [] }, 6)).toBe("gemini-4-neon-xhigh"); // empty list: a well-formed default is used
+    expect(levelDefaultModel({ ...ag, models: [] }, 2)).toBeUndefined();          // empty list and a malformed default
+    expect(levelDefaultModel({ ...ag, models: [] }, 1)).toBeUndefined();          // empty list and no default
+    expect(managerDefaultModel(ag)).toBe("gemini-x");
+    expect(levelDefaultModel(codexView, 5)).toBe("gpt-5.5");             // no defaults declared -> first model
+    expect(managerDefaultModel(codexView)).toBe("gpt-5.5");
   });
-  it("defaultModel", () => {
-    expect(defaultModel("claude", 5, [])).toBe("opus-high");
-    expect(defaultModel("claude", 9, [])).toBe("sonnet");
-    expect(defaultModel("agy", 1, [])).toBe("gemini-3.8-flash-low");
-    expect(defaultModel("agy", 1, [{ id: "x" }, { id: "gemini-3.8-flash-low" }])).toBe("gemini-3.8-flash-low");
-    expect(defaultModel("agy", 1, [{ id: "x" }, { id: "y" }])).toBe("x");
+  it("effortOptions", () => {
+    expect(effortOptions(claudeView).map(o => o.id)).toEqual(["", "low", "high", "xhigh"]);
+    expect(effortOptions(claudeView)[3].label).toBe("XHigh efor");
+    expect(effortOptions(agyView)).toEqual([]);
   });
-  it("levelModelOptions keeps an unknown current agy model", () => {
-    expect(levelModelOptions("agy", "old-id", [{ id: "a", name: "A" }], [])).toEqual([{ id: "a", name: "A" }, { id: "old-id", name: "old-id" }]);
-    expect(levelModelOptions("agy", "a", [{ id: "a", name: "A" }], [])).toEqual([{ id: "a", name: "A" }]);
-    expect(levelModelOptions("claude", "opus", [], ["opus", "opus-high"])).toEqual([{ id: "opus", name: "Claude Opus" }, { id: "opus-high", name: "Claude Opus (High)" }]);
-  });
-  it("levelModelOptions keeps a current claude alias missing from the list", () => {
-    const opts = levelModelOptions("claude", "sonnet-high", [], ["haiku", "sonnet", "opus"]);
-    expect(opts).toHaveLength(4);
-    expect(opts[opts.length - 1]).toEqual({ id: "sonnet-high", name: "Claude Sonnet (High)" });
-    expect(levelModelOptions("claude", "sonnet", [], ["haiku", "sonnet", "opus"])).toHaveLength(3);
-    expect(levelModelOptions("claude", "", [], ["haiku", "sonnet", "opus"])).toHaveLength(3);
+  it("managerEngines, engineLabel and stateBadge", () => {
+    const all = [agyView, claudeView, codexView];
+    expect(managerEngines(all).map(e => e.id)).toEqual(["claude", "codex"]);
+    expect(engineLabel(all, "claude")).toBe("Claude Code");
+    expect(engineLabel(all, undefined)).toBe("Antigravity");
+    expect(engineLabel([], "codex")).toBe("codex");
+    expect(engineLabel([], undefined)).toBe("agy");
+    expect(stateBadge("missing")).toEqual({ text: "Kurulu değil", cls: "bad" });
+    expect(stateBadge("logged-out")).toEqual({ text: "Giriş gerekli", cls: "warn" });
+    expect(stateBadge("ready")).toEqual({ text: "Hazır", cls: "ok" });
   });
   it("levelUsage and levelSkillInfo", () => {
     expect(levelUsage(s, 2)).toEqual({ open: 1, total: 2, skills: 2 });

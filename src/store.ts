@@ -16,15 +16,15 @@ export const TASK_STATUSES = ["todo", "in_progress", "review", "blocked", "done"
 /** Task difficulty 1 (trivial) … 6 (hardest). The manager rates each task; settings.team maps a level to an engine + model. */
 export const LEVELS = [1, 2, 3, 4, 5, 6] as const;
 export const LEVEL_LABELS: Record<number, string> = { 1: "Çok basit", 2: "Basit", 3: "Orta", 4: "Zor", 5: "Çok zor", 6: "En zor" };
-export type Engine = "agy" | "claude";
+export type Engine = string;
 export type Permission = "edits" | "sandbox" | "full";
 export interface ModelInfo { id: string; name: string }
-/** Who does the work for a level: the Antigravity CLI (any `agy models` id) or Claude Code headless (alias haiku | sonnet | opus, optionally "-<effort>", e.g. "opus-high"). */
+/** Who does the work for a level: a registered engine id ("agy", "claude", "codex", ...) and a model id in that engine's own format (e.g. "opus-high", "gpt-5.5@high"). */
 export interface TeamSlot { engine: Engine; model: string }
 export interface Settings {
   team: Record<string, TeamSlot>; // keys "1".."6"
-  /** The top agent (Claude Code, headless) that plans projects and reviews finished work. */
-  manager: { model: string };
+  /** The top agent (headless, on an engine that can manage) that plans projects and reviews finished work. Old saved `{ model }` reads as engine "claude". */
+  manager: { engine: Engine; model: string };
   parallel: number; // how many worker runs may run at once
   autoReview: boolean; // start a manager review run when tasks reach `review`
   worktrees: boolean; // run each task of a git project in its own worktree/branch
@@ -59,11 +59,11 @@ export const defaultSettings = (): Settings => ({
     "5": { engine: "agy", model: "gemini-4-neon-xhigh" },
     "6": { engine: "claude", model: "opus-xhigh" }
   },
-  manager: { model: "sonnet" }, parallel: 2, autoReview: true, worktrees: true, permission: "sandbox", paused: false, context7: false, language: "tr", managerCommands: ["git", "dotnet", "npm", "node", "python", "pytest", "go", "cargo"], models: []
+  manager: { engine: "claude", model: "sonnet" }, parallel: 2, autoReview: true, worktrees: true, permission: "sandbox", paused: false, context7: false, language: "tr", managerCommands: ["git", "dotnet", "npm", "node", "python", "pytest", "go", "cargo"], models: []
 });
 export interface Task {
   id: number; title: string; description: string; status: TaskStatus; project?: string; priority?: "low" | "medium" | "high" | "critical";
-  /** Manager's difficulty rating 1–6 → engine/model via settings.team. `model` ("agy:<id>" or "claude:<alias>") overrides it. */
+  /** Manager's difficulty rating 1–6 → engine/model via settings.team. `model` ("<engine>:<model>", e.g. "claude:opus-high") overrides it. */
   level?: number; model?: string; dependsOn?: number[]; skills?: string[];
   /** Name of the team (state.teams) that does this task; it supplies skills, instructions, start order and the bridge to other teams. */
   team?: string;

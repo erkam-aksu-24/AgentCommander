@@ -1,45 +1,80 @@
-import type { ApiState, Profile, Run } from "../api/types";
-import type { ModelOption } from "../api/useModelCatalog";
+import type { ApiState, EngineView, Profile, Run } from "../api/types";
+import type { ModelOption } from "../api/useModels";
+import { MODEL_ID_RE } from "../../../src/engines/types";
 
 const EFFORT_LABEL: Record<string, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "XHigh", max: "Max" };
 
-/** Effort choices for a Claude model; "" = the model's default effort. */
-export const EFFORT_OPTIONS: { id: string; label: string }[] = [
-  { id: "", label: "Varsayılan efor" },
-  ...Object.entries(EFFORT_LABEL).map(([id, label]) => ({ id, label: label + " efor" })),
-];
-
-/** "opus-high" -> { base: "opus", effort: "high" }; an alias without a known effort suffix is all base. */
-export function splitAlias(alias: string): { base: string; effort: string } {
-  const m = /^(.+)-(low|medium|high|xhigh|max)$/.exec(alias);
-  return m ? { base: m[1], effort: m[2] } : { base: alias, effort: "" };
+/** "opus-high" / "gpt-5.5@high" -> base + effort, using the engine's separator; an id without a known effort suffix is all base. */
+export function splitModel(id: string, eng: EngineView): { base: string; effort: string } {
+  const sep = eng.effortSep ?? "";
+  if (!sep) return { base: id, effort: "" };
+  const effort = [...eng.efforts]
+    .sort((a, b) => b.length - a.length)
+    .find(e => e.length > 0 && id.endsWith(sep + e) && id.length > sep.length + e.length);
+  if (!effort) return { base: id, effort: "" };
+  const base = id.slice(0, -(sep.length + effort.length));
+  return sep === "@" && base.includes("@") ? { base: id, effort: "" } : { base, effort };
 }
 
-export function joinClaude(base: string, effort: string): string {
-  return effort ? base + "-" + effort : base;
+/** Inverse of splitModel; an engine without an effort separator ignores the effort. */
+export function joinModel(base: string, effort: string, eng: EngineView): string {
+  return eng.effortSep && effort ? base + eng.effortSep + effort : base;
 }
 
-/** The distinct base models (haiku, sonnet, opus…) of the catalog; the current one stays selectable. */
-export function claudeBaseOptions(catalog: string[], current: string): string[] {
-  const bases = [...new Set(catalog.map(a => splitAlias(a).base))];
-  const cur = splitAlias(current).base;
-  return bases.includes(cur) ? bases : [...bases, cur];
+/** The distinct base models of an engine; the current one stays selectable when it is not listed. */
+export function engineModelOptions(eng: EngineView, current: string): ModelOption[] {
+  const bases = [...new Set(eng.models.map(m => splitModel(m.id, eng).base))];
+  const cur = splitModel(current, eng).base;
+  if (cur && !bases.includes(cur)) bases.push(cur);
+  return bases.map(id => ({ id, name: eng.models.find(m => m.id === id)?.name ?? id }));
 }
 
-/** "opus-high" -> "Claude Opus (High)"; an alias that does not fit the pattern is kept as is. */
-export function claudeLabel(alias: string): string {
-  const m = /^([a-z]+)(?:-(low|medium|high|xhigh|max))?$/.exec(alias);
-  if (!m) return "Claude " + alias;
-  return "Claude " + m[1].charAt(0).toUpperCase() + m[1].slice(1) + (m[2] ? " (" + EFFORT_LABEL[m[2]] + ")" : "");
+/** Effort choices of an engine; "" = the model's default effort. Empty when the engine has no effort setting. */
+export function effortOptions(eng: EngineView): { id: string; label: string }[] {
+  if (!eng.effortSep || !eng.efforts.length) return [];
+  return [{ id: "", label: "Varsayılan efor" }, ...eng.efforts.map(e => ({ id: e, label: (EFFORT_LABEL[e] ?? e) + " efor" }))];
 }
 
-export const DEF_AGY: Record<number, string> = {
-  1: "gemini-3.8-flash-low", 2: "gemini-3.8-flash-medium", 3: "gemini-4-hydrogen-high",
-  4: "gemini-4-neon-high", 5: "gemini-4-neon-xhigh", 6: "gemini-4-neon-xhigh",
-};
-export const DEF_CLAUDE: Record<number, string> = {
-  1: "haiku-low", 2: "haiku-medium", 3: "sonnet-medium", 4: "sonnet-high", 5: "opus-high", 6: "opus-xhigh",
-};
+/** `want` when its base model is listed (or the list is empty and the id is well formed), else the engine's first model. */
+function usableDefault(eng: EngineView, want: string | undefined): string | undefined {
+  if (want) {
+    const base = splitModel(want, eng).base;
+    if (eng.models.length ? eng.models.some(m => splitModel(m.id, eng).base === base) : MODEL_ID_RE.test(base)) return want;
+  }
+  return eng.models[0]?.id;
+}
+
+/** The model a level gets when it switches to `eng`: the engine's default for that level if usable, else its first model. */
+export function levelDefaultModel(eng: EngineView, level: number): string | undefined {
+  return usableDefault(eng, eng.defaults?.levels?.[level]);
+}
+
+/** The model the manager gets when it switches to `eng`: the engine's manager default if usable, else its first model. */
+export function managerDefaultModel(eng: EngineView): string | undefined {
+  return usableDefault(eng, eng.defaults?.manager);
+}
+
+export function managerEngines(list: EngineView[]): EngineView[] {
+  return list.filter(e => e.canManage);
+}
+
+/** Display label of an engine from `/api/engines`, falling back to its id (legacy runs without `engine` are "agy"). */
+export function engineLabel(list: EngineView[], id: string | undefined): string {
+  const key = id || "agy";
+  return list.find(e => e.id === key)?.label ?? key;
+}
+
+const BADGES = {
+  missing: { text: "Kurulu değil", cls: "bad" },
+  "logged-out": { text: "Giriş gerekli", cls: "warn" },
+  ready: { text: "Hazır", cls: "ok" },
+} as const;
+
+/** Badge text and its `.bd` modifier class for an engine state. */
+export function stateBadge(state: EngineView["state"]): (typeof BADGES)[EngineView["state"]] {
+  return BADGES[state];
+}
+
 export const LEVEL_DESCRIPTIONS: Record<number, string> = {
   1: "Yeniden adlandırma, tek satır, metin",
   2: "Küçük bir fonksiyon veya dosya",
@@ -48,21 +83,6 @@ export const LEVEL_DESCRIPTIONS: Record<number, string> = {
   5: "Mimari, eşzamanlılık, güvenlik, performans",
   6: "Açık uçlu tasarım, derin yeniden yapılandırma",
 };
-
-export function defaultModel(engine: "agy" | "claude", level: number, agy: { id: string }[]): string {
-  if (engine === "claude") return DEF_CLAUDE[level] ?? "sonnet";
-  const want = DEF_AGY[level];
-  return agy.some(m => m.id === want) || !agy.length ? want : agy[0].id;
-}
-
-/** Choices for a level's model select; a current model missing from the list stays selectable. */
-export function levelModelOptions(engine: "agy" | "claude", current: string, agy: ModelOption[], claude: string[]): ModelOption[] {
-  if (engine === "claude") {
-    const ids = !current || claude.includes(current) ? claude : [...claude, current];
-    return ids.map(id => ({ id, name: claudeLabel(id) }));
-  }
-  return agy.some(m => m.id === current) ? agy : [...agy, { id: current, name: current }];
-}
 
 export function levelUsage(s: ApiState, level: number): { open: number; total: number; skills: number } {
   const ts = s.tasks.filter(t => (t.level || 3) === level);

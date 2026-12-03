@@ -1,21 +1,21 @@
 import { useState } from "react";
 import { useApp } from "../../api/AppState";
-import { useModelCatalog } from "../../api/useModelCatalog";
+import { useEngines } from "../../api/useEngines";
 import { Dialog } from "../../components/Dialog";
 import { LEVEL_NAMES } from "../../lib/board";
-import { DEF_AGY, EFFORT_OPTIONS, LEVEL_DESCRIPTIONS, claudeBaseOptions, claudeLabel, defaultModel, joinClaude, levelModelOptions, levelSkillInfo, levelUsage, nextLevels, splitAlias } from "../../lib/models";
+import { LEVEL_DESCRIPTIONS, levelDefaultModel, levelSkillInfo, levelUsage, nextLevels, stateBadge } from "../../lib/models";
 import { matchSkills, skillKb } from "../../lib/teams";
+import { ModelPicker } from "./ModelPicker";
 
 const LEVELS = [1, 2, 3, 4, 5, 6];
-type Engine = "agy" | "claude";
 
 export function LevelTable() {
   const { state, act } = useApp();
-  const cat = useModelCatalog();
+  const { engines } = useEngines();
   const [skillsLevel, setSkillsLevel] = useState<number | null>(null);
   if (!state) return null;
 
-  async function save(level: number, engine: Engine, model: string) {
+  async function save(level: number, engine: string, model: string) {
     const r = await act("/api/settings", { team: { [String(level)]: { engine, model } } });
     if (r?.warning) alert(r.warning);
   }
@@ -26,43 +26,30 @@ export function LevelTable() {
         <h3>Zorluk → ajan</h3>
         <span className="sub">Üst ajan her göreve 1–6 arası zorluk yazar; o seviyedeki işi burada seçtiğiniz model yapar. Değişiklikler anında kaydedilir.</span>
       </div>
+      {engines.filter(e => e.state === "ready" && !e.models.length).map(e => (
+        <div className="hint lv-warn" key={e.id}>{e.label + ": Model listesi alınamadı."}</div>
+      ))}
       <div>
-        {cat.loaded && cat.agy.length === 0 && (
-          <div className="warnbox lv-warn">Antigravity model listesi alınamadı: agy kurulu ve giriş yapılmış mı? Terminalde agy models deneyin. Claude modelleri yine seçilebilir.</div>
-        )}
         {LEVELS.map(lv => {
-          const slot = state.settings.team[String(lv)] ?? { engine: "agy" as const, model: DEF_AGY[lv] };
+          const slot = state.settings.team[String(lv)] ?? { engine: "agy", model: "" };
           const use = levelUsage(state, lv);
-          const opts = levelModelOptions(slot.engine, slot.model, cat.agy, cat.claude);
+          const curEng = engines.find(e => e.id === slot.engine);
           return (
             <div className="tm-row" key={lv}>
               <div className={"lvbadge lv-" + lv}>{lv}</div>
               <div className="nm"><b>{LEVEL_NAMES[lv]}</b><span>{LEVEL_DESCRIPTIONS[lv]}</span></div>
               <div className="seg">
-                {(["agy", "claude"] as const).map(e => (
-                  <button key={e} type="button" className={slot.engine === e ? "on" : ""}
-                    onClick={() => { if (slot.engine !== e) void save(lv, e, defaultModel(e, lv, cat.agy)); }}>
-                    {e === "agy" ? "Antigravity" : "Claude"}
+                {engines.map(e => (
+                  <button key={e.id} type="button" className={slot.engine === e.id ? "on" : ""} disabled={!e.models.length}
+                    title={e.state !== "ready" ? e.label + ": " + stateBadge(e.state).text : !e.models.length ? e.label + ": Model listesi alınamadı." : undefined}
+                    onClick={() => { const m = levelDefaultModel(e, lv); if (slot.engine !== e.id && m) void save(lv, e.id, m); }}>
+                    {e.label}
                   </button>
                 ))}
+                {!curEng && <button type="button" className="on" disabled>{slot.engine}</button>}
               </div>
-              {slot.engine === "claude" ? (() => {
-                const { base, effort } = splitAlias(slot.model);
-                return (
-                  <div className="lv-model">
-                    <select className="sel" value={base} onChange={e => void save(lv, "claude", joinClaude(e.target.value, effort))}>
-                      {claudeBaseOptions(cat.claude, slot.model).map(b => <option key={b} value={b}>{claudeLabel(b)}</option>)}
-                    </select>
-                    <select className="sel" value={effort} title="Bu seviyedeki Claude işçisinin eforu" onChange={e => void save(lv, "claude", joinClaude(base, e.target.value))}>
-                      {EFFORT_OPTIONS.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
-                    </select>
-                  </div>
-                );
-              })() : (
-                <select className="sel" value={slot.model} onChange={e => void save(lv, slot.engine, e.target.value)}>
-                  {opts.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
-                </select>
-              )}
+              <ModelPicker eng={curEng} value={slot.model} className="lv-model"
+                effortTitle="Bu seviyedeki işçinin eforu" onChange={m => void save(lv, slot.engine, m)} />
               <div className="use" title="Bu seviyedeki görevler">
                 {use.open + " açık / " + use.total + " toplam"}
                 <div>

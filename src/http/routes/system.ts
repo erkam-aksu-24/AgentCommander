@@ -4,7 +4,8 @@ import { bad, f, json, readJson, text, trimText, type Env } from "../body.js";
 import { BUILD_ID, DISPLAY_NAME, HUMAN, VERSION, act, cpuPct, viewer } from "../runtime.js";
 import { COLLAB_DIR, LEVELS, type Engine } from "../../store.js";
 import { abandonTaskRuns, isRunning, managerActive, startPlan, stopAll, stopRun } from "../../dispatcher.js";
-import { CLAUDE_ALIASES, allQualified, refreshModels, validModel } from "../../models.js";
+import { CLAUDE_ALIASES, allQualified, knownModels, parseQualified, validModel } from "../../models.js";
+import { getEngine } from "../../engines/index.js";
 import { pickFolder } from "../../folderpick.js";
 import { sttStart, sttStatus, sttStop, transcribe } from "../../stt.js";
 import { ensureAgyContext7 } from "../../context7.js";
@@ -62,13 +63,24 @@ const COMMAND_HELP = [
   "/triyaj — engelli görevleri üst ajana yeniden inceletir",
   "/yeniden <görev no> — görevi yeniden açar (deneme sayacı sıfırlanır)",
   "/not <görev no> <metin> — göreve not ekler",
-  "/model <haiku|sonnet|opus>[-low|-medium|-high|-xhigh|-max] — üst ajanın modeli ve eforu (ör. opus-high)",
+  "/model [<motor>:]<model> — üst ajanın motoru, modeli ve eforu (ör. opus-high, claude:opus); motor yazılmazsa aynı kalır",
   "/dil <tr|en> — çıktı dili",
   "/temizle — üst ajanın konuşma bağlamını sıfırlar (hafıza notu korunur)",
   "/compact — üst ajan durumu özetleyip hafıza notuna yazar, sonra bağlam temizlenir",
   "/senkronla [liste] — Claude Code'daki becerileri (Figma gibi eklentiler dahil) kütüphaneye ekler; 'liste' yalnızca eklenecekleri gösterir",
   "/<beceri adı> <istek> — kütüphanedeki bir beceriyi üst ajana uygulatır (örn. /awwwards portfolyo sitesi yap). / yazınca beceriler listelenir."
 ].join("\n");
+
+/** Why `engine` / `model` cannot run the manager, or null when it can. */
+async function managerChoiceError(engine: string, model: string): Promise<string | null> {
+  const e = getEngine(engine);
+  if (!e) return "Bilinmeyen motor";
+  if (!e.canManage) return `${e.label} üst ajan olamaz.`;
+  const known = await e.models().catch(() => []);
+  return validModel(engine, model, { [engine]: known }) ? null : `Üst ajan: bilinmeyen model "${model}"`;
+}
+
+const engineLabel = (id: string) => getEngine(id)?.label ?? id;
 
 const fold = (v: string) => v.toLowerCase().replace(/ı/g, "i").replace(/ö/g, "o").replace(/ü/g, "u").replace(/ş/g, "s").replace(/ç/g, "c").replace(/ğ/g, "g");
 
@@ -90,7 +102,7 @@ async function runCommand(cmdText: string, project?: string): Promise<{ text: st
       const running = s.runs.filter(r => r.kind === "worker" && isRunning(r.id));
       const blocked = s.tasks.filter(t => t.status === "blocked").slice(0, 6).map(t => `#${t.id} ${t.title.slice(0, 50)}`);
       return { text: [
-        `Durum: ${s.settings.paused ? "DURAKLATILMIŞ" : "çalışıyor"} · üst ajan ${s.settings.manager.model} · paralel ${s.settings.parallel}`,
+        `Durum: ${s.settings.paused ? "DURAKLATILMIŞ" : "çalışıyor"} · üst ajan ${engineLabel(s.settings.manager.engine)} ${s.settings.manager.model} · paralel ${s.settings.parallel}`,
         `Görevler: yapılacak ${by("todo")}, devam ${by("in_progress")}, inceleme ${by("review")}, engelli ${by("blocked")}, bitti ${by("done")}`,
         `Çalışan işçi: ${running.length}${running.length ? " (" + running.map(r => "#" + r.taskId).join(", ") + ")" : ""}`,
         ...(blocked.length ? ["Engelli: " + blocked.join(" · ")] : [])
@@ -156,14 +168,15 @@ async function runCommand(cmdText: string, project?: string): Promise<{ text: st
       return { text: `#${id} görevine not eklendi.` };
     }
     case "model": {
-      const a = fold(arg);
-      if (!CLAUDE_ALIASES.includes(a)) return { text: "Kullanım: /model <haiku|sonnet|opus>[-low|-medium|-high|-xhigh|-max] (ör. opus-high). Şu an: " + s.settings.manager.model };
+      const a = fold(arg), cur = s.settings.manager;
+      const next = a.includes(":") ? parseQualified(a) : { engine: cur.engine, model: a };
+      if (!next || await managerChoiceError(next.engine, next.model)) return { text: `Kullanım: /model [<motor>:]<model> (ör. opus-high, claude:opus). Şu an: ${cur.engine}:${cur.model}` };
       await act(st => {
         const settings = st.settings.get();
-        settings.manager.model = a;
+        settings.manager = next;
         st.settings.set(settings);
       });
-      return { text: `Üst ajan modeli: ${a}` };
+      return { text: `Üst ajan: ${engineLabel(next.engine)} ${next.model}` };
     }
     case "dil": case "lang": {
       const a = fold(arg);
@@ -213,8 +226,8 @@ systemRoutes.get("/api/stt", c => { // microphone: is local Whisper available? (
 });
 
 systemRoutes.get("/api/models", async c => {
-  const agy = await refreshModels(HUMAN, c.req.query("refresh") === "1");
-  return json(c, 200, { agy, all: allQualified(agy), claude: CLAUDE_ALIASES });
+  const known = await knownModels(c.req.query("refresh") === "1");
+  return json(c, 200, { agy: known.agy ?? [], all: allQualified(known), claude: CLAUDE_ALIASES });
 });
 
 systemRoutes.post("/api/viewer/bye", c => { // sent by the page on pagehide (sendBeacon)
@@ -319,19 +332,28 @@ systemRoutes.post("/api/settings", async c => {
     const badRule = sbxAllow.find(x => x.length > 300 || !/^(read_url|read_file|write_file|command|mcp)\(.+\)$/.test(x));
     if (badRule) return bad(c, "Geçersiz kural: " + badRule.slice(0, 80) + " — biçim: read_url(adres), read_file(yol), write_file(yol), command(komut)");
   }
-  const agy = await refreshModels(HUMAN);
   const team = (typeof b.team === "object" && b.team !== null ? b.team : {}) as Record<string, { engine?: unknown; model?: unknown }>;
+  const known = LEVELS.some(l => team[String(l)]) ? await knownModels() : {};
   const nextTeam: Record<string, { engine: Engine; model: string }> = {};
   for (const l of LEVELS) {
     const slot = team[String(l)];
     if (!slot) continue;
-    const engine = slot.engine === "claude" ? "claude" : "agy", model = trimText(slot.model, 80);
-    if (!validModel(engine, model, agy)) return bad(c, `Seviye ${l}: bilinmeyen model "${model}"`);
+    const engine = typeof slot.engine === "string" && getEngine(slot.engine) ? slot.engine : null;
+    if (!engine) return bad(c, "Bilinmeyen motor");
+    const model = trimText(slot.model, 80);
+    if (!validModel(engine, model, known)) return bad(c, `Seviye ${l}: bilinmeyen model "${model}"`);
     nextTeam[String(l)] = { engine, model };
   }
-  const mgr = b.manager as { model?: unknown } | undefined;
-  const mgrModel = trimText(mgr?.model, 40);
-  if (mgrModel && !CLAUDE_ALIASES.includes(mgrModel)) return bad(c, "Üst ajan modeli: haiku, sonnet veya opus olmalı (isteğe bağlı efor eki: -low, -medium, -high, -xhigh, -max).");
+  const mgr = b.manager as { engine?: unknown; model?: unknown } | undefined;
+  const mgrEngine = trimText(mgr?.engine, 40), mgrModel = trimText(mgr?.model, 80);
+  let nextManager: { engine: Engine; model: string } | undefined;
+  if (mgrEngine || mgrModel) { // a missing engine keeps the current one; a missing model too, unless the engine changes
+    const cur = await read(st => st.settings.get().manager);
+    if (mgrEngine && mgrEngine !== cur.engine && !mgrModel) return bad(c, "Üst ajan motoru değişirken model de seçilmeli.");
+    nextManager = { engine: mgrEngine || cur.engine, model: mgrModel || cur.model };
+    const err = await managerChoiceError(nextManager.engine, nextManager.model);
+    if (err) return bad(c, err);
+  }
   const par = Number(b.parallel);
   if (b.parallel !== undefined && !(Number.isInteger(par) && par >= 0 && par <= 6)) return bad(c, "Paralel işçi sayısı 0–6 olmalı (0 = duraklat).");
   const lang = b.language === "en" ? "en" : b.language === "tr" ? "tr" : undefined;
@@ -345,7 +367,7 @@ systemRoutes.post("/api/settings", async c => {
   await act(st => {
     const settings = st.settings.get();
     Object.assign(settings.team, nextTeam);
-    if (mgrModel) settings.manager.model = mgrModel;
+    if (nextManager) settings.manager = nextManager;
     if (b.parallel !== undefined) settings.parallel = par;
     if (b.autoReview !== undefined) settings.autoReview = b.autoReview;
     if (b.worktrees !== undefined) settings.worktrees = b.worktrees;

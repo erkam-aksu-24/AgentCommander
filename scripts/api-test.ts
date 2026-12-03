@@ -241,7 +241,14 @@ async function startServer(): Promise<ServerHandle> {
     cwd: ROOT,
     windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, PORT: String(port), PREVIEW_PORT: String(previewPort), COLLAB_DIR: dir, HUMAN_NAME: "you" }
+    env: {
+      ...process.env, PORT: String(port), PREVIEW_PORT: String(previewPort), COLLAB_DIR: dir, HUMAN_NAME: "you",
+      // Engines: add the fake ones and point the real tools at files that do not exist, so no claude/agy/codex process starts.
+      COLLAB_FAKE_ENGINES: "1",
+      CLAUDE_PATH: path.join(dir, "no-tools", "claude.exe"),
+      AGY_PATH: path.join(dir, "no-tools", "agy.exe"),
+      CODEX_PATH: path.join(dir, "no-tools", "codex.cmd")
+    }
   });
   proc.stdout?.on("data", (d: Buffer) => { errBuf = (errBuf + d.toString("utf8")).slice(-8000); });
   proc.stderr?.on("data", (d: Buffer) => { errBuf = (errBuf + d.toString("utf8")).slice(-8000); });
@@ -517,6 +524,22 @@ try {
     const r6 = await post("/api/command", { text: "/senkronla liste" });
     assert.equal(r6.status, 200);
     assert.deepEqual(r6.json, { ok: true });
+
+    // /model [<engine>:]<model>: a bare model keeps the manager's engine; unknown or non-managing engines get the usage text
+    const lastText = async () => String((await get("/api/state")).json.messages.at(-1)?.text ?? "");
+    const mgr = async () => (await get("/api/state")).json.settings.manager;
+    assert.equal((await post("/api/command", { text: "/model claude:opus" })).status, 200);
+    assert.deepEqual(await mgr(), { engine: "claude", model: "opus" });
+    assert.equal(await lastText(), "Üst ajan: Claude Code opus");
+    assert.equal((await post("/api/command", { text: "/model opus-high" })).status, 200);
+    assert.deepEqual(await mgr(), { engine: "claude", model: "opus-high" });
+    for (const bad of ["/model ghost:x", "/model agy:gemini-4-neon-high", "/model gpt"]) {
+      assert.equal((await post("/api/command", { text: bad })).status, 200);
+      assert.ok((await lastText()).startsWith("Kullanım: /model"), `${bad}: ${await lastText()}`);
+      assert.deepEqual(await mgr(), { engine: "claude", model: "opus-high" });
+    }
+    assert.equal((await post("/api/command", { text: "/durum" })).status, 200);
+    assert.ok((await lastText()).includes("üst ajan Claude Code opus-high"), await lastText());
   });
 
   await test("S9", async () => {
@@ -536,11 +559,15 @@ try {
   await test("S10", async () => {
     const badCases: [unknown, string][] = [
       [{ parallel: 9 }, "Paralel işçi sayısı 0–6 olmalı (0 = duraklat)."],
-      [{ manager: { model: "gpt" } }, "Üst ajan modeli: haiku, sonnet veya opus olmalı (isteğe bağlı efor eki: -low, -medium, -high, -xhigh, -max)."],
+      [{ manager: { model: "gpt" } }, 'Üst ajan: bilinmeyen model "gpt"'],
+      [{ manager: { engine: "ghost", model: "x" } }, "Bilinmeyen motor"],
+      [{ manager: { engine: "agy", model: "gemini-4-neon-high" } }, "Antigravity üst ajan olamaz."],
+      [{ manager: { engine: "codex" } }, "Üst ajan motoru değişirken model de seçilmeli."],
       [{ permission: "x" }, "İzin modu: edits, sandbox veya full."],
       [{ sandboxAllow: ["bad"] }, "Geçersiz kural: bad — biçim: read_url(adres), read_file(yol), write_file(yol), command(komut)"],
       [{ managerCommands: ["a b"] }, "Komutlar: en fazla 20 adet, yalnızca harf/rakam/. _ - (örn. dotnet, npm)."],
-      [{ team: { "1": { engine: "claude", model: "nope" } } }, 'Seviye 1: bilinmeyen model "nope"']
+      [{ team: { "1": { engine: "claude", model: "nope" } } }, 'Seviye 1: bilinmeyen model "nope"'],
+      [{ team: { "1": { engine: "ghost", model: "x" } } }, "Bilinmeyen motor"]
     ];
     for (const [payload, expectedErr] of badCases) {
       const r = await post("/api/settings", payload);
@@ -561,6 +588,15 @@ try {
     assert.equal(st.json.settings.team["1"].engine, "claude");
     assert.equal(st.json.settings.team["1"].model, "haiku-high");
     assert.equal(st.json.settings.paused, true);
+
+    // manager without an engine keeps the current engine; with one it switches (when that engine can manage)
+    assert.deepEqual((await post("/api/settings", { manager: { model: "sonnet-low" } })).json, { ok: true });
+    assert.deepEqual((await get("/api/state")).json.settings.manager, { engine: "claude", model: "sonnet-low" });
+    assert.deepEqual((await post("/api/settings", { manager: { engine: "claude", model: "haiku" } })).json, { ok: true });
+    assert.deepEqual((await get("/api/state")).json.settings.manager, { engine: "claude", model: "haiku" });
+    // naming the current engine without a model is not a change: the model stays
+    assert.deepEqual((await post("/api/settings", { manager: { engine: "claude" } })).json, { ok: true });
+    assert.deepEqual((await get("/api/state")).json.settings.manager, { engine: "claude", model: "haiku" });
   });
 
   await test("S11", async () => {
@@ -986,6 +1022,55 @@ try {
     });
 
     await post("/api/project/delete", { name: "p1" });
+  });
+
+  // Engines (E1) — fake-ready / fake-missing come from COLLAB_FAKE_ENGINES; their login opens nothing
+  await test("E1", async () => {
+    const r = await get("/api/engines");
+    assert.equal(r.status, 200);
+    const byId = new Map<string, any>(r.json.engines.map((e: { id: string }) => [e.id, e]));
+    assert.equal(byId.get("fake-ready")?.state, "ready");
+    assert.equal(byId.get("fake-missing")?.state, "missing");
+    assert.equal(byId.get("fake-fail")?.state, "logged-out", "E1 a failed status check is a status, not a failed list");
+    for (const id of ["claude", "agy", "codex"]) assert.equal(byId.get(id)?.state, "missing", `E1 ${id} state`);
+    const cl = byId.get("claude");
+    assert.equal(cl.label, "Claude Code");
+    assert.equal(cl.installHint, "https://claude.com/claude-code");
+    assert.equal(cl.effortSep, "-");
+    assert.ok(cl.efforts.includes("max"));
+    assert.equal(cl.canManage, true);
+    assert.deepEqual(cl.permissions, ["edits", "full"]);
+    assert.ok(cl.models.some((m: { id: string }) => m.id === "sonnet"));
+    assert.equal(byId.get("codex").effortSep, "@");
+    // per-level and manager defaults the panel uses when a level or the manager switches engine
+    assert.deepEqual(cl.defaults, {
+      levels: { 1: "haiku-low", 2: "haiku-medium", 3: "sonnet-medium", 4: "sonnet-high", 5: "opus-high", 6: "opus-xhigh" },
+      manager: "sonnet"
+    });
+    assert.equal(byId.get("agy").defaults.levels["6"], "gemini-4-neon-xhigh");
+    assert.equal(byId.get("agy").defaults.manager, undefined);
+    assert.equal("defaults" in byId.get("codex"), false);
+
+    const l1 = await post("/api/engines/fake-ready/login", {});
+    assert.equal(l1.status, 202);
+    assert.deepEqual(l1.json, { ok: true });
+    const l2 = await post("/api/engines/fake-ready/login", {});
+    assert.equal(l2.status, 409);
+    assert.deepEqual(l2.json, { error: "Giriş penceresi zaten açık" });
+    const l3 = await post("/api/engines/fake-missing/login", {});
+    assert.equal(l3.status, 409);
+    assert.deepEqual(l3.json, { error: "Araç kurulu değil" });
+    const l4 = await post("/api/engines/ghost/login", {});
+    assert.equal(l4.status, 404);
+    assert.deepEqual(l4.json, { error: "Bilinmeyen motor" });
+
+    const f1 = await post("/api/engines/fake-ready/refresh", {});
+    assert.equal(f1.status, 200);
+    assert.equal(f1.json.id, "fake-ready");
+    assert.equal(f1.json.state, "ready");
+    const f2 = await post("/api/engines/ghost/refresh", {});
+    assert.equal(f2.status, 404);
+    assert.deepEqual(f2.json, { error: "Bilinmeyen motor" });
   });
 
   // Z: MUST be last — shuts down the temporary server cleanly.

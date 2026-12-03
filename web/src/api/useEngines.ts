@@ -1,0 +1,48 @@
+import { useEffect, useState } from "react";
+import { postJson } from "./client";
+import type { EngineView } from "./types";
+
+export type Engines = { engines: EngineView[]; loaded: boolean };
+
+let cache: EngineView[] | null = null;
+let pending: Promise<void> | null = null;
+const subscribers = new Set<(list: EngineView[]) => void>();
+
+function publish(list: EngineView[]) {
+  cache = list;
+  subscribers.forEach(f => f(list));
+}
+
+function load(): Promise<void> {
+  pending ??= fetch("/api/engines")
+    .then((r): Record<string, unknown> | Promise<Record<string, unknown>> => (r.ok ? r.json() : {}))
+    .then(j => publish(Array.isArray(j.engines) ? (j.engines as EngineView[]) : []))
+    .catch(() => publish([]))
+    .finally(() => { if (!cache?.length) pending = null; });
+  return pending;
+}
+
+/** Loads the engine list again after a failed first load (an in-flight load is shared). */
+export function reloadEngines(): Promise<void> {
+  return load();
+}
+
+/** Re-checks one engine's status and models on the server and shares the result with every useEngines user. */
+export async function refreshEngine(id: string): Promise<EngineView | null> {
+  const r = await postJson("/api/engines/" + encodeURIComponent(id) + "/refresh", {});
+  if (!r.ok) return null;
+  const e = r.data as EngineView;
+  if (cache) publish(cache.map(x => (x.id === e.id ? e : x)));
+  return e;
+}
+
+/** Engines from /api/engines, fetched once on first use (the first answer can take a few seconds); empty on failure. */
+export function useEngines(): Engines {
+  const [list, setList] = useState<EngineView[] | null>(cache);
+  useEffect(() => {
+    subscribers.add(setList);
+    if (cache?.length) setList(cache); else void load();
+    return () => { subscribers.delete(setList); };
+  }, []);
+  return { engines: list ?? [], loaded: list !== null };
+}

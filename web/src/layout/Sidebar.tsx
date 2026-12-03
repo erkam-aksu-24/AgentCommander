@@ -1,7 +1,9 @@
 import { useEffect } from "react";
 import { useApp } from "../api/AppState";
 import { postJson } from "../api/client";
+import { useEngines } from "../api/useEngines";
 import { navCounts, runsActive, validProjectFilter } from "../lib/derive";
+import { engineLabel } from "../lib/models";
 import { VIEWS, type ViewId } from "../lib/views";
 
 type Props = {
@@ -14,6 +16,7 @@ type Props = {
 
 export function Sidebar({ view, onView, projFilter, onProjFilter, onStopped }: Props) {
   const { state: s, latencyMs, connected } = useApp();
+  const { engines } = useEngines();
   const filter = s ? validProjectFilter(s, projFilter) : projFilter;
   useEffect(() => { if (filter !== projFilter) onProjFilter(filter); }, [filter, projFilter, onProjFilter]);
 
@@ -69,14 +72,14 @@ export function Sidebar({ view, onView, projFilter, onProjFilter, onStopped }: P
             <div className="aglist">
               <div className="agrow">
                 <div className="nm"><span className={"dot " + (mgr ? "a" : "g")}></span><span>Üst ajan</span></div>
-                <div className="md" title={"Claude " + s.settings.manager.model}>
-                  {mgr ? (mgr.kind === "plan" ? "planlıyor" : mgr.kind === "interview" ? "soru hazırlıyor" : "inceliyor") : "claude-" + s.settings.manager.model}
+                <div className="md" title={engineLabel(engines, s.settings.manager.engine) + " " + s.settings.manager.model}>
+                  {mgr ? (mgr.kind === "plan" ? "planlıyor" : mgr.kind === "interview" ? "soru hazırlıyor" : "inceliyor") : s.settings.manager.engine + "-" + s.settings.manager.model}
                 </div>
               </div>
               {workers.map(r => (
                 <div className="agrow" key={r.id}>
                   <div className="nm"><span className="dot s"></span><span>{"#" + r.taskId + " " + r.agent}</span></div>
-                  <div className="md" title={r.model}>{r.engine === "claude" ? "claude" : "agy"}</div>
+                  <div className="md" title={r.model}>{engineLabel(engines, r.engine)}</div>
                 </div>
               ))}
               {!active.length && <div className="empty">Şu an çalışan işçi yok.</div>}

@@ -10,7 +10,7 @@ export const CMDS: [string, string, boolean, string][] = [
   ["/triyaj", "", false, "engelli görevleri yeniden inceletir"],
   ["/yeniden", "<görev no>", true, "görevi yeniden açar"],
   ["/not", "<görev no> <metin>", true, "göreve not ekler"],
-  ["/model", "<haiku|sonnet|opus>[-efor]", true, "üst ajan modeli ve eforu (ör. opus-high)"],
+  ["/model", "[<motor>:]<model>", true, "üst ajanın motoru, modeli ve eforu (ör. opus-high, claude:opus)"],
   ["/dil", "<tr|en>", true, "çıktı dili"],
   ["/temizle", "", false, "üst ajanın konuşma bağlamını sıfırlar"],
   ["/compact", "", false, "üst ajan özet yazar, bağlam temizlenir"],

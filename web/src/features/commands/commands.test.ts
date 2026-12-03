@@ -15,6 +15,10 @@ describe("commandHints", () => {
     expect(commandHints("/planla", {})[0]).toEqual({ insert: "/planla ", label: "/planla <proje>", hint: "projeyi üst ajana planlatır", skill: false });
   });
 
+  it("/model takes an optional engine prefix", () => {
+    expect(commandHints("/model", {})[0]).toEqual({ insert: "/model ", label: "/model [<motor>:]<model>", hint: "üst ajanın motoru, modeli ve eforu (ör. opus-high, claude:opus)", skill: false });
+  });
+
   it("gives no hints after a space or without a slash", () => {
     expect(commandHints("/durum x", {})).toEqual([]);
     expect(commandHints("durum", {})).toEqual([]);

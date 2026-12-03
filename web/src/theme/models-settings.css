@@ -6,8 +6,6 @@
 .set-hint-top6,.set-hint-top8,.set-hint-plain{font:400 11px/16.5px var(--sans);color:var(--mut)}
 .set-hint-top6{margin-top:6px}
 .set-hint-top8{margin-top:8px}
-.set-model{width:230px}
-.set-effort{width:160px}
 .set-between{justify-content:space-between}
 .set-wrap{flex-wrap:wrap}
 .set-full{width:100%}

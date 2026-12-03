@@ -7,10 +7,10 @@ import { profileBody } from "../../lib/models";
 
 type Setup = { name: string; model: string; server: string; mcp: string; prompt: string };
 
-function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text }: { text: string }) {
   const [done, setDone] = useState(false);
   return (
-    <button className="btn sm" onClick={() => { navigator.clipboard.writeText(text).then(() => setDone(true)); }}>
+    <button type="button" className="btn sm" onClick={() => { void navigator.clipboard.writeText(text).then(() => setDone(true), () => {}); }}>
       {done ? "Kopyalandı ✓" : "Kopyala"}
     </button>
   );

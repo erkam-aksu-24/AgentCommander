@@ -1,7 +1,8 @@
-/** Prompt builders for the manager (Claude, headless) and the workers. Pure functions: no I/O. */
+/** Prompt builders for the manager (headless, on any engine that can manage) and the workers. Pure functions: no I/O. */
 import { COLLAB_DIR, LEVELS, LEVEL_LABELS, type Interview, type Note, type Project, type Settings, type Task, type Team } from "./store.js";
 
 import { CONTEXT7_PROMPT } from "./context7.js";
+import { getEngine } from "./engines/index.js";
 import { transcript } from "./interview.js";
 import type { SkillIndexEntry } from "./skills.js";
 
@@ -68,7 +69,7 @@ const capInterview = (s: string) => (s.length > INTERVIEW_PROMPT_CAP ? s.slice(0
 export function teamTable(s: Settings): string {
   return LEVELS.map(l => {
     const slot = s.team[String(l)];
-    return `- Level ${l} (${LEVEL_LABELS[l]}): ${slot ? `${slot.engine === "claude" ? "Claude" : "Antigravity"} / ${slot.model}` : "unset"}`;
+    return `- Level ${l} (${LEVEL_LABELS[l]}): ${slot ? `${getEngine(slot.engine)?.label ?? slot.engine} / ${slot.model}` : "unset"}`;
   }).join("\n");
 }
 
@@ -269,7 +270,7 @@ export function triagePrompt(items: { task: Task; lastOut: string }[], s: Settin
     "\nChoose exactly one action per task:",
     "A. External cause (quota or rate limit such as 429 / RESOURCE_EXHAUSTED, login or auth failure, a service outside the project is down): do NOT reopen. Add a note saying what blocks it and when it can resume; leave it blocked.",
     "B. The task text was the problem (unclear or wrong file/class names that do not follow the project conventions, missing acceptance criteria, a command the worker was not allowed to run, a step that cannot succeed as written): rewrite the description with collab_update_task description=... so a worker can succeed, then reopen it with retry=true.",
-    "C. The worker was not capable enough (real compile or test failures of some complexity, the same wrong approach repeated): raise the level by one (level=N+1, max 6) or set a stronger model (model=\"agy:<id>\" or \"claude:<alias>\"), then reopen with retry=true.",
+    "C. The worker was not capable enough (real compile or test failures of some complexity, the same wrong approach repeated): raise the level by one (level=N+1, max 6) or set a stronger model (model=\"<engine>:<model>\" from collab_list_models, e.g. agy:, claude:, codex:), then reopen with retry=true.",
     "D. Environment or bookkeeping (project folder missing, git worktree or branch problem, a stale lock): fix it if it is safe and within your allowed commands, then reopen with retry=true. If you cannot fix it, leave it blocked with a precise note for the user.",
     "\nRules:",
     "- Reopen = collab_update_task status=\"todo\" retry=true, with a note stating the diagnosis and the exact change you made.",
