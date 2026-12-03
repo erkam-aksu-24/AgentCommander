@@ -1039,14 +1039,22 @@ try {
     assert.equal(cl.effortSep, "-");
     assert.ok(cl.efforts.includes("max"));
     assert.equal(cl.canManage, true);
+    assert.equal(cl.managerCommands, "enforced");
+    assert.equal(cl.figma, true);
     assert.deepEqual(cl.permissions, ["edits", "full"]);
     assert.ok(cl.models.some((m: { id: string }) => m.id === "sonnet"));
     assert.equal(byId.get("codex").effortSep, "@");
+    assert.equal(byId.get("codex").managerCommands, "sandboxed");
+    assert.equal(byId.get("codex").figma, false);
+    assert.equal(byId.get("agy").managerCommands, "sandboxed");
+    assert.equal(byId.get("agy").figma, false);
     // per-level and manager defaults the panel uses when a level or the manager switches engine
     assert.deepEqual(cl.defaults, {
       levels: { 1: "haiku-low", 2: "haiku-medium", 3: "sonnet-medium", 4: "sonnet-high", 5: "opus-high", 6: "opus-xhigh" },
       manager: "sonnet"
     });
+    assert.equal(byId.get("agy").defaults.levels["1"], "gemini-4-hydrogen-low");
+    assert.equal(byId.get("agy").defaults.levels["2"], "gemini-4-hydrogen-medium");
     assert.equal(byId.get("agy").defaults.levels["6"], "gemini-4-neon-xhigh");
     assert.equal(byId.get("agy").defaults.manager, undefined);
     assert.equal("defaults" in byId.get("codex"), false);

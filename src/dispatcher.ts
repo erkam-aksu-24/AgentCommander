@@ -394,7 +394,7 @@ async function executeManager(
   await runManager(kind, runId, manager.engine, async () => {
     const route = managerRoute({ manager });
     const cfg = await read(st => st.settings.get());
-    const useCtx7 = cfg.context7 && getEngine(route.engine)!.mcp, useFigma = cfg.managerFigma === true && route.engine === "claude";
+    const useCtx7 = cfg.context7 && getEngine(route.engine)!.mcp, useFigma = cfg.managerFigma === true && getEngine(route.engine)?.figma === true;
     const mcp = await writeManagerMcpConfig(useCtx7, useFigma, project, kind === "chat");
     return spawnEngine(route, prompt, cwd, "edits", { mcpConfig: mcp.file, servers: mcp.servers, addDirs, commands, context7: useCtx7, figma: useFigma });
   }, (ok, out) => onDone(ok, out));
@@ -686,7 +686,7 @@ async function maybeStartChat() {
   }
   const skills = await loadSkillsForManager({ skills: allSkills });
   const promptProjects = proj ? { [proj]: projects[proj]! } : projects;
-  void executeManager("chat", chatPrompt(pend.map(fmt), recent, promptTasks, settings, promptProjects, skills, promptTeams, memory, invokedSkillsBlock(invoked, skillDir()) + (settings.managerFigma && settings.manager.engine === "claude" ? figmaBlock(skillDir()) : "")), run.id, cwd, dirs, run.manager, settings.managerCommands, async (ok, out) => {
+  void executeManager("chat", chatPrompt(pend.map(fmt), recent, promptTasks, settings, promptProjects, skills, promptTeams, memory, invokedSkillsBlock(invoked, skillDir()) + (settings.managerFigma && getEngine(settings.manager.engine)?.figma === true ? figmaBlock(skillDir()) : "")), run.id, cwd, dirs, run.manager, settings.managerCommands, async (ok, out) => {
     await write("manager", "manager", st => {
       const replied = messagesFor(st, proj).filter(m => m.from === "manager" && m.id > newest);
       if (replied.length) {

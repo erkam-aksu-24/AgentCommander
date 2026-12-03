@@ -205,12 +205,15 @@ if (process.argv.includes("--capture")) {
 
   const claude = getEngine("claude")!;
   const agy = getEngine("agy")!;
+  const codex = getEngine("codex")!;
 
   // EngineInfo metadata
   assert.equal(claude.label, "Claude Code");
   assert.deepEqual(claude.efforts, ["low", "medium", "high", "xhigh", "max"]);
   assert.equal(claude.effortSep, "-");
   assert.equal(claude.canManage, true);
+  assert.equal(claude.managerCommands, "enforced");
+  assert.equal(claude.figma, true);
   assert.equal(claude.mcp, true);
   assert.deepEqual(claude.permissions, ["edits", "full"]);
   assert.equal(claude.installHint, "https://claude.com/claude-code");
@@ -219,19 +222,31 @@ if (process.argv.includes("--capture")) {
   assert.deepEqual(agy.efforts, []);
   assert.equal(agy.effortSep, null);
   assert.equal(agy.canManage, false);
+  assert.equal(agy.managerCommands, "sandboxed");
+  assert.equal(agy.figma, false);
   assert.equal(agy.mcp, true);
   assert.deepEqual(agy.permissions, ["edits", "sandbox", "full"]);
   assert.equal(agy.installHint, "Antigravity'yi kurun: https://antigravity.google");
+
+  assert.equal(codex.managerCommands, "sandboxed");
+  assert.equal(codex.figma, false);
 
   // I3: per-level and manager default models (the values main used); an engine may declare none
   assert.deepEqual(claude.defaults, {
     levels: { 1: "haiku-low", 2: "haiku-medium", 3: "sonnet-medium", 4: "sonnet-high", 5: "opus-high", 6: "opus-xhigh" },
     manager: "sonnet"
   });
-  assert.deepEqual(agy.defaults, {
-    levels: { 1: "gemini-3.8-flash-low", 2: "gemini-3.8-flash-medium", 3: "gemini-4-hydrogen-high", 4: "gemini-4-neon-high", 5: "gemini-4-neon-xhigh", 6: "gemini-4-neon-xhigh" }
+  assert.deepEqual(agy.defaults?.levels, {
+    1: "gemini-4-hydrogen-low", 2: "gemini-4-hydrogen-medium", 3: "gemini-4-hydrogen-high",
+    4: "gemini-4-neon-high", 5: "gemini-4-neon-xhigh", 6: "gemini-4-neon-xhigh"
   });
-  assert.equal(getEngine("codex")!.defaults, undefined);
+  assert.deepEqual(agy.defaults, {
+    levels: {
+      1: "gemini-4-hydrogen-low", 2: "gemini-4-hydrogen-medium", 3: "gemini-4-hydrogen-high",
+      4: "gemini-4-neon-high", 5: "gemini-4-neon-xhigh", 6: "gemini-4-neon-xhigh"
+    }
+  });
+  assert.equal(codex.defaults, undefined);
 
   // exe() honors env overrides
   const prevClaude = process.env.CLAUDE_PATH;
@@ -362,6 +377,13 @@ if (process.argv.includes("--capture")) {
     assert.equal(ping.stdout(), "PING");
     assert.equal(ping.read(), "PING");
 
+    // spawnBuilt: per-run env merges with process.env
+    const envScript = path.join(tmp, "env-check.cjs");
+    writeFileSync(envScript, 'process.stdout.write(String(process.env.X_TEST ?? ""));\n', "utf8");
+    const envProc = spawnBuilt(process.execPath, { args: [envScript] }, tmp, false, false, { X_TEST: "ok" });
+    assert.equal(await waitClose(envProc.child), 0);
+    assert.ok(envProc.read().includes("ok"), `expected spawnBuilt output to contain "ok", got ${JSON.stringify(envProc.read())}`);
+
     // spawnBuilt: captureStdout=false keeps stdout() empty while read() captures stdout+stderr
     const noCap = spawnBuilt(process.execPath, { args: ["-e", 'process.stdout.write("OUT:"); process.stderr.write("ERR");'] }, tmp, false);
     assert.equal(await waitClose(noCap.child), 0);
@@ -487,6 +509,23 @@ if (process.argv.includes("--capture")) {
     const agyRun = fakeAgy.run({ kind: "worker", model: "gemini-4-neon-high", prompt: "hi", cwd: tmp, permission: "edits", addDirs: [] });
     assert.equal(await waitClose(agyRun.child), 0);
     assert.equal(await agyRun.result(), "AGY-WORKER-OUT");
+
+    // adapter run() merges req.env and built.env (adapter's built.env wins on conflict)
+    const mergeScript = path.join(tmp, "env-merge.cjs");
+    writeFileSync(mergeScript, 'process.stdout.write(JSON.stringify({ r: process.env.X_REQ, b: process.env.X_BUILT, c: process.env.X_CONFLICT }));\n', "utf8");
+    for (const base of [claude, agy]) {
+      const fakeEnvEng = {
+        ...base,
+        exe: () => process.execPath,
+        buildArgs: () => ({ args: [mergeScript], env: { X_BUILT: "built", X_CONFLICT: "built-wins" } })
+      };
+      const rEnv = fakeEnvEng.run({
+        kind: "worker", model: "sonnet", prompt: "hi", cwd: tmp, permission: "edits", addDirs: [],
+        env: { X_REQ: "req", X_CONFLICT: "req-loses" }
+      } as never);
+      assert.equal(await waitClose(rEnv.child), 0);
+      assert.deepEqual(JSON.parse((await rEnv.result())!), { r: "req", b: "built", c: "built-wins" });
+    }
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -1123,6 +1162,22 @@ if (process.argv.includes("--capture")) {
     // Missing exe returns [] without spawning
     const missingCx = { ...cx, exe: () => path.join(cxTmp, "does-not-exist", "codex.cmd") };
     assert.deepEqual(await missingCx.models(), []);
+
+    // Codex run() also merges req.env and built.env via spawnCodex (built.env wins on conflict)
+    const cxEnvOut = path.join(cxTmp, "codex-env-out.txt");
+    const cxEnvScript = path.join(cxTmp, "codex-env.cjs");
+    writeFileSync(cxEnvScript, `require("node:fs").writeFileSync(${JSON.stringify(cxEnvOut)}, JSON.stringify({ r: process.env.X_REQ, b: process.env.X_BUILT, c: process.env.X_CONFLICT }), "utf8");\n`, "utf8");
+    const fakeCxEnv = {
+      ...cx,
+      exe: () => process.execPath,
+      buildArgs: () => ({ args: [cxEnvScript], outFile: cxEnvOut, env: { X_BUILT: "built", X_CONFLICT: "built-wins" } })
+    };
+    const cxEnvRun = fakeCxEnv.run({
+      kind: "worker", model: "gpt-5.5", prompt: "x", cwd: cxTmp, permission: "edits", addDirs: [],
+      env: { X_REQ: "req", X_CONFLICT: "req-loses" }
+    } as never);
+    assert.equal(await waitClose(cxEnvRun.child), 0);
+    assert.deepEqual(JSON.parse((await cxEnvRun.result())!), { r: "req", b: "built", c: "built-wins" });
   } finally {
     rmSync(cxTmp, { recursive: true, force: true });
   }

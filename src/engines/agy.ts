@@ -69,9 +69,11 @@ export const agyEngine: EngineAdapter = {
   canManage: false,
   mcp: true,
   permissions: ["edits", "sandbox", "full"] as const,
+  managerCommands: "sandboxed",
+  figma: false,
   defaults: {
     levels: {
-      1: "gemini-3.8-flash-low", 2: "gemini-3.8-flash-medium", 3: "gemini-4-hydrogen-high",
+      1: "gemini-4-hydrogen-low", 2: "gemini-4-hydrogen-medium", 3: "gemini-4-hydrogen-high",
       4: "gemini-4-neon-high", 5: "gemini-4-neon-xhigh", 6: "gemini-4-neon-xhigh"
     }
   },
@@ -101,7 +103,9 @@ export const agyEngine: EngineAdapter = {
 
   run(req: RunRequest): Spawned {
     const self = this ?? agyEngine;
-    const p = spawnBuilt(self.exe(), self.buildArgs(req), req.cwd, false);
+    const built = self.buildArgs(req);
+    const env = req.env || built.env ? { ...req.env, ...built.env } : undefined;
+    const p = spawnBuilt(self.exe(), built, req.cwd, false, false, env);
     return {
       child: p.child,
       read: p.read,

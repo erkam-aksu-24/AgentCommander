@@ -65,7 +65,7 @@ export function ManagerBox() {
           onChange={m => void save({ manager: { engine: st.manager.engine, model: m } })} />
       </div>
       {eng && eng.state !== "ready" ? <div className="warnbox set-eng-warn">{eng.label + " hazır değil (" + stateBadge(eng.state).text + "): üst ajan çalışamaz. Motorlar bölümünden kurun veya bağlanın."}</div> : null}
-      {st.manager.engine === "codex" ? <div className="hint set-hint-top8">Codex'te komut izin listesi uygulanmaz; üst ajan proje klasörüne yazabilir ve komutları sandbox içinde çalıştırır.</div> : null}
+      {eng?.managerCommands === "sandboxed" ? <div className="hint set-hint-top8">{`${eng.label}: komut izin listesi uygulanmaz; üst ajan komutları kendi korumalı alanında çalıştırır.`}</div> : null}
       <div className="hint set-hint-top8">{"Projeyi okur, yol haritasını yazar, görevleri 1–6 zorlukla açar ve biten işleri inceler." + (eng ? " " + eng.label + " kullanım hakkınızdan harcar." : "")}</div>
       <Toggle label="Biten işleri otomatik incele" hint={"Görevler \"İnceleme\"ye düşünce üst ajan kendiliğinden bakar (en fazla 2 deneme)."} checked={st.autoReview} onChange={v => void save({ autoReview: v })} />
     </div>
@@ -85,6 +85,7 @@ let draftCmds: string | null = null;
 export function WorkBox() {
   const { state } = useApp();
   const save = useSave();
+  const { engines } = useEngines();
   const [rules, setRulesState] = useState(draftRules);
   const [cmds, setCmdsState] = useState(draftCmds);
   const setRules = (v: string | null | ((r: string | null) => string | null)) => {
@@ -97,6 +98,7 @@ export function WorkBox() {
   };
   if (!state) return null;
   const st = state.settings;
+  const eng = engines.find(e => e.id === st.manager.engine);
   const perm = PERMS.find(p => p.id === st.permission) ?? PERMS[1];
 
   const choosePerm = (id: Settings["permission"]) => {
@@ -134,8 +136,8 @@ export function WorkBox() {
       <Toggle label="Git projelerinde her görev ayrı dalda çalışsın" hint="Ajan ana klasöre değil kendi worktree/dalına yazar; üst ajan onaylayınca birleştirir. Önerilir." checked={st.worktrees} onChange={v => void save({ worktrees: v })} />
       <Toggle label="Context7: güncel kütüphane dokümanları" hint="Tüm ajanlara (işçiler ve üst ajan) Context7 aracını verir: kütüphane ve API bilgisini hafızadan değil güncel dokümandan alırlar. Sorgular (kütüphane adı ve soru metni) internet üzerinden Context7 servisine gönderilir; ücretsiz kullanımda oran sınırı vardır." checked={st.context7} onChange={v => void save({ context7: v })} />
       <Toggle label="Figma: üst ajan Figma araçlarını kullanabilsin"
-        hint={st.manager.engine === "claude" ? "Üst ajana yalnızca Figma MCP sunucusunu verir (başka hiçbir MCP açılmaz) ve Claude Code içindeki mevcut Figma girişinizi kullanır. Figma araçları hesabınızdaki dosyaları değiştirebilir (örn. use_figma); yalnızca güvendiğiniz işlerde açın. İşçi ajanlara verilmez." : "Yalnız üst ajan Claude'dayken."}
-        checked={!!st.managerFigma} disabled={st.manager.engine !== "claude"} onChange={v => void save({ managerFigma: v })} />
+        hint={eng?.figma ? "Üst ajana yalnızca Figma MCP sunucusunu verir (başka hiçbir MCP açılmaz) ve Claude Code içindeki mevcut Figma girişinizi kullanır. Figma araçları hesabınızdaki dosyaları değiştirebilir (örn. use_figma); yalnızca güvendiğiniz işlerde açın. İşçi ajanlara verilmez." : "Yalnız Figma destekleyen üst ajan motorunda (Claude Code)."}
+        checked={!!st.managerFigma} disabled={!eng?.figma} onChange={v => void save({ managerFigma: v })} />
 
       <div className={"set-field" + (st.permission === "full" ? " warnbox" : "")}>
         <b className="set-title">İzin modu</b>

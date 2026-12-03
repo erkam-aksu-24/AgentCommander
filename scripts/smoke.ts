@@ -10,12 +10,20 @@ import { Client } from "@modelcontextprotocol/client";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
 const dir = mkdtempSync(path.join(os.tmpdir(), "collab-smoke-"));
+const noTools = path.join(dir, "no-tools");
 
 async function connect(agent: string, role = "peer", extraEnv: Record<string, string> = {}): Promise<Client> {
   const c = new Client({ name: `smoke-${agent}`, version: "1.0.0" });
   await c.connect(new StdioClientTransport({
     command: "node", args: ["dist/index.js"],
-    env: { ...getDefaultEnvironment(), COLLAB_DIR: dir, AGENT_NAME: agent, ROLE: role, ...extraEnv }
+    env: {
+      ...getDefaultEnvironment(), COLLAB_DIR: dir, AGENT_NAME: agent, ROLE: role,
+      CLAUDE_PATH: path.join(noTools, "claude.exe"),
+      AGY_PATH: path.join(noTools, "agy.exe"),
+      CODEX_PATH: path.join(noTools, "codex.cmd"),
+      OPENCODE_PATH: path.join(noTools, "opencode.exe"),
+      ...extraEnv
+    }
   }));
   return c;
 }
@@ -245,6 +253,12 @@ assert.ok(fb.includes("mcp__plugin_design_figma__") && fb.includes("skills-dir/f
 assert.ok(chatP(["x"], [], [], memSettings, {}, [], {}, "", fb).includes("Figma tools are available"), "figma block reaches the chat prompt");
 
 // blocked-task triage: only the manager may rewrite a task or reopen it with retry; retry resets the attempt window; bad models are rejected
+await write("smoke", undefined, st => {
+  const s = st.settings.get();
+  s.models = [{ id: "gemini-4-neon-high", name: "Gemini 4 Neon High" }];
+  s.modelsAt = Date.now();
+  st.settings.set(s);
+});
 const mgr = await connect("boss", "manager");
 r = await call(cc, "collab_update_task", { id: apiT.id, description: "sneaky" });
 assert.ok(r.isError && /Only the manager/.test(r.t), "a worker may not rewrite a task: " + r.t);

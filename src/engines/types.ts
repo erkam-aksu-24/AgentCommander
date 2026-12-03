@@ -17,12 +17,16 @@ export interface RunRequest {
   schema?: string;               // interview only (JSON text)
   agySettings?: string;          // agy only: --settings file
   ctx7?: Ctx7Files;              // worker context7 files (claude config / agy settings)
+  env?: Record<string, string>;  // per-run environment supplied by the dispatcher
 }
-export interface BuiltArgs { args: string[]; stdin?: string; outFile?: string; schemaFile?: string }
+export interface BuiltArgs { args: string[]; stdin?: string; outFile?: string; schemaFile?: string; env?: Record<string, string> }
 export interface EngineInfo {
   id: EngineId; label: string; installHint: string;
-  efforts: readonly string[]; effortSep: "-" | "@" | null;
+  efforts: readonly string[]; effortSep: "-" | "@" | "#" | null;
   canManage: boolean; mcp: boolean; permissions: readonly Permission[];
+  managerCommands: "enforced" | "sandboxed";
+  figma: boolean;
+  managerNote?: string;
   /** Stored model ids the panel picks when a level (1-6) or the manager switches to this engine. */
   defaults?: { levels?: Record<number, string>; manager?: string };
 }

@@ -16,7 +16,8 @@ const tk = (id: number, status: Task["status"], level?: number, title = ""): Tas
 const sk = (name: string, size: number, extra: Partial<Skill> = {}): Skill => ({ name, size, global: false, ...extra }) as Skill;
 const run = (partial: Partial<Run>): Run => ({ id: 1, ...partial }) as Run;
 const view = (id: string, over: Partial<EngineView>): EngineView => ({
-  id, label: id, state: "ready", installHint: "", efforts: [], effortSep: null, canManage: false, permissions: [], models: [], ...over,
+  id, label: id, state: "ready", installHint: "", efforts: [], effortSep: null, canManage: false,
+  managerCommands: "sandboxed", figma: false, permissions: [], models: [], ...over,
 });
 const claudeView = view("claude", {
   label: "Claude Code", efforts: ["low", "high", "xhigh"], effortSep: "-", canManage: true,
@@ -44,6 +45,8 @@ describe("models helpers", () => {
     expect(splitModel("weird-name", claudeView)).toEqual({ base: "weird-name", effort: "" });
     expect(splitModel("-high", claudeView)).toEqual({ base: "-high", effort: "" });
     expect(splitModel("m-very-high", view("x", { efforts: ["high", "very-high"], effortSep: "-" }))).toEqual({ base: "m", effort: "very-high" });
+    expect(splitModel("p/m#high", view("oc", { efforts: ["low", "high"], effortSep: "#" }))).toEqual({ base: "p/m", effort: "high" });
+    expect(joinModel("p/m", "high", view("oc", { efforts: ["low", "high"], effortSep: "#" }))).toBe("p/m#high");
     expect(splitModel("gemini-x-high", agyView)).toEqual({ base: "gemini-x-high", effort: "" });
     expect(joinModel("opus", "", claudeView)).toBe("opus");
     expect(joinModel("opus", "high", claudeView)).toBe("opus-high");
