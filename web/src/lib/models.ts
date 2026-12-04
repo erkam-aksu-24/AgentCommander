@@ -21,8 +21,6 @@ export function joinModel(base: string, effort: string, eng: EngineView): string
   return eng.effortSep && effort ? base + eng.effortSep + effort : base;
 }
 
-export const MODEL_SEARCH_MIN = 30;
-
 /** The distinct base models of an engine; the current one stays selectable when it is not listed. */
 export function engineModelOptions(eng: EngineView, current: string): ModelOption[] {
   const bases = [...new Set(eng.models.map(m => splitModel(m.id, eng).base))];
@@ -36,6 +34,53 @@ export function filterModelOptions(opts: ModelOption[], query: string): ModelOpt
   const q = query.trim().toLowerCase();
   if (!q) return opts;
   return opts.filter(o => o.id.toLowerCase().includes(q) || o.name.toLowerCase().includes(q));
+}
+
+/** Provider prefix before the first "/" in a model id, or "" when ungrouped. */
+export function modelGroup(id: string): string {
+  const i = id.indexOf("/");
+  return i > 0 ? id.slice(0, i) : "";
+}
+
+/** Model id without its provider group prefix. */
+export function modelShortName(id: string): string {
+  const i = id.indexOf("/");
+  return i > 0 ? id.slice(i + 1) : id;
+}
+
+/** Row text of an option: a distinct name is the label with the short id beside it; otherwise the short id alone. */
+export function modelOptionText(opt: ModelOption): { label: string; id: string } {
+  const short = modelShortName(opt.id);
+  if (opt.name === opt.id || opt.name === short) return { label: short, id: "" };
+  return { label: opt.name, id: short };
+}
+
+/** Groups model options by provider in order of first appearance, preserving item order. */
+export function groupModelOptions(opts: ModelOption[]): { group: string; items: ModelOption[] }[] {
+  const groups: { group: string; items: ModelOption[] }[] = [];
+  const byGroup = new Map<string, ModelOption[]>();
+  for (const o of opts) {
+    const group = modelGroup(o.id);
+    let items = byGroup.get(group);
+    if (!items) {
+      items = [];
+      byGroup.set(group, items);
+      groups.push({ group, items });
+    }
+    items.push(o);
+  }
+  return groups;
+}
+
+/** True when a model id ends with ":free" or "-free" (case-insensitive). */
+export function isFreeModel(id: string): boolean {
+  return /[:-]free$/i.test(id);
+}
+
+/** Clamps keyboard navigation within [0, count - 1], or -1 when the list is empty. */
+export function stepIndex(count: number, index: number, delta: number): number {
+  if (count <= 0) return -1;
+  return Math.max(0, Math.min(count - 1, index + delta));
 }
 
 /** Effort choices of an engine; "" = the model's default effort. Empty when the engine has no effort setting. */

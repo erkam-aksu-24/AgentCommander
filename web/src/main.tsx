@@ -17,6 +17,7 @@ import "./theme/models.css";
 import "./theme/models-settings.css";
 import "./theme/models-levels.css";
 import "./theme/models-engines.css";
+import "./theme/models-combo.css";
 import "./theme/cards.css";
 import "./theme/models-agents.css";
 import "./theme/skills-form.css";
