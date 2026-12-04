@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApiState, EngineView, Profile, Run, Skill, Task } from "../api/types";
-import { MODEL_SEARCH_MIN, effortOptions, engineLabel, engineModelOptions, filterModelOptions, joinModel, levelDefaultModel, levelSkillInfo, levelUsage, managerDefaultModel, managerEngines, nextLevels, profileBody, runKindTag, runLabel, splitList, splitModel, stateBadge } from "./models";
+import { effortOptions, engineLabel, engineModelOptions, filterModelOptions, groupModelOptions, isFreeModel, joinModel, levelDefaultModel, levelSkillInfo, levelUsage, managerDefaultModel, managerEngines, modelGroup, modelShortName, nextLevels, profileBody, runKindTag, runLabel, splitList, splitModel, stateBadge, stepIndex } from "./models";
 
 function stateWith(partial: Record<string, unknown>): ApiState {
   return {
@@ -72,13 +72,66 @@ describe("models helpers", () => {
       { id: "opencode/big-pickle", name: "opencode/big-pickle" },
       { id: "google/gemini-4-neon", name: "Gemini" },
     ];
-    expect(MODEL_SEARCH_MIN).toBe(30);
     expect(filterModelOptions(opts, "GEM")).toEqual([opts[1]]);
     expect(filterModelOptions(opts, "google/")).toEqual([opts[1]]);
     expect(filterModelOptions([{ id: "x/y", name: "Alpha Display" }], "display")).toEqual([{ id: "x/y", name: "Alpha Display" }]);
     expect(filterModelOptions(opts, "")).toEqual(opts);
     expect(filterModelOptions(opts, "   ")).toEqual(opts);
     expect(filterModelOptions(opts, "nope")).toEqual([]);
+  });
+  it("modelGroup and modelShortName split on the first slash", () => {
+    expect(modelGroup("openrouter/nvidia/x:free")).toBe("openrouter");
+    expect(modelGroup("opencode/big-pickle")).toBe("opencode");
+    expect(modelGroup("opus")).toBe("");
+    expect(modelGroup("")).toBe("");
+    expect(modelGroup("/leading")).toBe("");
+    expect(modelShortName("openrouter/nvidia/x:free")).toBe("nvidia/x:free");
+    expect(modelShortName("opencode/big-pickle")).toBe("big-pickle");
+    expect(modelShortName("opus")).toBe("opus");
+    expect(modelShortName("")).toBe("");
+    expect(modelShortName("/leading")).toBe("/leading");
+  });
+  it("groupModelOptions preserves first-seen group order and item order", () => {
+    expect(groupModelOptions([])).toEqual([]);
+    const opts = [
+      { id: "openrouter/a", name: "openrouter/a" },
+      { id: "opencode/x", name: "opencode/x" },
+      { id: "openrouter/b", name: "openrouter/b" },
+      { id: "opus", name: "Claude Opus" },
+      { id: "opencode/y", name: "opencode/y" },
+      { id: "haiku", name: "Claude Haiku" },
+    ];
+    expect(groupModelOptions(opts)).toEqual([
+      { group: "openrouter", items: [opts[0], opts[2]] },
+      { group: "opencode", items: [opts[1], opts[4]] },
+      { group: "", items: [opts[3], opts[5]] },
+    ]);
+    expect(groupModelOptions([opts[3], opts[5]])).toEqual([{ group: "", items: [opts[3], opts[5]] }]);
+  });
+  it("isFreeModel detects :free and -free suffixes case-insensitively", () => {
+    expect(isFreeModel("openrouter/nvidia/x:free")).toBe(true);
+    expect(isFreeModel("opencode/deepseek-v4.1-flash-free")).toBe(true);
+    expect(isFreeModel("openrouter/nvidia/x:FREE")).toBe(true);
+    expect(isFreeModel("opencode/deepseek-Free")).toBe(true);
+    expect(isFreeModel("freeform-7b")).toBe(false);
+    expect(isFreeModel("opencode/big-pickle")).toBe(false);
+    expect(isFreeModel("free")).toBe(false);
+    expect(isFreeModel("")).toBe(false);
+  });
+  it("stepIndex clamps keyboard movement and returns -1 when empty", () => {
+    expect(stepIndex(0, 0, 1)).toBe(-1);
+    expect(stepIndex(0, -1, 1)).toBe(-1);
+    expect(stepIndex(0, 0, -1)).toBe(-1);
+    expect(stepIndex(5, 1, 1)).toBe(2);
+    expect(stepIndex(5, 2, -1)).toBe(1);
+    expect(stepIndex(5, 0, -1)).toBe(0);
+    expect(stepIndex(5, 4, 1)).toBe(4);
+    expect(stepIndex(5, -1, 1)).toBe(0);
+    expect(stepIndex(5, -1, -1)).toBe(0);
+    expect(stepIndex(1, 0, 1)).toBe(0);
+    expect(stepIndex(1, 0, -1)).toBe(0);
+    expect(stepIndex(5, 1, 10)).toBe(4);
+    expect(stepIndex(5, 3, -10)).toBe(0);
   });
   it("levelDefaultModel / managerDefaultModel prefer the engine's declared default when it is usable", () => {
     const claudeDefaults = { levels: { 1: "haiku-low", 3: "sonnet-medium", 6: "opus-xhigh" }, manager: "sonnet" };
