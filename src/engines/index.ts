@@ -2,6 +2,7 @@
 import { agyEngine } from "./agy.js";
 import { claudeEngine } from "./claude.js";
 import { codexEngine } from "./codex.js";
+import { opencodeEngine } from "./opencode.js";
 import type { EngineAdapter } from "./types.js";
 
 export type * from "./types.js";
@@ -9,8 +10,9 @@ export { RUN_TIMEOUT_S } from "./types.js";
 export { agyEngine, agyPath } from "./agy.js";
 export { claudeEngine, claudePath } from "./claude.js";
 export { codexEngine, codexPath } from "./codex.js";
+export { opencodeEngine, opencodePath } from "./opencode.js";
 
-const BUILTIN: EngineAdapter[] = [claudeEngine, agyEngine, codexEngine];
+const BUILTIN: EngineAdapter[] = [claudeEngine, agyEngine, codexEngine, opencodeEngine];
 let override: EngineAdapter[] | null = null;
 
 /** Returns every registered engine adapter. */

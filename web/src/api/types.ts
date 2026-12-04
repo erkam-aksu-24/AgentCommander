@@ -1,4 +1,4 @@
-import type { EngineInfo, EngineStatus } from "../../../src/engines/types";
+import type { EngineInfo, EngineStatus, ManagerSetupState } from "../../../src/engines/types";
 import type { ModelInfo, State } from "../../../src/store";
 
 export type { TaskStatus, Task, Message, Run, Settings, Project, Team, Skill, Note, FileLock, Profile, Interview, InterviewQuestion, InterviewAnswer, InterviewDraft, DraftTeam } from "../../../src/store";
@@ -11,4 +11,4 @@ export type ApiState = State & {
 export type { ChangedFile } from "../../../src/changes";
 
 /** One engine from GET /api/engines: what it is, whether it is ready, and its models. */
-export type EngineView = Omit<EngineInfo, "mcp"> & EngineStatus & { models: ModelInfo[] };
+export type EngineView = Omit<EngineInfo, "mcp"> & EngineStatus & { models: ModelInfo[]; managerSetup?: ManagerSetupState };

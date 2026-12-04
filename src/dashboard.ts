@@ -29,7 +29,35 @@ if (process.env.COLLAB_FAKE_ENGINES === "1") {
     run: () => { throw new Error("fake engine"); },
     status: async () => ({ state })
   });
-  setEnginesForTest([...listEngines(), fake("fake-ready", "ready"), fake("fake-missing", "missing"), { ...fake("fake-fail", "ready"), exe: () => "tool-on-path", status: async () => { throw new Error("status check failed"); } }]);
+  let fakeSetupIndex = "";
+  setEnginesForTest([
+    ...listEngines(),
+    fake("fake-ready", "ready"),
+    fake("fake-missing", "missing"),
+    { ...fake("fake-fail", "ready"), exe: () => "tool-on-path", status: async () => { throw new Error("status check failed"); } },
+    {
+      ...fake("fake-setup", "ready"),
+      canManage: true,
+      managerSetup: {
+        status: async indexJs => ({ state: fakeSetupIndex && fakeSetupIndex === indexJs && indexJs.endsWith("/dist/index.js") ? "ok" : "missing", legacy: [] }),
+        install: async indexJs => { fakeSetupIndex = indexJs; }
+      }
+    },
+    {
+      ...fake("fake-setup-missing", "missing"),
+      managerSetup: {
+        status: async () => ({ state: "ok", legacy: ["should-not-be-called"] }),
+        install: async () => undefined
+      }
+    },
+    {
+      ...fake("fake-setup-fail", "ready"),
+      managerSetup: {
+        status: async () => { throw new Error("setup status failed"); },
+        install: async () => { throw new Error("setup install failed"); }
+      }
+    }
+  ]);
   setLoginLauncherForTest(() => undefined);
 }
 

@@ -1,20 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { postJson } from "../../api/client";
-import { refreshEngine, reloadEngines, useEngines } from "../../api/useEngines";
+import { refreshEngine, reloadEngines, setupManager, useEngines } from "../../api/useEngines";
 import { stateBadge } from "../../lib/models";
 import { CopyButton } from "./ManualAgents";
 
 const POLL_MS = 4000;
 const POLL_MAX = 45; // about three minutes for the user to finish the tool's own login
+const SETUP_STATE = { ok: "Bağlı", missing: "Bağlı değil", stale: "Eski yol" } as const;
+const SETUP_CONFIRM =
+  "Antigravity'nin genel MCP listesine panelin collab sunucusu eklenecek. agy'yi panel dışında açtığınızda da bu araçlar görünür. Devam edilsin mi?";
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 export function EnginesBox() {
   const { engines, loaded } = useEngines();
-  const [busy, setBusy] = useState<Record<string, "login" | "check">>({});
+  const [busy, setBusy] = useState<Record<string, "login" | "check" | "setup">>({});
   const [retrying, setRetrying] = useState(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const mark = (id: string, what?: "login" | "check") => {
+  const mark = (id: string, what?: "login" | "check" | "setup") => {
     if (alive.current) setBusy(b => { const n = { ...b }; if (what) n[id] = what; else delete n[id]; return n; });
   };
 
@@ -28,6 +31,14 @@ export function EnginesBox() {
     mark(id, "check");
     await refreshEngine(id);
     mark(id);
+  }
+
+  async function linkManager(id: string) {
+    if (!confirm(SETUP_CONFIRM)) return;
+    mark(id, "setup");
+    const r = await setupManager(id);
+    mark(id);
+    if (!r.engine) alert(r.error ?? "Üst ajan bağlantısı kurulamadı");
   }
 
   // The server opens the tool's own login in a visible window; the panel only re-checks the status until it is ready.
@@ -66,10 +77,19 @@ export function EnginesBox() {
                   <div className="eng-info">
                     {e.detail ? <div className="hint">{e.detail}</div> : null}
                     {e.state === "missing" ? <div className="eng-install"><code>{e.installHint}</code><CopyButton text={e.installHint} /></div> : null}
+                    {e.managerSetup ? <div className="hint">{"Üst ajan bağlantısı: " + SETUP_STATE[e.managerSetup.state]}</div> : null}
+                    {e.managerSetup?.legacy.length ? (
+                      <div className="hint">{`Eski collab kaydı (${e.managerSetup.legacy.join(", ")}) silinmiş bir klasörü gösteriyor olabilir; agy'de "agy mcp remove <ad>" ile kaldırabilirsiniz.`}</div>
+                    ) : null}
                     {wait === "login" ? <div className="hint">Giriş penceresi açıldı; giriş bitince durum kendiliğinden yenilenir.</div> : null}
                   </div>
                   <div className="eng-acts">
                     {e.state !== "missing" ? <button type="button" className="btn sm" disabled={!!wait} onClick={() => void connect(e.id)}>Bağlan</button> : null}
+                    {e.state !== "missing" && e.managerSetup && e.managerSetup.state !== "ok" ? (
+                      <button type="button" className="btn sm" disabled={!!wait} onClick={() => void linkManager(e.id)}>
+                        {wait === "setup" ? "Bağlanıyor…" : "Üst ajan için bağla"}
+                      </button>
+                    ) : null}
                     <button type="button" className="btn sm" disabled={!!wait} onClick={() => void check(e.id)}>{wait === "check" ? "Denetleniyor…" : "Yeniden denetle"}</button>
                   </div>
                 </div>

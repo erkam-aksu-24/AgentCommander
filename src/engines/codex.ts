@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { CONTEXT7_URL } from "../context7.js";
 import { COLLAB_DIR, type ModelInfo } from "../store.js";
-import { runShort, spawnBuilt, type BuiltProcess } from "./spawn.js";
+import { mergeEnv, runShort, spawnBuilt, type BuiltProcess } from "./spawn.js";
 import { MODEL_ID_RE, type BuiltArgs, type EngineAdapter, type EngineStatus, type McpServer, type RunRequest, type Spawned } from "./types.js";
 
 /** Reasoning effort levels accepted by Codex `-c model_reasoning_effort=...`. */
@@ -190,9 +190,9 @@ function codexCommand(exe: string, args: string[]): { bin: string; args: string[
   return { bin: exe, args, verbatim: false };
 }
 
-function spawnCodex(exe: string, built: BuiltArgs, cwd: string): BuiltProcess {
+function spawnCodex(exe: string, built: BuiltArgs, cwd: string, env?: Record<string, string>): BuiltProcess {
   const c = codexCommand(exe, built.args);
-  return spawnBuilt(c.bin, { ...built, args: c.args }, cwd, false, c.verbatim);
+  return spawnBuilt(c.bin, { ...built, args: c.args }, cwd, false, c.verbatim, env);
 }
 
 /** Fixed UI strings for known `codex login status` lines. Raw CLI text is never exposed (it can carry a key fragment). */
@@ -268,6 +268,8 @@ export const codexEngine: EngineAdapter = {
   canManage: true,
   mcp: true,
   permissions: ["edits", "sandbox", "full"] as const,
+  managerCommands: "sandboxed",
+  figma: false,
 
   exe: codexPath,
   split: splitCodex,
@@ -319,6 +321,7 @@ export const codexEngine: EngineAdapter = {
     const self = this ?? codexEngine;
     const interview = req.kind === "interview";
     const built = self.buildArgs(req);
+    const env = mergeEnv(req.env, built.env);
     if (built.outFile) mkdirSync(path.dirname(built.outFile), { recursive: true });
     if (interview && built.schemaFile) {
       mkdirSync(path.dirname(built.schemaFile), { recursive: true });
@@ -326,7 +329,7 @@ export const codexEngine: EngineAdapter = {
     }
     let p: BuiltProcess;
     try {
-      p = spawnCodex(self.exe(), built, req.cwd);
+      p = spawnCodex(self.exe(), built, req.cwd, env);
     } catch (err) {
       if (built.schemaFile) try { unlinkSync(built.schemaFile); } catch { /* ignore */ }
       throw err;

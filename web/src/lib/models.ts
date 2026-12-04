@@ -21,12 +21,21 @@ export function joinModel(base: string, effort: string, eng: EngineView): string
   return eng.effortSep && effort ? base + eng.effortSep + effort : base;
 }
 
+export const MODEL_SEARCH_MIN = 30;
+
 /** The distinct base models of an engine; the current one stays selectable when it is not listed. */
 export function engineModelOptions(eng: EngineView, current: string): ModelOption[] {
   const bases = [...new Set(eng.models.map(m => splitModel(m.id, eng).base))];
   const cur = splitModel(current, eng).base;
   if (cur && !bases.includes(cur)) bases.push(cur);
   return bases.map(id => ({ id, name: eng.models.find(m => m.id === id)?.name ?? id }));
+}
+
+/** Case-insensitive search across model id and name; a blank query returns all options. */
+export function filterModelOptions(opts: ModelOption[], query: string): ModelOption[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return opts;
+  return opts.filter(o => o.id.toLowerCase().includes(q) || o.name.toLowerCase().includes(q));
 }
 
 /** Effort choices of an engine; "" = the model's default effort. Empty when the engine has no effort setting. */

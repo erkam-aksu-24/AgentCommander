@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { readManagerJson } from "../interview.js";
 import type { ModelInfo } from "../store.js";
-import { runShort, spawnBuilt } from "./spawn.js";
+import { mergeEnv, runShort, spawnBuilt } from "./spawn.js";
 import type { BuiltArgs, EngineAdapter, EngineStatus, RunRequest, Spawned } from "./types.js";
 
 const CLAUDE_BASE = ["haiku", "sonnet", "opus"] as const;
@@ -64,6 +64,8 @@ export const claudeEngine: EngineAdapter = {
   canManage: true,
   mcp: true,
   permissions: ["edits", "full"] as const,
+  managerCommands: "enforced",
+  figma: true,
   defaults: {
     levels: { 1: "haiku-low", 2: "haiku-medium", 3: "sonnet-medium", 4: "sonnet-high", 5: "opus-high", 6: "opus-xhigh" },
     manager: "sonnet"
@@ -109,7 +111,8 @@ export const claudeEngine: EngineAdapter = {
   run(req: RunRequest): Spawned {
     const self = this ?? claudeEngine;
     const interview = req.kind === "interview";
-    const p = spawnBuilt(self.exe(), self.buildArgs(req), req.cwd, interview);
+    const built = self.buildArgs(req);
+    const p = spawnBuilt(self.exe(), built, req.cwd, interview, false, mergeEnv(req.env, built.env));
     return {
       child: p.child,
       read: p.read,

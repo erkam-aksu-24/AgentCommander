@@ -11,17 +11,25 @@ export interface BuiltProcess {
   stdout(): string;
 }
 
+/** Merges optional per-run env maps (`b` wins on conflict), returning undefined when both are omitted. */
+export function mergeEnv(a?: Record<string, string>, b?: Record<string, string>): Record<string, string> | undefined {
+  return a || b ? { ...a, ...b } : undefined;
+}
+
 /**
  * Spawns `exe` without a shell, piping optional stdin and buffering a capped tail (+ optional stdout).
  * `verbatim` passes the args unquoted (Windows `cmd.exe /d /s /c "<line>"` with a pre-escaped line).
  */
-export function spawnBuilt(exe: string, built: BuiltArgs, cwd: string, captureStdout: boolean, verbatim = false): BuiltProcess {
+export function spawnBuilt(
+  exe: string, built: BuiltArgs, cwd: string, captureStdout: boolean, verbatim = false, env?: Record<string, string>
+): BuiltProcess {
   const child = spawn(exe, built.args, {
     cwd,
     shell: false,
     windowsHide: true,
     windowsVerbatimArguments: verbatim,
-    stdio: [built.stdin !== undefined ? "pipe" : "ignore", "pipe", "pipe"]
+    stdio: [built.stdin !== undefined ? "pipe" : "ignore", "pipe", "pipe"],
+    ...(env !== undefined ? { env: { ...process.env, ...env } } : {})
   });
   if (built.stdin !== undefined) {
     child.stdin!.on("error", () => undefined);

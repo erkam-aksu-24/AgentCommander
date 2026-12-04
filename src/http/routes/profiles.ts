@@ -7,7 +7,7 @@ import { read } from "../../db/tx.js";
 
 const ProfileBody = z.object({
   name: f.text(31),
-  model: f.text(80),
+  model: f.text(200),
   skills: f.any(),
   project: f.text(60),
   enabled: f.bool(),

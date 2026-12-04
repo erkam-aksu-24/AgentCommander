@@ -17,17 +17,22 @@ export interface RunRequest {
   schema?: string;               // interview only (JSON text)
   agySettings?: string;          // agy only: --settings file
   ctx7?: Ctx7Files;              // worker context7 files (claude config / agy settings)
+  env?: Record<string, string>;  // per-run environment supplied by the dispatcher
 }
-export interface BuiltArgs { args: string[]; stdin?: string; outFile?: string; schemaFile?: string }
+export interface BuiltArgs { args: string[]; stdin?: string; outFile?: string; schemaFile?: string; env?: Record<string, string> }
 export interface EngineInfo {
   id: EngineId; label: string; installHint: string;
-  efforts: readonly string[]; effortSep: "-" | "@" | null;
+  efforts: readonly string[]; effortSep: "-" | "@" | "#" | null;
   canManage: boolean; mcp: boolean; permissions: readonly Permission[];
+  managerCommands: "enforced" | "sandboxed";
+  figma: boolean;
+  managerNote?: string;
   /** Stored model ids the panel picks when a level (1-6) or the manager switches to this engine. */
   defaults?: { levels?: Record<number, string>; manager?: string };
 }
 export interface Spawned { child: ChildProcess; read: () => string; result: () => Promise<string | null> }
 export interface EngineStatus { state: "missing" | "logged-out" | "ready"; detail?: string }
+export type ManagerSetupState = { state: "ok" | "missing" | "stale"; legacy: string[] };
 export interface EngineAdapter extends EngineInfo {
   exe(): string;
   split(id: string): { model: string; effort?: string };
@@ -38,4 +43,5 @@ export interface EngineAdapter extends EngineInfo {
   status(): Promise<EngineStatus>;
   loginCommand(): string[];                       // args after exe; [] = open the tool itself
   models(force?: boolean): Promise<ModelInfo[]>;
+  managerSetup?: { status(indexJs: string): Promise<ManagerSetupState>; install(indexJs: string): Promise<void> };
 }

@@ -15,7 +15,7 @@ const TaskBody = z.object({
   project: f.text(60),
   priority: f.text(10),
   level: f.any(),
-  model: f.text(90),
+  model: f.text(200),
   team: f.text(40)
 });
 
@@ -106,7 +106,7 @@ tasksRoutes.post("/api/task/:id{[0-9]+}", async c => {
   const depIds = hasDeps ? [...new Set((b.dependsOn as unknown[]).map(Number).filter(n => Number.isInteger(n) && n > 0))] : [];
   const hasTeam = typeof b.team === "string", teamV = trimText(b.team, 40);
   if (hasTeam && teamV && !(await read(st => st.teams.get(teamV)))) return bad(c, "Bilinmeyen takım: " + teamV);
-  const hasModel = typeof b.model === "string", modelV = trimText(b.model, 90);
+  const hasModel = typeof b.model === "string", modelV = trimText(b.model, 200);
   if (hasModel && modelV) {
     const q = parseQualified(modelV);
     if (!q || !validModel(q.engine, q.model, await knownModels())) return bad(c, "Bilinmeyen model: " + modelV);

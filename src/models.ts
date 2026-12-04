@@ -9,7 +9,7 @@ import { agyPath, fetchModels, parseModels, refreshModels } from "./engines/agy.
 import { CLAUDE_ALIASES, CLAUDE_EFFORTS, CLAUDE_MODELS, claudeLabel, claudePath, splitClaude } from "./engines/claude.js";
 import { getEngine, listEngines } from "./engines/index.js";
 import { MODEL_ID_RE } from "./engines/types.js";
-import type { Engine, ModelInfo, Settings } from "./store.js";
+import { LEVELS, LEVEL_LABELS, type Engine, type ModelInfo, type Settings } from "./store.js";
 
 export { MODEL_ID_RE, fetchModels, parseModels, refreshModels };
 export { agyPath, CLAUDE_ALIASES, CLAUDE_EFFORTS, CLAUDE_MODELS, claudeLabel, claudePath, splitClaude };
@@ -53,5 +53,70 @@ export function resolveRoute(task: { model?: string; level?: number }, settings:
     const slot = settings.team[lv];
     if (slot && validModel(slot.engine, slot.model, known)) return { engine: slot.engine, model: slot.model, level, why: `seviye ${level}${lv === "3" && level !== 3 ? " (yedek: seviye 3)" : ""}` };
   }
-  return { engine: "agy", model: "gemini-3.8-flash-high", level, why: "yerleşik varsayılan" };
+  return { engine: "agy", model: "gemini-4-hydrogen-high", level, why: "yerleşik varsayılan" };
+}
+
+const MODEL_SUMMARY_LIMIT = 50;
+
+const formatModelLine = (engineId: string, m: ModelInfo, label?: string) =>
+  `- ${engineId}:${m.id}${m.name !== m.id ? ` - ${m.name}` : ""}${label ? ` (${label})` : ""}`;
+
+function usedModelsFor(engineId: string, list: ModelInfo[], settings: Settings): ModelInfo[] {
+  const slots = [
+    ...LEVELS.map(l => settings.team[String(l)]).filter(t => t?.engine === engineId).map(t => t!.model),
+    ...(settings.manager.engine === engineId ? [settings.manager.model] : [])
+  ];
+  if (!slots.length) return [];
+  const adapter = getEngine(engineId);
+  const byId = new Set(list.map(m => m.id));
+  const wanted = new Set<string>();
+  for (const model of slots) {
+    if (byId.has(model)) wanted.add(model);
+    else {
+      const base = adapter?.split(model).model;
+      if (base && byId.has(base)) wanted.add(base);
+    }
+  }
+  return list.filter(m => wanted.has(m.id));
+}
+
+/** Formats `collab_list_models` output; summarizes engines with 50+ models unless `engine` is specified. */
+export function modelsReport(known: Record<string, ModelInfo[]>, settings: Settings, engine?: string): string {
+  if (engine !== undefined) {
+    const list = Object.hasOwn(known, engine) ? known[engine]! : [];
+    const label = getEngine(engine)?.label ?? engine;
+    return [
+      `# ${label} models (${list.length})`,
+      ...list.map(m => formatModelLine(engine, m)),
+      ...(list.length ? [] : engine === "agy"
+        ? ["", "(agy models could not be listed: is the Antigravity CLI installed and signed in?)"]
+        : ["", `(${engine} models could not be listed)`]),
+      "", "Set level (1-6) in collab_create_task; set model only to override."
+    ].join("\n");
+  }
+  const ids = [
+    ...listEngines().map(e => e.id).filter(id => Object.hasOwn(known, id)),
+    ...Object.keys(known).filter(id => !getEngine(id))
+  ];
+  const total = ids.reduce((n, id) => n + known[id]!.length, 0);
+  const modelLines: string[] = [];
+  for (const id of ids) {
+    const list = known[id]!;
+    const label = getEngine(id)?.label ?? id;
+    if (list.length < MODEL_SUMMARY_LIMIT) {
+      for (const m of list) modelLines.push(formatModelLine(id, m, label));
+    } else {
+      for (const m of usedModelsFor(id, list, settings)) modelLines.push(formatModelLine(id, m, label));
+      modelLines.push(`- ${label}: ${list.length} models; call collab_list_models with engine: "${id}" for the full list`);
+    }
+  }
+  return [
+    "# Team (difficulty level -> engine / model)",
+    ...LEVELS.map(l => { const t = settings.team[String(l)]; return `- Level ${l} (${LEVEL_LABELS[l]}): ${t ? `${t.engine} / ${t.model}` : "unset"}`; }),
+    `Manager (you): ${settings.manager.engine} / ${settings.manager.model}. Parallel workers: ${settings.parallel}.`, "",
+    `# Models you may name in collab_create_task model= (${total})`,
+    ...modelLines,
+    ...((known.agy?.length ?? 0) ? [] : ["", "(agy models could not be listed: is the Antigravity CLI installed and signed in?)"]),
+    "", "Set level (1-6) in collab_create_task; set model only to override."
+  ].join("\n");
 }
