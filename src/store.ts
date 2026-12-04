@@ -52,8 +52,8 @@ export const defaultSettings = (): Settings => ({
   team: {
     // Mixed on purpose so neither Antigravity nor Claude credits run out: cheap/fast Gemini for the many easy tasks,
     // Claude for tricky logic and the hardest work (the manager is Claude too), Gemini Neon for multi-file/architecture work.
-    "1": { engine: "agy", model: "gemini-3.8-flash-low" },
-    "2": { engine: "agy", model: "gemini-3.8-flash-medium" },
+    "1": { engine: "agy", model: "gemini-4-hydrogen-low" },
+    "2": { engine: "agy", model: "gemini-4-hydrogen-medium" },
     "3": { engine: "agy", model: "gemini-4-hydrogen-high" },
     "4": { engine: "claude", model: "sonnet-high" },
     "5": { engine: "agy", model: "gemini-4-neon-xhigh" },

@@ -137,35 +137,98 @@ assert.deepEqual(wEdits.args.slice(0, 7), ["run", "--standalone", "--format", "j
 assert.deepEqual(wEdits.args, ["run", "--standalone", "--format", "json", "-m", "opencode/big-pickle#high", "--auto"]);
 assert.equal(wEdits.stdin, "Fix bug");
 assert.ok(wEdits.env?.OPENCODE_CONFIG_CONTENT);
-assert.deepEqual(JSON.parse(wEdits.env.OPENCODE_CONFIG_CONTENT).permission, { edit: "allow", bash: "deny" });
+assert.deepEqual(JSON.parse(wEdits.env.OPENCODE_CONFIG_CONTENT).permission, {
+  edit: "allow",
+  bash: "deny",
+  external_directory: { "*": "deny" },
+  webfetch: "deny",
+  websearch: "deny",
+  question: "deny"
+});
+
+// opencodeConfig: edits worker with two addDirs (including backslashes and trailing backslash)
+const wEditsDirs = opencodeConfig({
+  kind: "worker",
+  model: "opencode/big-pickle",
+  prompt: "Work",
+  cwd: "C:\\w",
+  permission: "edits",
+  addDirs: ["C:\\proj\\main", "D:\\bridges\\api\\"]
+});
+assert.deepEqual(wEditsDirs, {
+  permission: {
+    edit: "allow",
+    bash: "deny",
+    external_directory: {
+      "*": "deny",
+      "C:/proj/main": "allow",
+      "C:/proj/main/**": "allow",
+      "D:/bridges/api": "allow",
+      "D:/bridges/api/**": "allow"
+    },
+    webfetch: "deny",
+    websearch: "deny",
+    question: "deny"
+  }
+});
 
 // buildArgs: worker (sandbox behaves like edits)
 const wSbx = oc.buildArgs({
   kind: "worker", model: "opencode/big-pickle", prompt: "Work", cwd: "C:\\w", permission: "sandbox", addDirs: []
 });
-assert.deepEqual(JSON.parse(wSbx.env!.OPENCODE_CONFIG_CONTENT!).permission, { edit: "allow", bash: "deny" });
+assert.deepEqual(JSON.parse(wSbx.env!.OPENCODE_CONFIG_CONTENT!).permission, {
+  edit: "allow",
+  bash: "deny",
+  external_directory: { "*": "deny" },
+  webfetch: "deny",
+  websearch: "deny",
+  question: "deny"
+});
 
-// buildArgs: worker (full)
+// buildArgs: worker (full — no external_directory, no webfetch/websearch, still denies question)
 const wFull = oc.buildArgs({
-  kind: "worker", model: "opencode/big-pickle", prompt: "Work", cwd: "C:\\w", permission: "full", addDirs: []
+  kind: "worker", model: "opencode/big-pickle", prompt: "Work", cwd: "C:\\w", permission: "full", addDirs: ["C:\\extra\\dir\\"]
 });
-assert.deepEqual(JSON.parse(wFull.env!.OPENCODE_CONFIG_CONTENT!).permission, { edit: "allow", bash: "allow" });
+const wFullCfg = JSON.parse(wFull.env!.OPENCODE_CONFIG_CONTENT!);
+assert.deepEqual(wFullCfg, { permission: { edit: "allow", bash: "allow", question: "deny" } });
+assert.equal("external_directory" in wFullCfg.permission, false);
+assert.equal("webfetch" in wFullCfg.permission, false);
+assert.equal("websearch" in wFullCfg.permission, false);
 
-// buildArgs: worker with ctx7
-const wCtx7 = oc.buildArgs({
-  kind: "worker", model: "opencode/big-pickle", prompt: "Docs", cwd: "C:\\w", permission: "edits", addDirs: [],
-  ctx7: { claudeConfig: "C:\\c7.json", agySettings: "C:\\c7-agy.json" }
-});
-assert.deepEqual(JSON.parse(wCtx7.env!.OPENCODE_CONFIG_CONTENT!).mcp.context7, { type: "remote", url: CONTEXT7_URL });
+// buildArgs: worker with ctx7 (without and with CONTEXT7_API_KEY)
+const prevCtx7Key = process.env.CONTEXT7_API_KEY;
+try {
+  delete process.env.CONTEXT7_API_KEY;
+  const wCtx7NoKey = oc.buildArgs({
+    kind: "worker", model: "opencode/big-pickle", prompt: "Docs", cwd: "C:\\w", permission: "edits", addDirs: [],
+    ctx7: { claudeConfig: "C:\\c7.json", agySettings: "C:\\c7-agy.json" }
+  });
+  const ctx7NoKeyEntry = JSON.parse(wCtx7NoKey.env!.OPENCODE_CONFIG_CONTENT!).mcp.context7;
+  assert.deepEqual(ctx7NoKeyEntry, { type: "remote", url: CONTEXT7_URL });
+  assert.equal("headers" in ctx7NoKeyEntry, false);
 
-// buildArgs: manager with managerCommands + local and remote MCP servers
+  process.env.CONTEXT7_API_KEY = "test-c7-token";
+  const wCtx7WithKey = oc.buildArgs({
+    kind: "worker", model: "opencode/big-pickle", prompt: "Docs", cwd: "C:\\w", permission: "edits", addDirs: [],
+    ctx7: { claudeConfig: "C:\\c7.json", agySettings: "C:\\c7-agy.json" }
+  });
+  assert.deepEqual(JSON.parse(wCtx7WithKey.env!.OPENCODE_CONFIG_CONTENT!).mcp.context7, {
+    type: "remote",
+    url: CONTEXT7_URL,
+    headers: { Authorization: "Bearer test-c7-token" }
+  });
+} finally {
+  if (prevCtx7Key === undefined) delete process.env.CONTEXT7_API_KEY; else process.env.CONTEXT7_API_KEY = prevCtx7Key;
+}
+
+// buildArgs: manager with managerCommands + addDirs + local and remote MCP servers
 const mgrReq = {
   kind: "manager" as const,
   model: "opencode/big-pickle#medium",
   prompt: "Plan project",
   cwd: "C:\\w",
   permission: "edits" as const,
-  addDirs: [],
+  addDirs: ["C:\\proj\\main", "D:\\worktrees\\"],
   managerCommands: ["git", "npm"],
   mcp: {
     servers: {
@@ -181,8 +244,18 @@ const mgrCfg = JSON.parse(mgrBuilt.env!.OPENCODE_CONFIG_CONTENT!);
 assert.deepEqual(mgrCfg, opencodeConfig(mgrReq));
 assert.deepEqual(mgrCfg.permission, {
   edit: "allow",
-  bash: { "*": "deny", git: "allow", "git *": "allow", npm: "allow", "npm *": "allow" }
+  bash: { "*": "deny", git: "allow", "git *": "allow", npm: "allow", "npm *": "allow" },
+  external_directory: {
+    "*": "deny",
+    "C:/proj/main": "allow",
+    "C:/proj/main/**": "allow",
+    "D:/worktrees": "allow",
+    "D:/worktrees/**": "allow"
+  },
+  question: "deny"
 });
+assert.equal("webfetch" in mgrCfg.permission, false);
+assert.equal("websearch" in mgrCfg.permission, false);
 assert.deepEqual(mgrCfg.mcp.collab, {
   type: "local",
   command: ["C:\\node\\node.exe", "C:\\app\\dist\\index.js"],
@@ -322,7 +395,16 @@ try {
   const captured = JSON.parse(readFileSync(envCapture, "utf8")) as { cfg: string; extra: string; stdin: string };
   assert.equal(captured.stdin, "HELLO-OC");
   assert.equal(captured.extra, "from-req");
-  assert.deepEqual(JSON.parse(captured.cfg), { permission: { edit: "allow", bash: "deny" } });
+  assert.deepEqual(JSON.parse(captured.cfg), {
+    permission: {
+      edit: "allow",
+      bash: "deny",
+      external_directory: { "*": "deny" },
+      webfetch: "deny",
+      websearch: "deny",
+      question: "deny"
+    }
+  });
 
   // Fallback when stdout has no text event: result() falls back to read()
   const errScript = path.join(tmp, "fake-opencode-err.mjs");

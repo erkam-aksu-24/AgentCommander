@@ -64,7 +64,7 @@ describe("models helpers", () => {
     const customEffortOpts = engineModelOptions(claudeView, "fable-high");
     expect(customEffortOpts[customEffortOpts.length - 1]).toEqual({ id: "fable", name: "fable" });
     expect(engineModelOptions(agyView, "")).toEqual(agyView.models);
-    expect(engineModelOptions(view("agy", {}), "gemini-3.8-flash-low")).toEqual([{ id: "gemini-3.8-flash-low", name: "gemini-3.8-flash-low" }]);
+    expect(engineModelOptions(view("agy", {}), "gemini-4-hydrogen-low")).toEqual([{ id: "gemini-4-hydrogen-low", name: "gemini-4-hydrogen-low" }]);
     expect(engineModelOptions(codexView, "gpt-5.4@high").map(o => o.id)).toEqual(["gpt-5.5", "gpt-5.4"]);
   });
   it("filterModelOptions filters case-insensitively by id or name", () => {

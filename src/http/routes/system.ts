@@ -3,7 +3,7 @@ import * as z from "zod/v4";
 import { bad, f, json, readJson, text, trimText, type Env } from "../body.js";
 import { BUILD_ID, DISPLAY_NAME, HUMAN, VERSION, act, cpuPct, viewer } from "../runtime.js";
 import { COLLAB_DIR, LEVELS, type Engine } from "../../store.js";
-import { abandonTaskRuns, isRunning, managerActive, startPlan, stopAll, stopRun } from "../../dispatcher.js";
+import { abandonTaskRuns, isRunning, managerActive, managerSetupError, startPlan, stopAll, stopRun } from "../../dispatcher.js";
 import { CLAUDE_ALIASES, allQualified, knownModels, parseQualified, validModel } from "../../models.js";
 import { getEngine } from "../../engines/index.js";
 import { pickFolder } from "../../folderpick.js";
@@ -176,7 +176,8 @@ async function runCommand(cmdText: string, project?: string): Promise<{ text: st
         settings.manager = next;
         st.settings.set(settings);
       });
-      return { text: `Üst ajan: ${engineLabel(next.engine)} ${next.model}` };
+      const setupWarn = await managerSetupError(next.engine).catch(() => null);
+      return { text: `Üst ajan: ${engineLabel(next.engine)} ${next.model}${setupWarn ? `\n${setupWarn}` : ""}` };
     }
     case "dil": case "lang": {
       const a = fold(arg);
@@ -340,12 +341,12 @@ systemRoutes.post("/api/settings", async c => {
     if (!slot) continue;
     const engine = typeof slot.engine === "string" && getEngine(slot.engine) ? slot.engine : null;
     if (!engine) return bad(c, "Bilinmeyen motor");
-    const model = trimText(slot.model, 80);
+    const model = trimText(slot.model, 200);
     if (!validModel(engine, model, known)) return bad(c, `Seviye ${l}: bilinmeyen model "${model}"`);
     nextTeam[String(l)] = { engine, model };
   }
   const mgr = b.manager as { engine?: unknown; model?: unknown } | undefined;
-  const mgrEngine = trimText(mgr?.engine, 40), mgrModel = trimText(mgr?.model, 80);
+  const mgrEngine = trimText(mgr?.engine, 40), mgrModel = trimText(mgr?.model, 200);
   let nextManager: { engine: Engine; model: string } | undefined;
   if (mgrEngine || mgrModel) { // a missing engine keeps the current one; a missing model too, unless the engine changes
     const cur = await read(st => st.settings.get().manager);

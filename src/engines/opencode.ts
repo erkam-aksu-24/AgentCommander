@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { CONTEXT7_URL } from "../context7.js";
+import { context7Server } from "../context7.js";
 import type { ModelInfo } from "../store.js";
 import { mergeEnv, runShort, spawnBuilt } from "./spawn.js";
 import type { BuiltArgs, EngineAdapter, EngineStatus, McpServer, RunRequest, Spawned } from "./types.js";
@@ -107,6 +107,19 @@ function toOpencodeMcp(srv: McpServer): Record<string, unknown> | null {
   return null;
 }
 
+const fwd = (p: string): string => p.replace(/\\/g, "/").replace(/\/+$/, "");
+
+function externalDirRules(addDirs: string[]): Record<string, string> {
+  const rules: Record<string, string> = { "*": "deny" };
+  for (const raw of addDirs) {
+    const d = fwd(raw);
+    if (!d) continue;
+    rules[d] = "allow";
+    rules[`${d}/**`] = "allow";
+  }
+  return rules;
+}
+
 /** Builds the per-run JSON object passed via `OPENCODE_CONFIG_CONTENT` (takes effect with `--standalone`). */
 export function opencodeConfig(req: RunRequest): Record<string, unknown> {
   if (req.kind === "interview") return { permission: { "*": "deny" } };
@@ -117,9 +130,18 @@ export function opencodeConfig(req: RunRequest): Record<string, unknown> {
       bash[cmd] = "allow";
       bash[`${cmd} *`] = "allow";
     }
-    permission = { edit: "allow", bash };
+    permission = { edit: "allow", bash, external_directory: externalDirRules(req.addDirs), question: "deny" };
+  } else if (req.permission === "full") {
+    permission = { edit: "allow", bash: "allow", question: "deny" };
   } else {
-    permission = { edit: "allow", bash: req.permission === "full" ? "allow" : "deny" };
+    permission = {
+      edit: "allow",
+      bash: "deny",
+      external_directory: externalDirRules(req.addDirs),
+      webfetch: "deny",
+      websearch: "deny",
+      question: "deny"
+    };
   }
   const mcp: Record<string, Record<string, unknown>> = {};
   if (req.mcp?.servers) {
@@ -129,7 +151,8 @@ export function opencodeConfig(req: RunRequest): Record<string, unknown> {
     }
   }
   if (req.kind === "worker" && req.ctx7 && !mcp.context7) {
-    mcp.context7 = { type: "remote", url: CONTEXT7_URL };
+    const entry = toOpencodeMcp(context7Server());
+    if (entry) mcp.context7 = entry;
   }
   return Object.keys(mcp).length ? { permission, mcp } : { permission };
 }

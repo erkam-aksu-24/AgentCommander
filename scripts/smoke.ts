@@ -245,6 +245,20 @@ const ivFile = await prepareAgySettings({ sandbox: false, context7: false, inter
 assert.ok(ivFile, "interview gets a settings file");
 assert.equal(path.basename(ivFile!), "agy-interview-settings.json");
 assert.deepEqual(JSON.parse(readFileSync(ivFile!, "utf8")), { permissions: { deny: ["write_file(*)", "command(*)", "mcp(collab/*)"] } });
+// worker flag: explicit deny mcp(collab/*) in every worker mode, no duplicates, filename priority full > sandbox > worker > session
+const wkFile = await prepareAgySettings({ sandbox: false, context7: false, worker: true });
+assert.ok(wkFile, "worker gets a settings file");
+assert.equal(path.basename(wkFile!), "agy-worker-settings.json");
+assert.deepEqual(JSON.parse(readFileSync(wkFile!, "utf8")), { permissions: { deny: ["mcp(collab/*)"] } });
+const wkSbxFile = await prepareAgySettings({ sandbox: true, context7: false, worker: true });
+assert.equal(path.basename(wkSbxFile!), "agy-sandbox-settings.json");
+assert.deepEqual(JSON.parse(readFileSync(wkSbxFile!, "utf8")), { permissions: { allow: defaultSandboxRules(), deny: ["mcp(collab/*)"] } });
+const wkFullFile = await prepareAgySettings({ sandbox: false, context7: false, full: true, worker: true });
+assert.equal(path.basename(wkFullFile!), "agy-full-settings.json");
+assert.deepEqual(JSON.parse(readFileSync(wkFullFile!, "utf8")), { permissions: { deny: ["mcp(collab/*)"] } });
+const wkCtx7File = await prepareAgySettings({ sandbox: false, context7: true, worker: true });
+assert.equal(path.basename(wkCtx7File!), "agy-worker-settings.json");
+assert.deepEqual(JSON.parse(readFileSync(wkCtx7File!, "utf8")), { permissions: { allow: ["mcp(context7/*)"], deny: ["mcp(collab/*)"] } });
 assert.ok((await import("node:fs")).existsSync(await neutralCwd()), "neutral cwd exists");
 const { workerPrompt: wp2 } = await import("../dist/prompts.js");
 const sbxTask = (await readState()).tasks[0]!;
@@ -312,6 +326,14 @@ r = await call(mgr, "collab_update_task", { id: uiT.id, dependsOn: [987654] });
 assert.ok(r.isError && /unknown task/.test(r.t), "unknown task id must be rejected: " + r.t);
 r = await call(mgr, "collab_update_task", { id: uiT.id, dependsOn: [] });
 assert.ok(!r.isError && !/after: #/.test(r.t), "an empty array clears dependencies: " + r.t);
+// long qualified opencode model id (~113 chars) via MCP create and update
+const longMcpModel = "opencode:openrouter/organization-with-a-long-name/very-long-model-identifier-for-testing-length-caps-v2:free#high";
+r = await call(mgr, "collab_create_task", { title: "Long MCP model", model: longMcpModel });
+assert.ok(!r.isError && r.t.includes(`model: ${longMcpModel}`), "MCP collab_create_task accepts long opencode model: " + r.t);
+r = await call(mgr, "collab_update_task", { id: uiT.id, model: longMcpModel });
+assert.ok(!r.isError && r.t.includes(`model: ${longMcpModel}`), "MCP collab_update_task accepts long opencode model: " + r.t);
+r = await call(mgr, "collab_update_task", { id: uiT.id, model: "" });
+assert.ok(!r.isError, "clear model override after test: " + r.t);
 await mgr.close();
 
 // live changes: git change list + diff, and the static preview's path safety
@@ -639,7 +661,7 @@ await scoped.close();
 {
   const { spawn } = await import("node:child_process");
   const { getEngine, setEnginesForTest } = await import("../dist/engines/index.js");
-  const { startPlan, startInterviewTurn, managerActive, collabEnv, resetManagerBackoffForTest } = await import("../dist/dispatcher.js");
+  const { startPlan, startInterviewTurn, managerActive, collabEnv, resetManagerBackoffForTest, chatReplyText } = await import("../dist/dispatcher.js");
   const { COLLAB_DIR } = await import("../dist/store.js");
 
   const dispProj = path.join(dir, "disp-proj");
@@ -700,6 +722,54 @@ await scoped.close();
       runMissing.output.includes("Hazırlık hatası: Antigravity üst ajan olarak bağlı değil: Modeller › Motorlar › Üst ajan için bağla."),
       "unexpected setup error output: " + runMissing.output
     );
+
+    // 1b. chatReplyText surfaces "Hazırlık hatası:" (trimmed, max 300 chars) instead of generic text
+    assert.equal(
+      chatReplyText(false, runMissing.output, 0),
+      "Hazırlık hatası: Antigravity üst ajan olarak bağlı değil: Modeller › Motorlar › Üst ajan için bağla."
+    );
+    const longSetupErr = "  Hazırlık hatası: " + "a".repeat(350) + "\nsecond line ignored";
+    const builtLong = chatReplyText(false, longSetupErr, 0);
+    assert.equal(builtLong.length, 300);
+    assert.ok(builtLong.startsWith("Hazırlık hatası: aaa") && !builtLong.includes("second line"));
+    assert.equal(chatReplyText(true, "  Yanıt  ", 0), "Yanıt");
+    assert.equal(chatReplyText(false, "Çıkış kodu 1.", 0), "Mesajınıza yanıt üretemedim; bir kez daha deneyeceğim.");
+    assert.equal(chatReplyText(false, "Çıkış kodu 1.", 1), "Mesajınıza yanıt üretemedim.");
+
+    // 1c. managerActive() is true while managerSetup.status is still pending and returns to idle after finish (ok and error paths)
+    for (const setupState of ["ok", "missing"] as const) {
+      resetManagerBackoffForTest();
+      let resolveStatus!: (v: { state: "ok" | "missing"; legacy: string[] }) => void;
+      const gate = new Promise<{ state: "ok" | "missing"; legacy: string[] }>(res => { resolveStatus = res; });
+      const capRace: Record<string, unknown>[] = [];
+      setEnginesForTest([
+        realClaude,
+        {
+          ...realAgy,
+          managerSetup: { status: () => gate, install: async () => undefined },
+          run: makeFakeRun(capRace, "planned") as never
+        },
+        realCodex,
+        realOpencode
+      ]);
+      await write("smoke", undefined, st => {
+        const s = st.settings.get();
+        s.paused = false;
+        s.permission = "sandbox";
+        s.manager = { engine: "agy", model: "gemini-4-neon-high" };
+        st.settings.set(s);
+      });
+      assert.equal(managerActive(), false, `idle before race test (${setupState})`);
+      assert.deepEqual(await startPlan("disp"), { ok: true });
+      assert.equal(managerActive(), true, `managerActive() must be true before managerSetup.status resolves (${setupState})`);
+      const second = await startPlan("disp");
+      assert.equal(second.ok, false, `concurrent manager start must be rejected while starting (${setupState})`);
+      resolveStatus({ state: setupState, legacy: [] });
+      const raceRun = await waitLatestManagerRun();
+      assert.equal(managerActive(), false, `managerActive() must return to idle after finish (${setupState})`);
+      assert.equal(capRace.length, setupState === "ok" ? 1 : 0);
+      assert.equal(raceRun.status, setupState === "ok" ? "ok" : "error");
+    }
 
     // 2. agy manager in non-full mode: neutralCwd, sandbox write_file rules + defaultSandboxRules + sandboxAllow, no addDirs, managerSandboxNote, env
     const capSbx: Record<string, unknown>[] = [];

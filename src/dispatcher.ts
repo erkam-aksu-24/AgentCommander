@@ -10,6 +10,7 @@
  * No shell is used: arguments go straight to the executables.
  */
 import { execFile, type ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,10 +38,11 @@ interface Handle { child: ChildProcess; kind: NonNullable<Run["kind"]>; taskId: 
 const handles = new Map<number, Handle>(); // by run id
 const reviewAttempts = new Map<number, number>(); // task id → automatic reviews that left it in `review`
 let managerBackoffUntil = 0;
+let managerStarting = 0;
 export function resetManagerBackoffForTest() { managerBackoffUntil = 0; }
 
 export const isRunning = (runId: number) => handles.has(runId);
-export const managerActive = () => [...handles.values()].some(h => h.kind !== "worker");
+export const managerActive = () => managerStarting > 0 || [...handles.values()].some(h => h.kind !== "worker");
 export const activeRunCount = () => handles.size;
 /** Set while no panel is open: running jobs finish, but nothing new is started. */
 let holdNewWork = false;
@@ -85,8 +87,10 @@ function humanNotes(st: Store, project?: string | null): string[] {
 const memoryNote = (st: Store, project?: string | null) =>
   (st.notes.get(memoryKey(project ?? null))?.content ?? "").slice(0, 4000);
 
-export const workerLabel = (r: Pick<Route, "engine" | "model">) =>
-  (r.engine === "agy" ? r.model : `${r.engine}-${r.model}`).replace(/[/~#:]/g, "-");
+export const workerLabel = (r: Pick<Route, "engine" | "model">) => {
+  const s = (r.engine === "agy" ? r.model : `${r.engine}-${r.model}`).replace(/[/~#:]/g, "-");
+  return s.length > 48 ? `${s.slice(0, 40)}-${createHash("sha1").update(s).digest("hex").slice(0, 6)}` : s;
+};
 
 /** Per-run collab environment variables passed to every engine run and to the collab MCP server config. */
 export function collabEnv(o: { role: "worker" | "manager"; agent: string; project?: string; chat?: boolean }): Record<string, string> {
@@ -277,7 +281,7 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
     const sbxAgy = route.engine === "agy" && s0.settings.permission === "sandbox";
     if (sbxAgy) { sbxRules.unshift(`write_file(${workdir})`); if (proj && proj.path !== workdir) sbxRules.push(`read_file(${proj.path})`); }
     const agySettings = route.engine === "agy"
-      ? await prepareAgySettings({ sandbox: sbxAgy, context7: !!ctx7, full: s0.settings.permission === "full", extra: [...(s0.settings.sandboxAllow ?? []), ...sbxRules] })
+      ? await prepareAgySettings({ worker: true, sandbox: sbxAgy, context7: !!ctx7, full: s0.settings.permission === "full", extra: [...(s0.settings.sandboxAllow ?? []), ...sbxRules] })
       : undefined;
     const runCwd = sbxAgy ? await neutralCwd() : workdir;
     const engineLabel = getEngine(route.engine)?.label ?? route.engine;
@@ -380,6 +384,13 @@ async function runManager(
   let finished = false;
   let sp: Spawned | undefined;
   let flush: NodeJS.Timeout | undefined;
+  let starting = true;
+  managerStarting++;
+  const clearStarting = () => {
+    if (!starting) return;
+    starting = false;
+    managerStarting--;
+  };
   const finish = async (ok: boolean, note: string, stopped = false) => {
     if (finished) return;
     finished = true;
@@ -394,6 +405,7 @@ async function runManager(
       if (!ok && backoff) managerBackoffUntil = Date.now() + 3 * 60_000;
       await onDone(ok, parsedOut, stopped).catch(() => undefined);
     } finally {
+      clearStarting();
       handles.delete(runId);
     }
   };
@@ -402,6 +414,7 @@ async function runManager(
     sp = res instanceof Promise ? await res : res;
     const handle: Handle = { child: sp.child, kind, taskId: 0, stopped: false };
     handles.set(runId, handle);
+    clearStarting();
     flush = liveFlush("manager", runId, sp);
     const timer = setTimeout(() => killTree(sp!.child), timeoutS * 1000);
     sp.child.on("error", e => { clearTimeout(timer); void finish(false, `${label} başlatılamadı: ${e.message}`); });
@@ -661,6 +674,16 @@ async function maybeStartReview() {
   }, proj);
 }
 
+/** Builds the manager chat reply text when the manager did not call collab_send_message. */
+export function chatReplyText(ok: boolean, out: string, tries: number): string {
+  const trimmed = out.trim();
+  if (ok && trimmed.length > 0) return trimmed.slice(-1500);
+  if (!ok && trimmed.startsWith("Hazırlık hatası:")) {
+    return trimmed.split(/\r?\n/, 1)[0]!.trim().slice(0, 300);
+  }
+  return "Mesajınıza yanıt üretemedim" + (tries + 1 >= 2 ? "." : "; bir kez daha deneyeceğim.");
+}
+
 const chatAttempts = new Map<number, number>(); // newest pending message id → tries
 
 /** The user wrote to the manager and nobody answered yet: run the manager once to reply (and act). */
@@ -750,7 +773,7 @@ async function maybeStartChat() {
         return; // it answered through collab_send_message
       }
       const hasReply = ok && out.trim().length > 0;
-      const text = hasReply ? out.trim().slice(-1500) : "Mesajınıza yanıt üretemedim" + (tries + 1 >= 2 ? "." : "; bir kez daha deneyeceğim.");
+      const text = chatReplyText(ok, out, tries);
       addMessage(st, { from: "manager", to: "all", text, ...(proj ? { project: proj } : {}), ...(hasReply ? { kind: "chat" } : {}) });
     });
     // /compact: the summary note is written, so older chat can be dropped from the manager's context now

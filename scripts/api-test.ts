@@ -534,6 +534,16 @@ try {
     assert.equal(await lastText(), "Üst ajan: Claude Code opus");
     assert.equal((await post("/api/command", { text: "/model opus-high" })).status, 200);
     assert.deepEqual(await mgr(), { engine: "claude", model: "opus-high" });
+    // switching to a managing engine whose setup is missing is allowed, and appends the setup warning on a new line
+    assert.equal((await post("/api/command", { text: "/model fake-setup:sonnet" })).status, 200);
+    assert.deepEqual(await mgr(), { engine: "fake-setup", model: "sonnet" });
+    assert.equal(
+      await lastText(),
+      "Üst ajan: fake-setup sonnet\nfake-setup üst ajan olarak bağlı değil: Modeller › Motorlar › Üst ajan için bağla."
+    );
+    assert.equal((await post("/api/command", { text: "/model claude:opus-high" })).status, 200);
+    assert.deepEqual(await mgr(), { engine: "claude", model: "opus-high" });
+    assert.equal(await lastText(), "Üst ajan: Claude Code opus-high");
     for (const bad of ["/model ghost:x", "/model fake-ready:sonnet", "/model gpt"]) {
       assert.equal((await post("/api/command", { text: bad })).status, 200);
       assert.ok((await lastText()).startsWith("Kullanım: /model"), `${bad}: ${await lastText()}`);
@@ -598,6 +608,19 @@ try {
     // naming the current engine without a model is not a change: the model stays
     assert.deepEqual((await post("/api/settings", { manager: { engine: "claude" } })).json, { ok: true });
     assert.deepEqual((await get("/api/state")).json.settings.manager, { engine: "claude", model: "haiku" });
+
+    // long OpenCode model id (>100 chars) in settings team and manager is kept intact
+    const longOcModel = "openrouter/organization-with-a-long-name/very-long-model-identifier-for-testing-length-caps-v2:free#high";
+    const rLongSet = await post("/api/settings", {
+      team: { "2": { engine: "opencode", model: longOcModel } },
+      manager: { engine: "opencode", model: longOcModel }
+    });
+    assert.equal(rLongSet.status, 200, "S10 long opencode settings: " + rLongSet.text);
+    const stLong = await get("/api/state");
+    assert.equal(stLong.json.settings.team["2"].engine, "opencode");
+    assert.equal(stLong.json.settings.team["2"].model, longOcModel);
+    assert.deepEqual(stLong.json.settings.manager, { engine: "opencode", model: longOcModel });
+    assert.deepEqual((await post("/api/settings", { manager: { engine: "claude", model: "haiku" } })).json, { ok: true });
   });
 
   await test("S11", async () => {
@@ -637,14 +660,22 @@ try {
     assert.equal(r5.status, 200);
     assert.deepEqual(r5.json, { ok: true, id: 2 });
 
+    const longOcQual = "opencode:openrouter/organization-with-a-long-name/very-long-model-identifier-for-testing-length-caps-v2:free#high";
+    assert.ok(longOcQual.length > 105 && longOcQual.length < 120);
+    const r6 = await post("/api/task", { title: "Long OC task", model: longOcQual });
+    assert.equal(r6.status, 200, "T1 long opencode task: " + r6.text);
+    assert.deepEqual(r6.json, { ok: true, id: 3 });
+
     const st = await get("/api/state");
     const t1 = st.json.tasks.find((t: { id: number }) => t.id === 1);
     const t2 = st.json.tasks.find((t: { id: number }) => t.id === 2);
+    const t3 = st.json.tasks.find((t: { id: number }) => t.id === 3);
     assert.equal(t1.priority, "high");
     assert.equal(t1.level, 3);
     assert.equal(t1.model, "claude:sonnet");
     assert.equal(t2.title.length, 200);
     assert.equal(t2.title, "x".repeat(200));
+    assert.equal(t3.model, longOcQual);
   });
 
   await test("T2", async () => {
@@ -681,6 +712,12 @@ try {
     const rCyc = await post("/api/task/1", { dependsOn: [2] });
     assert.equal(rCyc.status, 400);
     assert.ok(String(rCyc.json.error).startsWith("Bu bağımlılık döngü oluşturur (#"));
+
+    const longOcQual2 = "opencode:openrouter/organization-with-a-long-name/very-long-model-identifier-for-testing-length-caps-v3:free#low";
+    const rLongUpd = await post("/api/task/3", { model: longOcQual2 });
+    assert.equal(rLongUpd.status, 200, "T2 long opencode task update: " + rLongUpd.text);
+    const stUpd = await get("/api/state");
+    assert.equal(stUpd.json.tasks.find((t: { id: number }) => t.id === 3)?.model, longOcQual2);
   });
 
   await test("T3", async () => {
@@ -810,6 +847,12 @@ try {
     assert.equal(r4.status, 200);
     assert.equal(r4.json.ok, true);
     assert.equal(r4.json.profile.mode, "manual");
+
+    const longProfileModel = "openrouter/organization-with-a-long-name/very-long-model-identifier-for-testing-length-caps-v2:free";
+    const r5 = await post("/api/profile", { name: "ide-long", model: longProfileModel });
+    assert.equal(r5.status, 200, "P1 long profile model: " + r5.text);
+    assert.equal(r5.json.profile.model, longProfileModel);
+    assert.equal((await post("/api/profile/delete", { name: "ide-long" })).status, 200);
   });
 
   await test("P2", async () => {

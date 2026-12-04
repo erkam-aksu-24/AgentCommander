@@ -66,7 +66,13 @@ export function ManagerBox() {
       </div>
       {eng && eng.state !== "ready" ? <div className="warnbox set-eng-warn">{eng.label + " hazır değil (" + stateBadge(eng.state).text + "): üst ajan çalışamaz. Motorlar bölümünden kurun veya bağlanın."}</div> : null}
       {eng?.managerSetup && eng.managerSetup.state !== "ok" ? <div className="warnbox set-eng-warn">{`${eng.label} üst ajan olarak bağlı değil: Motorlar bölümünden "Üst ajan için bağla".`}</div> : null}
-      {eng?.managerCommands === "sandboxed" ? <div className="hint set-hint-top8">{`${eng.label}: komut izin listesi uygulanmaz; üst ajan komutları kendi korumalı alanında çalıştırır.`}</div> : null}
+      {eng?.managerCommands === "sandboxed" ? (
+        <div className="hint set-hint-top8">
+          {st.permission === "full"
+            ? `${eng.label}: komut izin listesi uygulanmaz; tam izinde üst ajan komutları sınırsız çalıştırır.`
+            : `${eng.label}: komut izin listesi uygulanmaz; üst ajan komutları kendi korumalı alanında çalıştırır.`}
+        </div>
+      ) : null}
       {eng?.managerNote ? <div className="hint set-hint-top8">{eng.managerNote}</div> : null}
       <div className="hint set-hint-top8">{"Projeyi okur, yol haritasını yazar, görevleri 1–6 zorlukla açar ve biten işleri inceler." + (eng ? " " + eng.label + " kullanım hakkınızdan harcar." : "")}</div>
       <Toggle label="Biten işleri otomatik incele" hint={"Görevler \"İnceleme\"ye düşünce üst ajan kendiliğinden bakar (en fazla 2 deneme)."} checked={st.autoReview} onChange={v => void save({ autoReview: v })} />

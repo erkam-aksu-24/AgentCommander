@@ -48,7 +48,7 @@ export async function neutralCwd(): Promise<string> {
 
 /**
  * Writes the per-run agy settings file and returns its path, or undefined when nothing needs to be granted or denied.
- * File names are split by highest-priority kind (interview > manager > full > sandbox > session) so concurrent runs do not collide.
+ * File names are split by highest-priority kind (interview > manager > full > sandbox > worker > session) so concurrent runs do not collide.
  */
 export async function prepareAgySettings(o: {
   sandbox: boolean;
@@ -56,9 +56,10 @@ export async function prepareAgySettings(o: {
   full?: boolean;
   manager?: boolean;
   interview?: boolean;
+  worker?: boolean;
   extra?: string[];
 }): Promise<string | undefined> {
-  if (!o.sandbox && !o.context7 && !o.full && !o.manager && !o.interview) return undefined;
+  if (!o.sandbox && !o.context7 && !o.full && !o.manager && !o.interview && !o.worker) return undefined;
   const allow = [
     ...(o.manager && !o.interview ? ["mcp(collab/*)"] : []),
     ...(o.context7 ? ["mcp(context7/*)"] : []),
@@ -66,14 +67,14 @@ export async function prepareAgySettings(o: {
   ];
   const deny = o.interview
     ? ["write_file(*)", "command(*)", "mcp(collab/*)"]
-    : o.full && !o.manager
+    : (o.full || o.worker) && !o.manager
       ? ["mcp(collab/*)"]
       : [];
   const permissions: { allow?: string[]; deny?: string[] } = {};
   if (allow.length) permissions.allow = allow;
   if (deny.length) permissions.deny = deny;
   await fs.mkdir(COLLAB_DIR, { recursive: true });
-  const kind = o.interview ? "interview" : o.manager ? "manager" : o.full ? "full" : o.sandbox ? "sandbox" : "session";
+  const kind = o.interview ? "interview" : o.manager ? "manager" : o.full ? "full" : o.sandbox ? "sandbox" : o.worker ? "worker" : "session";
   const file = path.join(COLLAB_DIR, `agy-${kind}-settings.json`);
   await fs.writeFile(file, JSON.stringify({ permissions }, null, 2));
   return file;

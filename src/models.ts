@@ -53,7 +53,7 @@ export function resolveRoute(task: { model?: string; level?: number }, settings:
     const slot = settings.team[lv];
     if (slot && validModel(slot.engine, slot.model, known)) return { engine: slot.engine, model: slot.model, level, why: `seviye ${level}${lv === "3" && level !== 3 ? " (yedek: seviye 3)" : ""}` };
   }
-  return { engine: "agy", model: "gemini-3.8-flash-high", level, why: "yerleşik varsayılan" };
+  return { engine: "agy", model: "gemini-4-hydrogen-high", level, why: "yerleşik varsayılan" };
 }
 
 const MODEL_SUMMARY_LIMIT = 50;

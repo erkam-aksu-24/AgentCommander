@@ -321,7 +321,7 @@ if (process.argv.includes("--capture")) {
   const sAllBad = { team: { "4": { engine: "ghost", model: "x" }, "3": { engine: "ghost", model: "y" } } } as never;
   const fallback = resolveRoute({ level: 4 }, sAllBad, known);
   assert.equal(fallback.engine, "agy");
-  assert.equal(fallback.model, "gemini-3.8-flash-high");
+  assert.equal(fallback.model, "gemini-4-hydrogen-high");
 
   // validModel delegates to the registered engine adapter, which owns its id format
   assert.equal(validModel("claude", "opus-high", known), true);
@@ -530,11 +530,23 @@ if (process.argv.includes("--capture")) {
     rmSync(tmp, { recursive: true, force: true });
   }
 
-  // workerLabel: agy stays bare model id; others use <engine>-<model>; /, ~, #, : become -
+  // workerLabel: agy stays bare model id; others use <engine>-<model>; /, ~, #, : become -; >48 chars -> first 40 + "-" + sha1[0..6]
   assert.equal(workerLabel({ engine: "agy", model: "gemini-4-neon-high" }), "gemini-4-neon-high");
   assert.equal(workerLabel({ engine: "claude", model: "opus-high" }), "claude-opus-high");
   assert.equal(workerLabel({ engine: "codex", model: "gpt-5.5@high" }), "codex-gpt-5.5@high");
   assert.equal(workerLabel({ engine: "opencode", model: "openrouter/~a/b:free#high" }), "opencode-openrouter--a-b-free-high");
+  const exact48Model = "a/b-" + "x".repeat(35); // "opencode-a-b-" (13) + 35 = 48
+  assert.equal(workerLabel({ engine: "opencode", model: exact48Model }), `opencode-a-b-${"x".repeat(35)}`);
+  const longOcModelA = "openrouter/provider/" + "m".repeat(100);
+  const longOcModelB = "openrouter/provider/" + "m".repeat(99) + "n";
+  assert.equal(longOcModelA.length, 120);
+  const longLabelA = workerLabel({ engine: "opencode", model: longOcModelA });
+  assert.equal(longLabelA.length, 47);
+  assert.equal(longLabelA, workerLabel({ engine: "opencode", model: longOcModelA }), "long workerLabel must be stable");
+  assert.match(longLabelA, /^opencode-openrouter-provider-m{11}-[0-9a-f]{6}$/);
+  const longLabelB = workerLabel({ engine: "opencode", model: longOcModelB });
+  assert.equal(longLabelB.length, 47);
+  assert.notEqual(longLabelA, longLabelB, "different long models with same prefix must hash distinctly");
 
   // teamTable uses engine label from registry with id fallback
   const tt = teamTable({
@@ -1359,7 +1371,10 @@ if (!process.argv.includes("--capture")) {
   const { getEngine, setEnginesForTest } = await import("../dist/engines/index.js");
   const { managerRoute } = await import("../dist/dispatcher.js");
   const { defaultSettings } = await import("../dist/store.js");
-  assert.deepEqual(defaultSettings().manager, { engine: "claude", model: "sonnet" });
+  const def = defaultSettings();
+  assert.deepEqual(def.manager, { engine: "claude", model: "sonnet" });
+  assert.deepEqual(def.team["1"], { engine: "agy", model: "gemini-4-hydrogen-low" });
+  assert.deepEqual(def.team["2"], { engine: "agy", model: "gemini-4-hydrogen-medium" });
   assert.deepEqual(managerRoute({ manager: { engine: "claude", model: "opus-high" } }), { engine: "claude", model: "opus-high" });
   assert.throws(() => managerRoute({ manager: { engine: "ghost", model: "x" } }), /^Error: Üst ajan motoru kullanılamıyor: ghost$/);
   assert.deepEqual(managerRoute({ manager: { engine: "agy", model: "gemini-4-neon-high" } }), { engine: "agy", model: "gemini-4-neon-high" });
