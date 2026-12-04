@@ -48,6 +48,13 @@ export function modelShortName(id: string): string {
   return i > 0 ? id.slice(i + 1) : id;
 }
 
+/** Row text of an option: a distinct name is the label with the short id beside it; otherwise the short id alone. */
+export function modelOptionText(opt: ModelOption): { label: string; id: string } {
+  const short = modelShortName(opt.id);
+  if (opt.name === opt.id || opt.name === short) return { label: short, id: "" };
+  return { label: opt.name, id: short };
+}
+
 /** Groups model options by provider in order of first appearance, preserving item order. */
 export function groupModelOptions(opts: ModelOption[]): { group: string; items: ModelOption[] }[] {
   const groups: { group: string; items: ModelOption[] }[] = [];

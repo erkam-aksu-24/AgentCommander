@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApiState, EngineView, Profile, Run, Skill, Task } from "../api/types";
-import { effortOptions, engineLabel, engineModelOptions, filterModelOptions, groupModelOptions, isFreeModel, joinModel, levelDefaultModel, levelSkillInfo, levelUsage, managerDefaultModel, managerEngines, modelGroup, modelShortName, nextLevels, profileBody, runKindTag, runLabel, splitList, splitModel, stateBadge, stepIndex } from "./models";
+import { effortOptions, engineLabel, engineModelOptions, filterModelOptions, groupModelOptions, isFreeModel, joinModel, levelDefaultModel, levelSkillInfo, levelUsage, managerDefaultModel, managerEngines, modelGroup, modelOptionText, modelShortName, nextLevels, profileBody, runKindTag, runLabel, splitList, splitModel, stateBadge, stepIndex } from "./models";
 
 function stateWith(partial: Record<string, unknown>): ApiState {
   return {
@@ -90,6 +90,13 @@ describe("models helpers", () => {
     expect(modelShortName("opus")).toBe("opus");
     expect(modelShortName("")).toBe("");
     expect(modelShortName("/leading")).toBe("/leading");
+  });
+  it("modelOptionText never repeats the id", () => {
+    expect(modelOptionText({ id: "opus", name: "Claude Opus" })).toEqual({ label: "Claude Opus", id: "opus" });
+    expect(modelOptionText({ id: "opus", name: "opus" })).toEqual({ label: "opus", id: "" });
+    expect(modelOptionText({ id: "opencode/big-pickle", name: "Big Pickle" })).toEqual({ label: "Big Pickle", id: "big-pickle" });
+    expect(modelOptionText({ id: "opencode/big-pickle", name: "opencode/big-pickle" })).toEqual({ label: "big-pickle", id: "" });
+    expect(modelOptionText({ id: "opencode/big-pickle", name: "big-pickle" })).toEqual({ label: "big-pickle", id: "" });
   });
   it("groupModelOptions preserves first-seen group order and item order", () => {
     expect(groupModelOptions([])).toEqual([]);

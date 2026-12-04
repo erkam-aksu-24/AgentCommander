@@ -1,6 +1,6 @@
-import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { ModelOption } from "../../api/useModels";
-import { filterModelOptions, groupModelOptions, isFreeModel, modelGroup, modelShortName, stepIndex } from "../../lib/models";
+import { filterModelOptions, groupModelOptions, isFreeModel, modelOptionText, stepIndex } from "../../lib/models";
 
 /** Searchable model combobox: trigger button plus an anchored panel with a top search input and grouped listbox. */
 export function ModelCombo({ options, value, onChange }: {
@@ -96,6 +96,12 @@ export function ModelCombo({ options, value, onChange }: {
     }
   }
 
+  // Focus moving to another element (e.g. Tab) closes the panel; a null target (click on nothing focusable) is left to the mousedown handler.
+  function onWrapBlur(e: FocusEvent<HTMLDivElement>) {
+    const next = e.relatedTarget as Node | null;
+    if (open && next && !wrapRef.current?.contains(next)) closePanel(false);
+  }
+
   useEffect(() => {
     if (open) inputRef.current?.focus();
   }, [open]);
@@ -118,7 +124,7 @@ export function ModelCombo({ options, value, onChange }: {
   }, [open]);
 
   return (
-    <div className="mc" ref={wrapRef}>
+    <div className="mc" ref={wrapRef} onBlur={onWrapBlur}>
       <button
         ref={triggerRef}
         type="button"
@@ -149,7 +155,10 @@ export function ModelCombo({ options, value, onChange }: {
             type="text"
             placeholder="Model ara…"
             aria-label="Model ara"
+            role="combobox"
+            aria-expanded={true}
             aria-controls={listId}
+            aria-autocomplete="list"
             aria-activedescendant={safeActive >= 0 ? optId(safeActive) : undefined}
             autoComplete="off"
             spellCheck={false}
@@ -161,13 +170,11 @@ export function ModelCombo({ options, value, onChange }: {
             {sections.length === 0 ? (
               <div className="mc-empty">Eşleşen model yok</div>
             ) : (
-              sections.map(sec => (
-                <Fragment key={sec.group}>
-                  {sec.group && <div className="mc-group" role="presentation">{sec.group}</div>}
+              sections.map((sec, si) => (
+                <GroupWrap key={sec.group} group={sec.group} headId={uid + "-grp-" + si}>
                   {sec.items.map(({ opt, idx }) => {
                     const selected = opt.id === value;
-                    const label = modelGroup(opt.id) ? modelShortName(opt.id) : opt.name;
-                    const showId = opt.name !== opt.id;
+                    const text = modelOptionText(opt);
                     const free = isFreeModel(opt.id);
                     return (
                       <div
@@ -184,18 +191,29 @@ export function ModelCombo({ options, value, onChange }: {
                         onMouseDown={e => e.preventDefault()}
                         onClick={() => pick(opt.id)}
                       >
-                        <span className="mc-name">{label}</span>
-                        {showId && <span className="mc-id">{opt.id}</span>}
+                        <span className="mc-name">{text.label}</span>
+                        {text.id && <span className="mc-id">{text.id}</span>}
                         {free && <span className="mc-badge">Ücretsiz</span>}
                       </div>
                     );
                   })}
-                </Fragment>
+                </GroupWrap>
               ))
             )}
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Wraps a provider's options in a labelled listbox group; ungrouped options render bare. */
+function GroupWrap({ group, headId, children }: { group: string; headId: string; children: ReactNode }) {
+  if (!group) return <>{children}</>;
+  return (
+    <div className="mc-sec" role="group" aria-labelledby={headId}>
+      <div className="mc-group" id={headId} role="presentation">{group}</div>
+      {children}
     </div>
   );
 }

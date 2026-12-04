@@ -9,7 +9,8 @@
 .mc-search{width:100%;flex:none}
 .mc-list{max-height:340px;overflow:auto;display:flex;flex-direction:column;gap:1px}
 .mc-group{padding:6px 8px 2px;margin-top:4px;border-top:1px solid var(--line);font:500 10px/14px var(--mono);letter-spacing:.4px;text-transform:uppercase;color:var(--mut)}
-.mc-group:first-child{margin-top:0;border-top:0;padding-top:2px}
+.mc-sec{display:flex;flex-direction:column;gap:1px}
+.mc-sec:first-child>.mc-group{margin-top:0;border-top:0;padding-top:2px}
 .mc-item{display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:4px;font:400 11px/16px var(--mono);color:var(--fg2);cursor:pointer;min-width:0}
 .mc-item:hover{background:var(--card2)}
 .mc-item[aria-selected="true"]{color:var(--ind2);font-weight:500;background:color-mix(in srgb,var(--ind) 12%,transparent);box-shadow:inset 2px 0 0 var(--ind)}
@@ -19,3 +20,8 @@
 .mc-id{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:400 10px/14px var(--mono);color:var(--mut)}
 .mc-badge{margin-left:auto;flex:none;border:1px solid color-mix(in srgb,var(--grn) 45%,transparent);background:color-mix(in srgb,var(--grn) 12%,transparent);color:var(--grn);border-radius:99px;padding:0 6px;font:500 10px/15px var(--mono);white-space:nowrap}
 .mc-empty{padding:10px 8px;font:400 11px/16px var(--sans);color:var(--mut)}
+/* Level table: the model column sits at the right of the row, so open the panel leftwards from the picker's right edge. */
+.lv-model{position:relative}
+.lv-model .mc{position:static}
+.lv-model .mc-pop{left:auto;right:0}
+@media(max-width:1260px){.lv-model .mc-pop{max-width:100%}}
