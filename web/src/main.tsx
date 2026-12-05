@@ -23,6 +23,7 @@ import "./theme/models-agents.css";
 import "./theme/skills-form.css";
 import "./theme/skills-list.css";
 import "./theme/live.css";
+import "./theme/usage.css";
 import { App } from "./App";
 import { AppStateProvider } from "./api/AppState";
 import { ToastProvider } from "./components/Toast";
