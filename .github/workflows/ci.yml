@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The app targets Windows; Linux is a fast second check of the platform-neutral code.
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build (panel + server)
+        run: npm run build
+      - name: Unit tests (vitest)
+        run: npm test
+      - name: State store tests
+        run: npm run test:db
+      - name: HTTP API tests
+        run: npm run test:api
+      # The smoke test checks Windows path rules (e.g. "..\x.js" must be rejected), so it only runs on Windows.
+      - name: Smoke test
+        if: runner.os == 'Windows'
+        run: npm run smoke
