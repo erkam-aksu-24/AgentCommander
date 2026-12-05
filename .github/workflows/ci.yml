@@ -38,6 +38,8 @@ jobs:
         run: npm run test:db
       - name: HTTP API tests
         run: npm run test:api
+      - name: Dev server tests (preview)
+        run: npm run test:devserver
       # The smoke test checks Windows path rules (e.g. "..\x.js" must be rejected), so it only runs on Windows.
       - name: Smoke test
         if: runner.os == 'Windows'

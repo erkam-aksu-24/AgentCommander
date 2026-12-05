@@ -16,3 +16,11 @@
 .wfiles .empty{padding:10px 12px}
 .wfiles .empty.note{padding:6px 12px}
 @media(max-width:1100px){.wgrid{grid-template-columns:1fr}}
+.devbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font:400 11px/16px var(--sans);color:var(--fg2)}
+.devbar .devlbl{font:600 12px/18px var(--sans);color:var(--fg)}
+.devbar .devscript{width:200px}
+.devstate{font:400 11px/16px var(--mono);color:var(--mut)}.devstate b{color:var(--fg)}
+.devstate.running{color:#34d399}.devstate.starting{color:#fcd34d}.devstate.error{color:#fb7185}
+.devstate a{color:#93c5fd}
+.devbar .err{color:#fda4af}
+.devlog{flex-basis:100%;max-height:180px;overflow:auto;margin:0;padding:8px 12px;background:var(--card);border:1px solid var(--line);border-radius:8px;font:400 11px/16px var(--mono);white-space:pre-wrap;color:var(--fg2)}

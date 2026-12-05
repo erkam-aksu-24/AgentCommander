@@ -18,6 +18,7 @@
     "dev:web": "vite --config web/vite.config.ts",
     "test": "vitest run --config web/vite.config.ts",
     "test:db": "tsx scripts/db-test.ts",
+    "test:devserver": "tsx scripts/devserver-test.ts",
     "export-state": "tsx scripts/export-state.ts",
     "test:failover": "tsx scripts/failover-test.ts"
   },

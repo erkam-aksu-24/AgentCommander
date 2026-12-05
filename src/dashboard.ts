@@ -19,6 +19,7 @@ import { hasMessages, readChatLines, restoreProjectChat } from "./chat.js";
 import { activeBackend, read, setStoreRole, storeStatus, write } from "./db/tx.js";
 import { claudeEngine, listEngines, setEnginesForTest, type EngineAdapter, type EngineStatus } from "./engines/index.js";
 import { setLoginLauncherForTest } from "./engines/status.js";
+import { stopAllDev } from "./devserver.js";
 
 setStoreRole("dashboard");
 
@@ -96,6 +97,7 @@ function shutdownNow(reason: string) {
   console.error(`Shutting down: ${reason}`);
   sttStop();
   previewServer.close();
+  stopAllDev();
   server.close();
   setTimeout(() => process.exit(0), 500);
 }
@@ -141,3 +143,7 @@ server.listen(PORT, "127.0.0.1", async () => {
   startDispatcher(m => console.error(m));
 });
 server.on("error", e => { console.error("Dashboard server error:", (e as Error).message); process.exit(1); });
+
+// Dev servers started from the live view are child processes of this server: do not leave them running when it exits.
+process.on("exit", () => stopAllDev());
+for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => { stopAllDev(); process.exit(0); });
