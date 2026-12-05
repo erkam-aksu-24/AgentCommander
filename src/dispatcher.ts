@@ -309,7 +309,7 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
       if (code === 0 && /headless mode cannot prompt for/i.test(out)) {
         void finish("error", `Bu gorev komut calistirma izni istedi ama izin modu buna izin vermiyor (${s0.settings.permission}). Takim > Izin modu'nu "Korumali alan" yapin ya da gorevi dosya duzenlemeye indirgeyin.\n${summary}`, "blocked", branch);
       } else if (code === 0) {
-        clearExhausted(route.engine);
+        clearExhausted(route);
         const empty = out ? "" : "\nUyarı: ajan çıktı vermedi; izin reddedilmiş olabilir. Sonucu inceleyin.";
         void finish("ok", `Tamamlandı (${engineLabel}: ${route.model}, ${route.why}) — inceleme bekliyor.\n${summary}${empty}`, "review", branch);
       } else {

@@ -28,8 +28,19 @@ export interface EngineInfo {
   managerCommands: "enforced" | "sandboxed";
   figma: boolean;
   managerNote?: string;
+  /**
+   * What one quota/login covers. "engine" (default): the whole engine shares one account. "provider": the engine routes to several
+   * providers and the model id starts with "<provider>/" (OpenCode), so each provider has its own quota.
+   */
+  quotaScope?: "engine" | "provider";
   /** Stored model ids the panel picks when a level (1-6) or the manager switches to this engine. */
   defaults?: { levels?: Record<number, string>; manager?: string };
+}
+/** Key of the quota/login a model uses: "<engine>" or, for provider-scoped engines, "<engine>:<provider>". Pure; the panel uses it too. */
+export function quotaKey(engine: Pick<EngineInfo, "id" | "quotaScope">, model: string): string {
+  if (engine.quotaScope !== "provider") return engine.id;
+  const slash = model.indexOf("/");
+  return slash > 0 ? `${engine.id}:${model.slice(0, slash)}` : engine.id;
 }
 export interface Spawned { child: ChildProcess; read: () => string; result: () => Promise<string | null> }
 export interface EngineStatus { state: "missing" | "logged-out" | "ready"; detail?: string }

@@ -1,6 +1,6 @@
 import type { ApiState, EngineView, Run, Settings } from "../api/types";
 import type { ModelOption } from "../api/useModels";
-import { MODEL_ID_RE } from "../../../src/engines/types";
+import { MODEL_ID_RE, quotaKey } from "../../../src/engines/types";
 
 const EFFORT_LABEL: Record<string, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "XHigh", max: "Max" };
 
@@ -186,4 +186,29 @@ export function permFallbackNote(engines: EngineView[], perm: Settings["permissi
   const labels = engines.filter(e => !e.permissions.includes(perm)).map(e => e.label);
   if (!labels.length) return "";
   return `${labels.join(" ve ")} bu kipi desteklemez; bu kipte "Yalnız düzenleme" gibi davranır: dosya düzenler, komut çalıştıramaz.`;
+}
+
+/** Quota key of a stored slot as the panel sees it (an unknown engine counts as its own key). */
+export function slotQuotaKey(engines: EngineView[], slot: { engine: string; model: string }): string {
+  return quotaKey(engines.find(e => e.id === slot.engine) ?? { id: slot.engine }, slot.model);
+}
+
+type Slot = { engine: string; model: string };
+const onOtherQuota = (engines: EngineView[], eng: EngineView, primary: Slot) => (id: string | undefined): id is string =>
+  id !== undefined && slotQuotaKey(engines, { engine: eng.id, model: id }) !== slotQuotaKey(engines, primary);
+
+/** The model a level's fallback gets when switched to `eng`: the level default if it is on another quota than the primary, else the first such model; undefined = `eng` cannot be this level's fallback. */
+export function fallbackDefaultModel(eng: EngineView, primary: Slot, engines: EngineView[], level: number): string | undefined {
+  const other = onOtherQuota(engines, eng, primary);
+  const want = levelDefaultModel(eng, level);
+  return other(want) ? want : eng.models.map(m => m.id).find(other);
+}
+
+/** Why the fallback button of `eng` is disabled (or its state note), or undefined when it is a plain choice. */
+export function fallbackButtonTitle(eng: EngineView, primary: Slot, engines: EngineView[], level: number): string | undefined {
+  if (!eng.models.length) return eng.label + ": Model listesi alınamadı.";
+  if (fallbackDefaultModel(eng, primary, engines, level) === undefined) {
+    return eng.quotaScope === "provider" ? "Yedek, birincilden farklı bir sağlayıcının modeli olmalı" : "Yedek, birincil motordan farklı bir sağlayıcı olmalı";
+  }
+  return eng.state !== "ready" ? eng.label + ": " + stateBadge(eng.state).text : undefined;
 }
