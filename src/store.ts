@@ -23,6 +23,8 @@ export interface ModelInfo { id: string; name: string }
 export interface TeamSlot { engine: Engine; model: string }
 export interface Settings {
   team: Record<string, TeamSlot>; // keys "1".."6"
+  /** Per level (keys "1".."6"): engine/model that takes over when the level's engine hits its quota/rate limit or is not signed in. null = no fallback. */
+  fallback?: Record<string, TeamSlot | null>;
   /** The top agent (headless, on an engine that can manage) that plans projects and reviews finished work. Old saved `{ model }` reads as engine "claude". */
   manager: { engine: Engine; model: string };
   parallel: number; // how many worker runs may run at once
@@ -58,6 +60,15 @@ export const defaultSettings = (): Settings => ({
     "4": { engine: "claude", model: "sonnet-high" },
     "5": { engine: "agy", model: "gemini-4-neon-xhigh" },
     "6": { engine: "claude", model: "opus-xhigh" }
+  },
+  // Each fallback is on the other provider, so a quota error on one side moves the work instead of blocking it.
+  fallback: {
+    "1": { engine: "claude", model: "haiku-low" },
+    "2": { engine: "claude", model: "haiku-medium" },
+    "3": { engine: "claude", model: "sonnet-medium" },
+    "4": { engine: "agy", model: "gemini-4-neon-high" },
+    "5": { engine: "claude", model: "opus-high" },
+    "6": { engine: "agy", model: "gemini-4-neon-xhigh" }
   },
   manager: { engine: "claude", model: "sonnet" }, parallel: 2, autoReview: true, worktrees: true, permission: "sandbox", paused: false, context7: false, language: "tr", managerCommands: ["git", "dotnet", "npm", "node", "python", "pytest", "go", "cargo"], models: []
 });

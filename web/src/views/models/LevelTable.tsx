@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useApp } from "../../api/AppState";
 import { useEngines } from "../../api/useEngines";
 import { Dialog } from "../../components/Dialog";
@@ -20,11 +20,16 @@ export function LevelTable() {
     if (r?.warning) alert(r.warning);
   }
 
+  async function saveFallback(level: number, slot: { engine: string; model: string } | null) {
+    const r = await act("/api/settings", { fallback: { [String(level)]: slot } });
+    if (r?.warning) alert(r.warning);
+  }
+
   return (
     <div className="box">
       <div className="boxh">
         <h3>Zorluk → ajan</h3>
-        <span className="sub">Üst ajan her göreve 1–6 arası zorluk yazar; o seviyedeki işi burada seçtiğiniz model yapar. Değişiklikler anında kaydedilir.</span>
+        <span className="sub">Üst ajan her göreve 1–6 arası zorluk yazar; o seviyedeki işi burada seçtiğiniz model yapar. Motorun kotası/limiti dolarsa ya da girişi düşerse görev "Yedek" satırındaki motorla yeniden çalışır. Değişiklikler anında kaydedilir.</span>
       </div>
       {engines.filter(e => e.state === "ready" && !e.models.length).map(e => (
         <div className="hint lv-warn" key={e.id}>{e.label + ": Model listesi alınamadı."}</div>
@@ -34,8 +39,11 @@ export function LevelTable() {
           const slot = state.settings.team[String(lv)] ?? { engine: "agy", model: "" };
           const use = levelUsage(state, lv);
           const curEng = engines.find(e => e.id === slot.engine);
+          const fb = state.settings.fallback?.[String(lv)] ?? null;
+          const fbEng = fb ? engines.find(e => e.id === fb.engine) : undefined;
           return (
-            <div className="tm-row" key={lv}>
+            <Fragment key={lv}>
+            <div className="tm-row">
               <div className={"lvbadge lv-" + lv}>{lv}</div>
               <div className="nm"><b>{LEVEL_NAMES[lv]}</b><span>{LEVEL_DESCRIPTIONS[lv]}</span></div>
               <div className="seg">
@@ -58,6 +66,25 @@ export function LevelTable() {
                 </div>
               </div>
             </div>
+            <div className="tm-fb" title="Kota/limit veya giriş hatasında bu seviyenin görevlerini devralır">
+              <div />
+              <div className="nm"><span>Yedek</span></div>
+              <div className="seg">
+                <button type="button" className={fb ? "" : "on"} onClick={() => { if (fb) void saveFallback(lv, null); }}>Yok</button>
+                {engines.map(e => (
+                  <button key={e.id} type="button" className={fb?.engine === e.id ? "on" : ""} disabled={!e.models.length || e.id === slot.engine}
+                    title={e.id === slot.engine ? "Yedek, birincil motordan farklı bir sağlayıcı olmalı" : e.state !== "ready" ? e.label + ": " + stateBadge(e.state).text : undefined}
+                    onClick={() => { const m = levelDefaultModel(e, lv); if (fb?.engine !== e.id && m) void saveFallback(lv, { engine: e.id, model: m }); }}>
+                    {e.label}
+                  </button>
+                ))}
+                {fb && !fbEng && <button type="button" className="on" disabled>{fb.engine}</button>}
+              </div>
+              {fb ? <ModelPicker eng={fbEng} value={fb.model} className="lv-model"
+                effortTitle="Yedek işçinin eforu" onChange={m => void saveFallback(lv, { engine: fb.engine, model: m })} /> : <div />}
+              {fb && fb.engine === slot.engine ? <div className="use lv-warn">birincille aynı motor: devre dışı</div> : <div />}
+            </div>
+            </Fragment>
           );
         })}
       </div>
