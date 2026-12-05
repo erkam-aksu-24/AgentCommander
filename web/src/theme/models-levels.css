@@ -21,6 +21,6 @@
 .lvskills .skill b{color:var(--fg);font-weight:600}
 .lvskills .hint{font:400 11px/16px var(--sans);color:var(--mut)}
 .lv-model{display:flex;gap:8px;min-width:0}.lv-model select.sel{flex:1 1 0;min-width:0}
-.tm-fb{display:grid;grid-template-columns:44px minmax(90px,1fr) auto minmax(160px,1.2fr) auto;gap:10px;align-items:center;padding:0 0 10px;opacity:.85}
+.tm-fb{display:grid;grid-template-columns:44px minmax(90px,1fr) auto minmax(160px,1.2fr) auto;gap:10px;align-items:center;padding:0 0 10px}
 .tm-fb .nm span{font:500 11px/15px var(--sans);color:var(--mut2)}.tm-fb .seg button{height:26px}.tm-fb select.sel{width:100%}
 @media(max-width:1260px){.tm-fb{grid-template-columns:44px minmax(0,1fr);row-gap:6px}.tm-fb>:nth-child(n+3){grid-column:2}.tm-fb>.seg{justify-self:start}}
