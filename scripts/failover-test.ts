@@ -1,11 +1,12 @@
 /** Automatic engine failover (src/failover.ts): npx tsx scripts/failover-test.ts */
 import { strict as assert } from "node:assert";
-import { applyFailover, classifyFailure, planFailover, resetCooldowns, routeTask, COOLDOWN_MS } from "../src/failover.js";
+import { applyFailover, classifyFailure, clearExhausted, exhausted, keyOf, planFailover, resetCooldowns, routeTask, COOLDOWN_MS } from "../src/failover.js";
 import { CLAUDE_MODELS } from "../src/engines/claude.js";
 import { defaultSettings } from "../src/store.js";
 
 const ids = ["gemini-4-hydrogen-low", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high", "gemini-4-neon-high", "gemini-4-neon-xhigh"];
-const known = { agy: ids.map(id => ({ id, name: id })), claude: CLAUDE_MODELS, codex: [], opencode: [] };
+const ocIds = ["anthropic/claude-sonnet-4-5", "anthropic/claude-haiku-4-5", "openai/gpt-5.5", "google/gemini-3-pro"];
+const known = { agy: ids.map(id => ({ id, name: id })), claude: CLAUDE_MODELS, codex: [], opencode: ocIds.map(id => ({ id, name: id })) };
 const settings = defaultSettings();
 const t0 = 1_000_000;
 
@@ -53,5 +54,32 @@ resetCooldowns();
 const bogus = { ...settings, fallback: { ...settings.fallback, "3": { engine: "claude", model: "nope" } } };
 assert.equal(planFailover(primary, "429", bogus, known, t0), null);
 assert.equal(applyFailover(primary, bogus, known, t0).engine, "agy");
+
+// OpenCode: quota is per provider, so an OpenCode fallback for an OpenCode primary works when the provider differs
+assert.equal(keyOf({ engine: "opencode", model: "anthropic/claude-sonnet-4-5#high" }), "opencode:anthropic");
+assert.equal(keyOf({ engine: "agy", model: "gemini-4-neon-high" }), "agy");
+resetCooldowns();
+const oc = {
+  ...settings,
+  team: { ...settings.team, "4": { engine: "opencode", model: "anthropic/claude-sonnet-4-5" } },
+  fallback: { ...settings.fallback, "4": { engine: "opencode", model: "openai/gpt-5.5" } }
+};
+const ocPrimary = routeTask({ level: 4 }, oc, known, t0);
+assert.equal(ocPrimary.model, "anthropic/claude-sonnet-4-5");
+assert.deepEqual(planFailover(ocPrimary, "Error: 429 rate_limit_error", oc, known, t0), { kind: "quota", next: { engine: "opencode", model: "openai/gpt-5.5" } });
+const ocNext = routeTask({ level: 4 }, oc, known, t0 + 1000);
+assert.equal(ocNext.engine, "opencode"); assert.equal(ocNext.model, "openai/gpt-5.5"); assert.equal(ocNext.fallbackFrom, "opencode");
+// an anthropic cooldown does not touch other OpenCode providers or other engines
+assert.equal(exhausted({ engine: "opencode", model: "google/gemini-3-pro" }, t0 + 1000), null);
+assert.equal(exhausted({ engine: "claude", model: "sonnet-high" }, t0 + 1000), null);
+// same provider on OpenCode is still no fallback
+resetCooldowns();
+const ocSame = { ...oc, fallback: { ...oc.fallback, "4": { engine: "opencode", model: "anthropic/claude-haiku-4-5" } } };
+assert.equal(planFailover(ocPrimary, "429", ocSame, known, t0), null);
+// a good run clears only its own key
+resetCooldowns();
+planFailover(ocPrimary, "429", oc, known, t0);
+clearExhausted({ engine: "opencode", model: "anthropic/claude-haiku-4-5" });
+assert.equal(exhausted(ocPrimary, t0 + 1000), null);
 
 console.log("failover: ok");

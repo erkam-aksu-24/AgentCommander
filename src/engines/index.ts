@@ -6,7 +6,7 @@ import { opencodeEngine } from "./opencode.js";
 import type { EngineAdapter } from "./types.js";
 
 export type * from "./types.js";
-export { RUN_TIMEOUT_S } from "./types.js";
+export { RUN_TIMEOUT_S, quotaKey } from "./types.js";
 export { agyEngine, agyPath } from "./agy.js";
 export { claudeEngine, claudePath } from "./claude.js";
 export { codexEngine, codexPath } from "./codex.js";

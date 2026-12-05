@@ -1,10 +1,11 @@
 /**
  * Automatic engine failover for workers.
- * When a worker run fails because its engine is out of quota (429, usage limit, credits…) or not signed in, the engine is put on a
- * short cooldown and the task goes back to `todo`; the next time the dispatcher picks it, `applyFailover` swaps the level's primary
+ * When a worker run fails because its account is out of quota (429, usage limit, credits…) or not signed in, that quota key (the engine,
+ * or for OpenCode the engine + provider, see quotaKey) is put on a short cooldown and the task goes back to `todo`; the next time the dispatcher picks it, `applyFailover` swaps the level's primary
  * slot (settings.team) for its fallback slot (settings.fallback). Tasks started while the cooldown lasts go straight to the fallback,
  * so one exhausted provider does not block the whole board. The cooldown is in memory only (cleared on restart or on a good run).
  */
+import { getEngine, quotaKey } from "./engines/index.js";
 import { resolveRoute, validModel, type Route } from "./models.js";
 import type { Engine, ModelInfo, Settings, TeamSlot } from "./store.js";
 
@@ -26,43 +27,47 @@ export function classifyFailure(output: string): FailKind | null {
   return null;
 }
 
-const cooling = new Map<Engine, { until: number; kind: FailKind }>();
+/** Quota key of an engine+model (see quotaKey): one key per account that can run out, e.g. "agy" or "opencode:anthropic". */
+export const keyOf = (slot: { engine: Engine; model: string }): string => quotaKey(getEngine(slot.engine) ?? { id: slot.engine }, slot.model);
 
-export function markExhausted(engine: Engine, kind: FailKind, now = Date.now()): void {
-  cooling.set(engine, { until: now + COOLDOWN_MS, kind });
+const cooling = new Map<string, { until: number; kind: FailKind }>(); // by quota key
+
+export function markExhausted(slot: { engine: Engine; model: string }, kind: FailKind, now = Date.now()): void {
+  cooling.set(keyOf(slot), { until: now + COOLDOWN_MS, kind });
 }
 
-export function clearExhausted(engine: Engine): void {
-  cooling.delete(engine);
+export function clearExhausted(slot: { engine: Engine; model: string }): void {
+  cooling.delete(keyOf(slot));
 }
 
-export function exhausted(engine: Engine, now = Date.now()): FailKind | null {
-  const c = cooling.get(engine);
+export function exhausted(slot: { engine: Engine; model: string }, now = Date.now()): FailKind | null {
+  const key = keyOf(slot);
+  const c = cooling.get(key);
   if (!c) return null;
-  if (c.until <= now) { cooling.delete(engine); return null; }
+  if (c.until <= now) { cooling.delete(key); return null; }
   return c.kind;
 }
 
 /** Test helper. */
 export function resetCooldowns(): void { cooling.clear(); }
 
-/** The level's fallback slot if it is set, launchable and on a different engine/model than `route`. */
+/** The level's fallback slot if it is set, launchable and on a different quota (engine, or OpenCode provider) than `route`. */
 export function fallbackSlot(route: Route, settings: Settings, known: Record<string, ModelInfo[]>): TeamSlot | null {
   const slot = settings.fallback?.[String(route.level)];
   if (!slot) return null;
-  if (slot.engine === route.engine) return null; // same provider: its quota/login is the same one that just failed
+  if (keyOf(slot) === keyOf(route)) return null; // same account: its quota/login is the same one that just failed
   return validModel(slot.engine, slot.model, known) ? slot : null;
 }
 
 const KIND_TR: Record<FailKind, string> = { quota: "kota/limit doldu", auth: "giriş yapılmamış" };
 
-/** If `route`'s engine is cooling down and the level has a usable fallback on an engine that is not, returns the fallback route. */
+/** If `route`'s quota is cooling down and the level has a usable fallback on a quota that is not, returns the fallback route. */
 export function applyFailover(route: Route, settings: Settings, known: Record<string, ModelInfo[]>, now = Date.now()): Route {
-  const kind = exhausted(route.engine, now);
+  const kind = exhausted(route, now);
   if (!kind) return route;
   const slot = fallbackSlot(route, settings, known);
-  if (!slot || exhausted(slot.engine, now)) return route; // nothing better to run on: try the primary again
-  return { engine: slot.engine, model: slot.model, level: route.level, why: `seviye ${route.level} yedeği (${route.engine}: ${KIND_TR[kind]})`, fallbackFrom: route.engine };
+  if (!slot || exhausted(slot, now)) return route; // nothing better to run on: try the primary again
+  return { engine: slot.engine, model: slot.model, level: route.level, why: `seviye ${route.level} yedeği (${keyOf(route)}: ${KIND_TR[kind]})`, fallbackFrom: route.engine };
 }
 
 /** resolveRoute + failover: what the dispatcher actually launches. */
@@ -77,9 +82,9 @@ export function routeTask(task: { model?: string; level?: number }, settings: Se
 export function planFailover(route: Route, output: string, settings: Settings, known: Record<string, ModelInfo[]>, now = Date.now()): { kind: FailKind; next: TeamSlot } | null {
   const kind = classifyFailure(output);
   if (!kind) return null;
-  markExhausted(route.engine, kind, now); // even without a fallback: other levels' tasks on this engine can still switch to theirs
+  markExhausted(route, kind, now); // even without a fallback: other levels' tasks on this quota can still switch to theirs
   const slot = fallbackSlot(route, settings, known);
-  if (!slot || exhausted(slot.engine, now)) return null;
+  if (!slot || exhausted(slot, now)) return null;
   return { kind, next: slot };
 }
 

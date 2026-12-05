@@ -332,6 +332,7 @@ export const opencodeEngine: EngineAdapter = {
   installHint: "npm i -g @opencode/cli",
   efforts: OPENCODE_EFFORTS,
   effortSep: "#",
+  quotaScope: "provider", // ids are "<provider>/<model>": an Anthropic quota error says nothing about OpenAI or Google
   canManage: true,
   mcp: true,
   permissions: ["edits", "full"] as const,

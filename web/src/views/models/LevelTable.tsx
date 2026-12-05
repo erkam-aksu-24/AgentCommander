@@ -3,7 +3,7 @@ import { useApp } from "../../api/AppState";
 import { useEngines } from "../../api/useEngines";
 import { Dialog } from "../../components/Dialog";
 import { LEVEL_NAMES } from "../../lib/board";
-import { LEVEL_DESCRIPTIONS, levelDefaultModel, levelSkillInfo, levelUsage, nextLevels, stateBadge } from "../../lib/models";
+import { LEVEL_DESCRIPTIONS, fallbackButtonTitle, fallbackDefaultModel, levelDefaultModel, slotQuotaKey, levelSkillInfo, levelUsage, nextLevels, stateBadge } from "../../lib/models";
 import { matchSkills, skillKb } from "../../lib/teams";
 import { ModelPicker } from "./ModelPicker";
 
@@ -71,18 +71,21 @@ export function LevelTable() {
               <div className="nm"><span>Yedek</span></div>
               <div className="seg">
                 <button type="button" className={fb ? "" : "on"} onClick={() => { if (fb) void saveFallback(lv, null); }}>Yok</button>
-                {engines.map(e => (
-                  <button key={e.id} type="button" className={fb?.engine === e.id ? "on" : ""} disabled={!e.models.length || e.id === slot.engine}
-                    title={e.id === slot.engine ? "Yedek, birincil motordan farklı bir sağlayıcı olmalı" : e.state !== "ready" ? e.label + ": " + stateBadge(e.state).text : undefined}
-                    onClick={() => { const m = levelDefaultModel(e, lv); if (fb?.engine !== e.id && m) void saveFallback(lv, { engine: e.id, model: m }); }}>
-                    {e.label}
-                  </button>
-                ))}
+                {engines.map(e => {
+                  const m = fallbackDefaultModel(e, slot, engines, lv);
+                  return (
+                    <button key={e.id} type="button" className={fb?.engine === e.id ? "on" : ""} disabled={m === undefined}
+                      title={fallbackButtonTitle(e, slot, engines, lv)}
+                      onClick={() => { if (fb?.engine !== e.id && m) void saveFallback(lv, { engine: e.id, model: m }); }}>
+                      {e.label}
+                    </button>
+                  );
+                })}
                 {fb && !fbEng && <button type="button" className="on" disabled>{fb.engine}</button>}
               </div>
               {fb ? <ModelPicker eng={fbEng} value={fb.model} className="lv-model"
                 effortTitle="Yedek işçinin eforu" onChange={m => void saveFallback(lv, { engine: fb.engine, model: m })} /> : <div />}
-              {fb && fb.engine === slot.engine ? <div className="use lv-warn">birincille aynı motor: devre dışı</div> : <div />}
+              {fb && slotQuotaKey(engines, fb) === slotQuotaKey(engines, slot) ? <div className="use lv-warn">birincille aynı sağlayıcı: devre dışı</div> : <div />}
             </div>
             </Fragment>
           );
