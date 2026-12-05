@@ -829,47 +829,6 @@ try {
     assert.equal(st2.json.skills.s1, undefined);
   });
 
-  // Profiles (P1–P2)
-  await test("P1", async () => {
-    const r1 = await post("/api/profile", { name: "a" });
-    assert.equal(r1.status, 400);
-    assert.deepEqual(r1.json, { error: "Ad: 2-31 karakter, harf/rakam/_/- (boşluksuz)." });
-
-    const r2 = await post("/api/profile", { name: "manager", model: "x" });
-    assert.equal(r2.status, 400);
-    assert.deepEqual(r2.json, { error: '"manager" ayrılmış bir ad.' });
-
-    const r3 = await post("/api/profile", { name: "ide1" });
-    assert.equal(r3.status, 400);
-    assert.deepEqual(r3.json, { error: "Model adı gerekli (harf, rakam, . _ : / - ve boşluk)." });
-
-    const r4 = await post("/api/profile", { name: "ide1", model: "Orchestrator (Argon)" });
-    assert.equal(r4.status, 200);
-    assert.equal(r4.json.ok, true);
-    assert.equal(r4.json.profile.mode, "manual");
-
-    const longProfileModel = "openrouter/organization-with-a-long-name/very-long-model-identifier-for-testing-length-caps-v2:free";
-    const r5 = await post("/api/profile", { name: "ide-long", model: longProfileModel });
-    assert.equal(r5.status, 200, "P1 long profile model: " + r5.text);
-    assert.equal(r5.json.profile.model, longProfileModel);
-    assert.equal((await post("/api/profile/delete", { name: "ide-long" })).status, 200);
-  });
-
-  await test("P2", async () => {
-    const r1 = await get("/api/profile/setup?name=ide1");
-    assert.equal(r1.status, 200);
-    assert.equal(r1.json.server, "collab-ide1");
-    assert.equal(r1.json.mcp.mcpServers["collab-ide1"].env.AGENT_NAME, "ide1");
-
-    const r2 = await get("/api/profile/setup?name=yok");
-    assert.equal(r2.status, 404);
-    assert.deepEqual(r2.json, { error: "profile not found" });
-
-    const r3 = await post("/api/profile/delete", { name: "ide1" });
-    assert.equal(r3.status, 200);
-    assert.deepEqual(r3.json, { ok: true });
-  });
-
   // Projects (J1–J7) — strictly uses a temp folder under srv.dir
   const projDir = path.join(srv.dir, "proj-empty");
   mkdirSync(projDir, { recursive: true });

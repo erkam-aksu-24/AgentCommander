@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApiState, Project, Run, Task } from "../api/types";
-import { filteredTaskCount, headerMetrics, isOnline, navCounts, pauseHint, runsActive, validProjectFilter, who } from "./derive";
+import { filteredTaskCount, headerMetrics, navCounts, pauseHint, runsActive, validProjectFilter, who } from "./derive";
 
 const NOW = Date.now();
 
@@ -19,12 +19,6 @@ const task = (status: string, ageMs: number, extra: Partial<Task> = {}) =>
 const run = (id: number, kind: string, status = "running") => ({ id, kind, status }) as Run;
 
 describe("derive", () => {
-  it("isOnline uses a 5 minute window", () => {
-    const s = stateWith({});
-    expect(isOnline(s, { lastSeen: new Date(NOW - 4 * 60_000).toISOString() })).toBe(true);
-    expect(isOnline(s, { lastSeen: new Date(NOW - 6 * 60_000).toISOString() })).toBe(false);
-  });
-
   it("runsActive needs status running and an id in running", () => {
     const s = stateWith({ runs: [run(1, "worker"), run(2, "worker"), run(3, "plan", "ok")], running: [1, 3] });
     expect(runsActive(s).map(r => r.id)).toEqual([1]);

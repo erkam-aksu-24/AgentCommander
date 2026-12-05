@@ -21,7 +21,7 @@ import { read, write } from "./db/tx.js";
 import { knownModels, type Route } from "./models.js";
 import { clearExhausted, failKindLabel, planFailover, routeTask } from "./failover.js";
 import { RUN_TIMEOUT_S, getEngine, type McpServer, type RunRequest, type Spawned } from "./engines/index.js";
-import { planPrompt, reviewPrompt, workerPrompt, chatPrompt, triagePrompt, interviewPrompt, invokedSkillsBlock, figmaBlock, type BridgeCtx, type WorkerTeamCtx } from "./prompts.js";
+import { planPrompt, reviewPrompt, workerPrompt, chatPrompt, triagePrompt, interviewPrompt, invokedSkillsBlock, figmaBlock, skillFolderBlock, type BridgeCtx, type WorkerTeamCtx } from "./prompts.js";
 import { INTERVIEW_SCHEMA, MAX_TURNS, readManagerJson, skillCatalog, validateTurn } from "./interview.js";
 import { loadWorkerSkills, loadSkillsForManager, migrateLegacySkills, skillDir, readSkillContent } from "./skills.js";
 import { peersOf, bridgeOwner, readBridge, channelSince, teamWaiting } from "./teams.js";
@@ -121,7 +121,7 @@ export function managerSandboxNote(dirs: string[]): string {
 
 // ------------------------------------------------------------------ process plumbing ----
 
-type ManagerOpts = { mcpConfig: string; servers?: Record<string, McpServer>; addDirs: string[]; commands: string[]; context7?: boolean; figma?: boolean };
+type ManagerOpts = { mcpConfig: string; servers?: Record<string, McpServer>; addDirs: string[]; readDirs?: string[]; commands: string[]; context7?: boolean; figma?: boolean };
 
 function buildRunRequest(
   model: string, prompt: string, cwd: string, permission: Permission,
@@ -143,6 +143,7 @@ function buildRunRequest(
         allowTools: ["mcp__collab", ...(manager.context7 ? ["mcp__context7"] : []), ...(manager.figma ? [FIGMA_TOOLS] : [])]
       },
       managerCommands: manager.commands,
+      ...(manager.readDirs?.length ? { readDirs: manager.readDirs } : {}),
       ...(agySettings ? { agySettings } : {}),
       ...(env ? { env } : {})
     };
@@ -332,10 +333,9 @@ async function startWorkers(slots: number) {
   for (let i = 0; i < slots; i++) {
     const claimed = await write("dispatcher", "system", st => {
       const tasks = st.tasks.list();
-      const manual = new Set(Object.keys(st.profiles.all()));
       const attempts = (t: Task) => st.runs.attempts(t.id, t.attemptsSince ?? 0);
       for (const t of tasks) { // a task that failed review/ran 3 times stops here instead of burning more quota
-        if (t.status === "todo" && attempts(t) >= MAX_ATTEMPTS && (t.assignee === null || !manual.has(t.assignee))) {
+        if (t.status === "todo" && attempts(t) >= MAX_ATTEMPTS) {
           const now = new Date().toISOString();
           st.tasks.update(t.id, { status: "blocked", updatedAt: now });
           st.tasks.addLog(t.id, { by: "dispatcher", at: now, note: `${MAX_ATTEMPTS} deneme sonuçsuz kaldı; otomatik çalıştırma durdu. Görevi/açıklamayı elle gözden geçirin.` });
@@ -344,7 +344,7 @@ async function startWorkers(slots: number) {
       }
       const view = { tasks, teams: st.teams.all() };
       const pick = tasks
-        .filter(t => t.status === "todo" && (t.assignee === null || !manual.has(t.assignee)) && depsDone(view, t) && teamWaiting(view, t).length === 0)
+        .filter(t => t.status === "todo" && depsDone(view, t) && teamWaiting(view, t).length === 0)
         .sort((a, b) => (PRIORITY_RANK[a.priority ?? "medium"]! - PRIORITY_RANK[b.priority ?? "medium"]!) || a.id - b.id)[0];
       if (!pick) return null;
       const route = routeTask(pick, st.settings.get(), known);
@@ -472,7 +472,7 @@ async function executeManager(
       const runPrompt = full ? prompt : `${prompt}\n\n${managerSandboxNote(dirs)}`;
       return spawnEngine(route, runPrompt, runCwd, cfg.permission, { mcpConfig: mcp.file, servers: mcp.servers, addDirs: full ? addDirs : [], commands, context7: useCtx7, figma: useFigma }, [], undefined, agySettings, undefined, env);
     }
-    return spawnEngine(route, prompt, cwd, "edits", { mcpConfig: mcp.file, servers: mcp.servers, addDirs, commands, context7: useCtx7, figma: useFigma }, [], undefined, undefined, undefined, env);
+    return spawnEngine(route, prompt, cwd, "edits", { mcpConfig: mcp.file, servers: mcp.servers, addDirs, readDirs: [skillDir()], commands, context7: useCtx7, figma: useFigma }, [], undefined, undefined, undefined, env);
   }, (ok, out) => onDone(ok, out));
 }
 
@@ -778,7 +778,7 @@ async function maybeStartChat() {
   }
   const skills = await loadSkillsForManager({ skills: allSkills });
   const promptProjects = proj ? { [proj]: projects[proj]! } : projects;
-  void executeManager("chat", chatPrompt(pend.map(fmt), recent, promptTasks, settings, promptProjects, skills, promptTeams, memory, invokedSkillsBlock(invoked, skillDir()) + (settings.managerFigma && getEngine(settings.manager.engine)?.figma === true ? figmaBlock(skillDir()) : "")), run.id, cwd, dirs, run.manager, settings.managerCommands, async (ok, out) => {
+  void executeManager("chat", chatPrompt(pend.map(fmt), recent, promptTasks, settings, promptProjects, skills, promptTeams, memory, skillFolderBlock(skillDir()) + invokedSkillsBlock(invoked, skillDir()) + (settings.managerFigma && getEngine(settings.manager.engine)?.figma === true ? figmaBlock(skillDir()) : "")), run.id, cwd, dirs, run.manager, settings.managerCommands, async (ok, out) => {
     await write("manager", "manager", st => {
       const replied = messagesFor(st, proj).filter(m => m.from === "manager" && m.id > newest);
       if (replied.length) {

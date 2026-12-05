@@ -1,4 +1,4 @@
-import type { ApiState, EngineView, Profile, Run } from "../api/types";
+import type { ApiState, EngineView, Run, Settings } from "../api/types";
 import type { ModelOption } from "../api/useModels";
 import { MODEL_ID_RE } from "../../../src/engines/types";
 
@@ -178,7 +178,12 @@ export function splitList(text: string, by: "lines" | "commas"): string[] {
   return text.split(by === "lines" ? "\n" : /[, ]+/).map(x => x.trim()).filter(Boolean);
 }
 
-type ProfileBody = { name: string; model: string; project: string; enabled: boolean; extraInstructions: string; skills: string[] };
-export function profileBody(p: Profile, over: Partial<ProfileBody>): ProfileBody {
-  return { name: p.name, model: p.model, enabled: p.enabled, skills: p.skills, project: p.project || "", extraInstructions: p.extraInstructions || "", ...over };
+/**
+ * A permission mode an engine does not list runs on that engine as "edits" (its adapter falls back to edit-only).
+ * Returns the note for the chosen mode, or "" when every engine supports it.
+ */
+export function permFallbackNote(engines: EngineView[], perm: Settings["permission"]): string {
+  const labels = engines.filter(e => !e.permissions.includes(perm)).map(e => e.label);
+  if (!labels.length) return "";
+  return `${labels.join(" ve ")} bu kipi desteklemez; bu kipte "Yalnız düzenleme" gibi davranır: dosya düzenler, komut çalıştıramaz.`;
 }

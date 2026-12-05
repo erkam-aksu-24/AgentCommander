@@ -15,7 +15,6 @@ export const RESERVED = new Set([HUMAN.toLowerCase(), "claude-code", "manager", 
 export const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{1,30}$/;
 export const PROJECT_RE = /^[\w. -]{1,60}$/;
 export const FILE_RE = /^[\w. ()-]{1,120}\.(md|markdown|txt|pdf|json|ya?ml|csv)$/i;
-export const MODEL_LABEL_RE = /^[A-Za-z0-9._:/ ()+-]{1,200}$/; // manual (IDE) profiles: a free label like "Orchestrator (Argon)"
 export const MAX_UPLOAD = 25 * 1024 * 1024;
 export const PRIORITIES = ["low", "medium", "high", "critical"] as const;
 export const VERSION = (() => {

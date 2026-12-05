@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { postJson } from "../../api/client";
 import { refreshEngine, reloadEngines, setupManager, useEngines } from "../../api/useEngines";
 import { stateBadge } from "../../lib/models";
-import { CopyButton } from "./ManualAgents";
+import { CopyButton } from "../../components/CopyButton";
 
 const POLL_MS = 4000;
 const POLL_MAX = 45; // about three minutes for the user to finish the tool's own login

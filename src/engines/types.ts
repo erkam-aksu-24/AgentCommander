@@ -14,6 +14,7 @@ export interface RunRequest {
   prompt: string; cwd: string; permission: Permission; addDirs: string[];
   mcp?: { configFile?: string; servers: Record<string, McpServer>; allowTools: string[] }; // configFile: claude's --mcp-config path
   managerCommands?: string[];    // manager only
+  readDirs?: string[];           // manager only: folders outside cwd the run may read but not edit (e.g. the skills library)
   schema?: string;               // interview only (JSON text)
   agySettings?: string;          // agy only: --settings file
   ctx7?: Ctx7Files;              // worker context7 files (claude config / agy settings)
