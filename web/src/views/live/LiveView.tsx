@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useApp } from "../../api/AppState";
 import { NO_SOURCE_LABEL, checkUrl, pickSource, urlPlaceholder, watchSources, type LiveMode } from "../../lib/live";
 import { ChangesPane } from "./ChangesPane";
+import { DevServerBar } from "./DevServerBar";
+import { useDevServer } from "./useDevServer";
 import { PreviewPane } from "./PreviewPane";
 import { useLiveChanges } from "./useLiveChanges";
 import { usePreviewSelect } from "./usePreviewSelect";
@@ -42,7 +44,10 @@ export function LiveView() {
   const autoRef = useRef(auto);
   autoRef.current = auto;
   const changes = useLiveChanges(eff, () => { if (autoRef.current) setReloadKey(k => k + 1); });
-  const preview = usePreviewSelect(eff, ext);
+  const dev = useDevServer(eff);
+  // A running dev server replaces the static preview, unless the user typed an address of their own.
+  const devUrl = dev.status?.state === "running" ? dev.status.url : "";
+  const preview = usePreviewSelect(eff, ext || devUrl);
 
   const pickFromUser = (v: string) => {
     setSrc(v);
@@ -78,6 +83,7 @@ export function LiveView() {
             <button type="button" className="btn sm" onClick={() => setReloadKey(k => k + 1)}>Yenile</button>
             <span className="empty">{urlError || preview.note}</span>
           </form>
+          <DevServerBar dev={dev} />
           <div className={"wgrid" + (mode === "both" ? "" : " one")}>
             {mode !== "preview" && <ChangesPane changes={changes} />}
             {mode !== "changes" && <PreviewPane url={preview.url} reloadKey={reloadKey} />}
