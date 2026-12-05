@@ -553,7 +553,7 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
       if (!row) return defaultSettings();
       const d = defaultSettings();
       const old = (JSON.parse(row.json as string) ?? {}) as Partial<Settings>;
-      return { ...d, ...old, team: { ...d.team, ...(old.team ?? {}) }, manager: { ...d.manager, ...(old.manager ?? {}) } };
+      return { ...d, ...old, team: { ...d.team, ...(old.team ?? {}) }, fallback: { ...d.fallback, ...(old.fallback ?? {}) }, manager: { ...d.manager, ...(old.manager ?? {}) } };
     },
     set(s: Settings): void {
       stmt("INSERT INTO settings (id, json) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json").run(JSON.stringify(s));

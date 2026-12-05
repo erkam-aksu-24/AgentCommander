@@ -42,7 +42,11 @@ export function validModel(engine: Engine, model: string, known: Record<string, 
   return adapter.validModel(model, Object.hasOwn(known, engine) ? known[engine]! : []);
 }
 
-export interface Route { engine: Engine; model: string; level: number; why: string }
+export interface Route {
+  engine: Engine; model: string; level: number; why: string;
+  /** Set when this is the level's fallback slot, run because `fallbackFrom` hit its quota or lost its login (see failover.ts). */
+  fallbackFrom?: Engine;
+}
 
 /** Which engine/model runs a task: explicit task.model > team[level] > team[3] > built-in default. */
 export function resolveRoute(task: { model?: string; level?: number }, settings: Settings, known: Record<string, ModelInfo[]>): Route {
@@ -112,7 +116,10 @@ export function modelsReport(known: Record<string, ModelInfo[]>, settings: Setti
   }
   return [
     "# Team (difficulty level -> engine / model)",
-    ...LEVELS.map(l => { const t = settings.team[String(l)]; return `- Level ${l} (${LEVEL_LABELS[l]}): ${t ? `${t.engine} / ${t.model}` : "unset"}`; }),
+    ...LEVELS.map(l => {
+      const t = settings.team[String(l)], fb = settings.fallback?.[String(l)];
+      return `- Level ${l} (${LEVEL_LABELS[l]}): ${t ? `${t.engine} / ${t.model}` : "unset"}${fb && fb.engine !== t?.engine ? ` (on quota/login errors: ${fb.engine} / ${fb.model})` : ""}`;
+    }),
     `Manager (you): ${settings.manager.engine} / ${settings.manager.model}. Parallel workers: ${settings.parallel}.`, "",
     `# Models you may name in collab_create_task model= (${total})`,
     ...modelLines,
