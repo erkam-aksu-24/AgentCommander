@@ -1,0 +1,25 @@
+.usage .uperiod{display:flex;gap:6px}
+.ugrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+.ucard{display:flex;flex-direction:column;gap:10px}
+.ucard .boxh{margin-bottom:0}
+.ucard.w-quota,.ucard.w-over{border-color:rgba(251,113,133,.45)}.ucard.w-near{border-color:rgba(251,191,36,.45)}
+.ubadge{font:600 10px/16px var(--sans);padding:1px 8px;border-radius:10px;border:1px solid var(--line3);color:var(--mut2)}
+.ubadge.w-ok{color:var(--grn);border-color:rgba(52,211,153,.35)}
+.ubadge.w-near{color:var(--amb);border-color:rgba(251,191,36,.45)}
+.ubadge.w-over,.ubadge.w-quota{color:var(--rose);border-color:rgba(251,113,133,.45)}
+.uwarn{font:500 11px/16.5px var(--sans);padding:6px 9px;border-radius:4px;background:rgba(251,191,36,.08);color:var(--amb)}
+.uwarn.w-over,.uwarn.w-quota{background:rgba(244,63,94,.1);color:var(--rose)}
+.ustats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.ustats>div{display:flex;flex-direction:column;background:var(--card2);border:1px solid var(--line);border-radius:6px;padding:7px 9px;min-width:0}
+.ustats b{font:600 15px/20px var(--sans);color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ustats span{font:400 10.5px/15px var(--sans);color:var(--mut)}
+.ustats .bad b{color:var(--rose)}
+.ubar{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.ubar i{display:block;height:100%;background:var(--grn)}.ubar i.w-near{background:var(--amb)}.ubar i.w-over,.ubar i.w-quota{background:var(--rose)}
+.uspark{display:flex;align-items:flex-end;gap:2px;height:30px}
+.uspark i{flex:1;min-width:2px;background:rgba(129,140,248,.55);border-radius:1px}.uspark i.err{background:rgba(251,113,133,.7)}
+.umeta{display:flex;flex-wrap:wrap;gap:4px 12px;font:400 11px/16.5px var(--sans);color:var(--mut2)}
+.ulasterr{font:400 11px/16.5px var(--mono);color:var(--fg2);background:var(--card2);border-radius:4px;padding:6px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ulasterr span{color:var(--rose);font-family:var(--sans)}
+.ulimit{display:flex;align-items:center;gap:8px;font:400 11px/16.5px var(--sans);color:var(--mut2)}
+.ulimit input{width:80px;height:26px;background:var(--bg);border:1px solid var(--line3);border-radius:4px;color:var(--fg);padding:0 8px;font:400 12px var(--sans)}

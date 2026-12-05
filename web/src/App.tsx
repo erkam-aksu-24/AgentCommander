@@ -10,6 +10,7 @@ import { ModelsView } from "./views/models/ModelsView";
 import { TeamsView } from "./views/teams/TeamsView";
 import { SkillsView } from "./views/skills/SkillsView";
 import { LiveView } from "./views/live/LiveView";
+import { UsageView } from "./views/usage/UsageView";
 
 function initialRightOpen(): boolean {
   try {
@@ -45,6 +46,7 @@ export function App() {
     team: <ModelsView />,
     skills: <SkillsView />,
     live: <LiveView />,
+    usage: <UsageView />,
   };
 
   if (stopped) return <div className="stopped">Sunucu durduruldu. Bu pencereyi kapatabilirsiniz.</div>;

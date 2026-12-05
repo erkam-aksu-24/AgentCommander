@@ -18,7 +18,8 @@ import { COLLAB_DIR, type Engine, type Message, type Permission, type Project, t
 import { APP_DIR, addMessage, chatContext, memoryKey, messagesFor, setChatFrom } from "./chat.js";
 import type { Store } from "./db/api.js";
 import { read, write } from "./db/tx.js";
-import { knownModels, resolveRoute, type Route } from "./models.js";
+import { knownModels, type Route } from "./models.js";
+import { clearExhausted, failKindLabel, planFailover, routeTask } from "./failover.js";
 import { RUN_TIMEOUT_S, getEngine, type McpServer, type RunRequest, type Spawned } from "./engines/index.js";
 import { planPrompt, reviewPrompt, workerPrompt, chatPrompt, triagePrompt, interviewPrompt, invokedSkillsBlock, figmaBlock, type BridgeCtx, type WorkerTeamCtx } from "./prompts.js";
 import { INTERVIEW_SCHEMA, MAX_TURNS, readManagerJson, skillCatalog, validateTurn } from "./interview.js";
@@ -291,6 +292,14 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
     flush = liveFlush(label, runId, sp);
     const timer = setTimeout(() => { handle.stopped = false; killTree(sp!.child); }, (RUN_TIMEOUT_S + 30) * 1000);
     sp.child.on("error", e => { clearTimeout(timer); void finish("error", `${engineLabel} başlatılamadı: ${e.message}`, "blocked"); });
+    /** Quota/login failure with a usable fallback: the run does not count as an attempt and the task goes back to todo for the fallback. */
+    const tryFailover = async (out: string, summary: string): Promise<boolean> => {
+      const plan = planFailover(route, out, s0.settings, await knownModels().catch(() => ({})));
+      if (!plan) return false;
+      const nextLabel = getEngine(plan.next.engine)?.label ?? plan.next.engine;
+      await finish("error", `${engineLabel} (${route.model}): ${failKindLabel(plan.kind)}. Seviye ${route.level} yedeğine geçiliyor → ${nextLabel}: ${plan.next.model}. Bu çalışma deneme sayılmaz.\n${summary}`, "todo", branch, true);
+      return true;
+    };
     sp.child.on("close", code => {
       clearTimeout(timer);
       if (handle.stopped) return void finish("error", "Durduruldu (kullanıcı); kaldığı yerden yeniden denenecek.", "todo", branch, true);
@@ -299,11 +308,15 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
       if (code === 0 && /headless mode cannot prompt for/i.test(out)) {
         void finish("error", `Bu gorev komut calistirma izni istedi ama izin modu buna izin vermiyor (${s0.settings.permission}). Takim > Izin modu'nu "Korumali alan" yapin ya da gorevi dosya duzenlemeye indirgeyin.\n${summary}`, "blocked", branch);
       } else if (code === 0) {
+        clearExhausted(route.engine);
         const empty = out ? "" : "\nUyarı: ajan çıktı vermedi; izin reddedilmiş olabilir. Sonucu inceleyin.";
         void finish("ok", `Tamamlandı (${engineLabel}: ${route.model}, ${route.why}) — inceleme bekliyor.\n${summary}${empty}`, "review", branch);
       } else {
-        const hint = /login|log in|sign in|auth|quota|429|rate limit|permission/i.test(out) ? `\nİpucu: ${engineLabel} girişi veya kotası sorunlu olabilir.` : "";
-        void finish("error", `Çıkış kodu ${code} (${engineLabel}: ${route.model}).\n${summary}${hint}`, "blocked", branch);
+        void (async () => {
+          if (await tryFailover(out, summary).catch(() => false)) return;
+          const hint = /login|log in|sign in|auth|quota|429|rate limit|permission/i.test(out) ? `\nİpucu: ${engineLabel} girişi veya kotası sorunlu olabilir; Modeller > Zorluk → ajan'da bu seviyeye başka sağlayıcıdan bir yedek seçin.` : "";
+          await finish("error", `Çıkış kodu ${code} (${engineLabel}: ${route.model}).\n${summary}${hint}`, "blocked", branch);
+        })();
       }
     });
   } catch (e) {
@@ -334,7 +347,7 @@ async function startWorkers(slots: number) {
         .filter(t => t.status === "todo" && (t.assignee === null || !manual.has(t.assignee)) && depsDone(view, t) && teamWaiting(view, t).length === 0)
         .sort((a, b) => (PRIORITY_RANK[a.priority ?? "medium"]! - PRIORITY_RANK[b.priority ?? "medium"]!) || a.id - b.id)[0];
       if (!pick) return null;
-      const route = resolveRoute(pick, st.settings.get(), known);
+      const route = routeTask(pick, st.settings.get(), known);
       const label = workerLabel(route);
       const now = new Date().toISOString();
       st.tasks.update(pick.id, { assignee: label, status: "in_progress", updatedAt: now });

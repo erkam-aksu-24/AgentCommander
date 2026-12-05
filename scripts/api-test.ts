@@ -1180,6 +1180,35 @@ try {
     assert.deepEqual(sFail.json, { error: "Üst ajan bağlantısı kurulamadı" });
   });
 
+  // Usage (U1): per-engine summary and the daily soft limits in settings
+  await test("U1", async () => {
+    const r = await get("/api/usage?days=3");
+    assert.equal(r.status, 200);
+    assert.equal(r.json.days, 3);
+    const claude = r.json.engines.find((e: { engine: string }) => e.engine === "claude");
+    assert.ok(claude, "U1 every registered engine is listed even without runs");
+    assert.equal(claude.period.runs, 0);
+    assert.equal(claude.daily.length, 3);
+    assert.equal(claude.warning, "ok");
+
+    for (const [payload, err] of [
+      [{ usageLimits: { ghost: 5 } }, "Bilinmeyen motor"],
+      [{ usageLimits: { claude: -1 } }, "Günlük sınır 0–10000 arası tam sayı olmalı (0 = sınır yok)."],
+      [{ usageLimits: [1] }, "Günlük sınırlar geçersiz."]
+    ] as const) {
+      const b = await post("/api/settings", payload);
+      assert.equal(b.status, 400, `U1 expected 400 for ${JSON.stringify(payload)}`);
+      assert.deepEqual(b.json, { error: err });
+    }
+    assert.deepEqual((await post("/api/settings", { usageLimits: { claude: 40, codex: 10 } })).json, { ok: true });
+    assert.deepEqual((await get("/api/state")).json.settings.usageLimits, { claude: 40, codex: 10 });
+    assert.equal((await get("/api/usage")).json.engines.find((e: { engine: string }) => e.engine === "claude").limit, 40);
+    assert.deepEqual((await post("/api/settings", { usageLimits: { claude: 0 } })).json, { ok: true });
+    assert.deepEqual((await get("/api/state")).json.settings.usageLimits, { codex: 10 });
+    await post("/api/settings", { usageLimits: { codex: null } });
+    assert.equal((await get("/api/state")).json.settings.usageLimits, undefined);
+  });
+
   // Z: MUST be last — shuts down the temporary server cleanly.
   await test("Z", async () => {
     const st = await get("/api/state");

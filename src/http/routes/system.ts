@@ -35,6 +35,7 @@ const MessageBody = z.object({
 const SettingsBody = z.object({
   sandboxAllow: f.list(),
   team: f.any(),
+  fallback: f.any(),
   manager: f.any(),
   parallel: f.any(),
   language: f.any(),
@@ -43,7 +44,8 @@ const SettingsBody = z.object({
   autoReview: f.bool(),
   worktrees: f.bool(),
   context7: f.bool(),
-  managerFigma: f.bool()
+  managerFigma: f.bool(),
+  usageLimits: f.any()
 });
 
 const RunStopBody = z.object({
@@ -334,7 +336,8 @@ systemRoutes.post("/api/settings", async c => {
     if (badRule) return bad(c, "Geçersiz kural: " + badRule.slice(0, 80) + " — biçim: read_url(adres), read_file(yol), write_file(yol), command(komut)");
   }
   const team = (typeof b.team === "object" && b.team !== null ? b.team : {}) as Record<string, { engine?: unknown; model?: unknown }>;
-  const known = LEVELS.some(l => team[String(l)]) ? await knownModels() : {};
+  const fb = (typeof b.fallback === "object" && b.fallback !== null ? b.fallback : {}) as Record<string, { engine?: unknown; model?: unknown } | null>;
+  const known = LEVELS.some(l => team[String(l)] || fb[String(l)]) ? await knownModels() : {};
   const nextTeam: Record<string, { engine: Engine; model: string }> = {};
   for (const l of LEVELS) {
     const slot = team[String(l)];
@@ -344,6 +347,17 @@ systemRoutes.post("/api/settings", async c => {
     const model = trimText(slot.model, 200);
     if (!validModel(engine, model, known)) return bad(c, `Seviye ${l}: bilinmeyen model "${model}"`);
     nextTeam[String(l)] = { engine, model };
+  }
+  const nextFallback: Record<string, { engine: Engine; model: string } | null> = {};
+  for (const l of LEVELS) { // null (or engine "") turns the level's fallback off
+    if (!Object.hasOwn(fb, String(l))) continue;
+    const slot = fb[String(l)];
+    if (!slot || slot.engine === "" || slot.engine === null) { nextFallback[String(l)] = null; continue; }
+    const engine = typeof slot.engine === "string" && getEngine(slot.engine) ? slot.engine : null;
+    if (!engine) return bad(c, `Seviye ${l} yedeği: bilinmeyen motor`);
+    const model = trimText(slot.model, 200);
+    if (!validModel(engine, model, known)) return bad(c, `Seviye ${l} yedeği: bilinmeyen model "${model}"`);
+    nextFallback[String(l)] = { engine, model };
   }
   const mgr = b.manager as { engine?: unknown; model?: unknown } | undefined;
   const mgrEngine = trimText(mgr?.engine, 40), mgrModel = trimText(mgr?.model, 200);
@@ -365,9 +379,21 @@ systemRoutes.post("/api/settings", async c => {
   }
   const permRaw = b.permission, perm = (permRaw === "edits" || permRaw === "sandbox" || permRaw === "full") ? permRaw : undefined;
   if (permRaw && !perm) return bad(c, "İzin modu: edits, sandbox veya full.");
+  let limits: Record<string, number> | undefined;
+  if (b.usageLimits !== undefined) { // { engineId: runs per day }, 0 or null removes the cap
+    if (typeof b.usageLimits !== "object" || b.usageLimits === null || Array.isArray(b.usageLimits)) return bad(c, "Günlük sınırlar geçersiz.");
+    limits = {};
+    for (const [id, v] of Object.entries(b.usageLimits as Record<string, unknown>)) {
+      if (!getEngine(id)) return bad(c, "Bilinmeyen motor");
+      const n = v === null || v === "" ? 0 : Number(v);
+      if (!(Number.isInteger(n) && n >= 0 && n <= 10000)) return bad(c, "Günlük sınır 0–10000 arası tam sayı olmalı (0 = sınır yok).");
+      limits[id] = n;
+    }
+  }
   await act(st => {
     const settings = st.settings.get();
     Object.assign(settings.team, nextTeam);
+    if (Object.keys(nextFallback).length) settings.fallback = { ...(settings.fallback ?? {}), ...nextFallback };
     if (nextManager) settings.manager = nextManager;
     if (b.parallel !== undefined) settings.parallel = par;
     if (b.autoReview !== undefined) settings.autoReview = b.autoReview;
@@ -378,6 +404,11 @@ systemRoutes.post("/api/settings", async c => {
     if (b.managerFigma !== undefined) { if (b.managerFigma) settings.managerFigma = true; else delete settings.managerFigma; }
     if (sbxAllow) { if (sbxAllow.length) settings.sandboxAllow = sbxAllow; else delete settings.sandboxAllow; }
     if (cmds) settings.managerCommands = cmds;
+    if (limits) {
+      const next = { ...settings.usageLimits };
+      for (const [id, n] of Object.entries(limits)) { if (n > 0) next[id] = n; else delete next[id]; }
+      if (Object.keys(next).length) settings.usageLimits = next; else delete settings.usageLimits;
+    }
     st.settings.set(settings);
   });
   if (b.context7 !== undefined) { // keep the Antigravity CLI's own MCP list in step with the switch
