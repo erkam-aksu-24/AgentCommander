@@ -104,6 +104,11 @@ export function invokedSkillsBlock(items: { name: string; content: string }[], s
     items.map(k => "\n### /" + k.name + "\n" + k.content).join("\n");
 }
 
+/** Tells the chat manager where the full skill texts are, so it can read a library skill it found with collab_list_skills. */
+export function skillFolderBlock(skillsDir: string): string {
+  return "\n## Skill files\nThe full text of every library skill is in " + skillsDir + " (file names are <skill-name>.md; find names with collab_list_skills). Read the ones you need there with your file-read tool; do not edit them.\n";
+}
+
 /** Shown to the manager when Figma access is switched on: which tools exist and which skill to read before using them. */
 export function figmaBlock(skillsDir: string): string {
   return "\n## Figma tools are available to you\n" +

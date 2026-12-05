@@ -408,7 +408,7 @@ If it returns "Nothing new", simply call it again.`,
   server.registerTool("collab_get_instructions", {
     title: "Get my instructions",
     description:
-      `Returns the instructions, skills and project folder the user configured for YOUR agent profile in the dashboard. Call it once at the start of a session and again when told the configuration changed. Skills marked global apply to everyone.`,
+      `Returns the skills marked global (they apply to everyone), plus the instructions, skills and project folder of YOUR agent profile when an older dashboard version created one. Call it once at the start of a session.`,
     inputSchema: z.strictObject({}),
     annotations: RO
   }, async () => {
@@ -419,7 +419,7 @@ If it returns "Nothing new", simply call it again.`,
       return { p: profile, skills: list, proj: project };
     });
     return text([
-      `# Instructions for ${AGENT_NAME}${p ? ` (model: ${p.model})` : " (no dashboard profile found — create one on the Agents tab)"}`,
+      `# Instructions for ${AGENT_NAME}${p ? ` (model: ${p.model})` : ""}`,
       proj ? `Project: ${proj.name} — folder: ${proj.path}${proj.git ? " (git repo; prefer your own branch/worktree)" : ""}` : "Project: none set",
       p?.extraInstructions ? `\n## Agent instructions\n${p.extraInstructions}` : "",
       ...(await Promise.all(skills.map(async k => `\n## Skill: ${k.name}\n${await readSkillContent(k.name, k)}`))),

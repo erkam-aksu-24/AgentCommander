@@ -269,6 +269,23 @@ assert.deepEqual(mgrCfg.mcp.context7, {
 assert.deepEqual(mgrCfg.mcp.plain, { type: "remote", url: "https://example.com/mcp" });
 assert.equal("headers" in mgrCfg.mcp.plain, false);
 
+// opencodeConfig: manager readDirs are reachable but not editable (skills library in chat)
+const mgrRead = opencodeConfig({ ...mgrReq, readDirs: ["C:\\Users\\u\\.collab-workspace\\skills\\"] });
+assert.deepEqual((mgrRead.permission as Record<string, unknown>).edit, {
+  "*": "allow",
+  "C:/Users/u/.collab-workspace/skills": "deny",
+  "C:/Users/u/.collab-workspace/skills/**": "deny"
+});
+assert.deepEqual((mgrRead.permission as Record<string, unknown>).external_directory, {
+  "*": "deny",
+  "C:/proj/main": "allow",
+  "C:/proj/main/**": "allow",
+  "D:/worktrees": "allow",
+  "D:/worktrees/**": "allow",
+  "C:/Users/u/.collab-workspace/skills": "allow",
+  "C:/Users/u/.collab-workspace/skills/**": "allow"
+});
+
 // buildArgs: interview
 const schema = '{"type":"object","properties":{"kind":{"type":"string"}}}';
 const ivBuilt = oc.buildArgs({

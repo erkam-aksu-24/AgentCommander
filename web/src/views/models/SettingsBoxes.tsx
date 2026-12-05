@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useApp } from "../../api/AppState";
 import { useEngines } from "../../api/useEngines";
-import { managerDefaultModel, managerEngines, splitList, stateBadge } from "../../lib/models";
+import { managerDefaultModel, managerEngines, permFallbackNote, splitList, stateBadge } from "../../lib/models";
 import type { Settings } from "../../api/types";
 import { ModelPicker } from "./ModelPicker";
 
@@ -108,6 +108,7 @@ export function WorkBox() {
   const st = state.settings;
   const eng = engines.find(e => e.id === st.manager.engine);
   const perm = PERMS.find(p => p.id === st.permission) ?? PERMS[1];
+  const fallbackNote = permFallbackNote(engines, perm.id);
 
   const choosePerm = (id: Settings["permission"]) => {
     if (id === st.permission) return;
@@ -154,7 +155,8 @@ export function WorkBox() {
             {PERMS.map(p => <button key={p.id} type="button" className={st.permission === p.id ? "on" : ""} onClick={() => choosePerm(p.id)}>{p.label}</button>)}
           </div>
         </div>
-        <div className="hint set-hint-top6">{perm.desc + " Claude işçileri tam izin dışında yalnızca dosya düzenler."}</div>
+        <div className="hint set-hint-top6">{perm.desc}</div>
+        {fallbackNote ? <div className="hint set-hint-top6">{fallbackNote}</div> : null}
       </div>
 
       <Field title="Korumalı alan ek izinleri">

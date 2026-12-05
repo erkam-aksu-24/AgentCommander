@@ -1,7 +1,6 @@
 import { EnginesBox } from "./EnginesBox";
 import { LevelTable } from "./LevelTable";
 import { LiveRuns } from "./LiveRuns";
-import { ManualAgents } from "./ManualAgents";
 import { ManagerBox, WorkBox } from "./SettingsBoxes";
 
 export function ModelsView() {
@@ -15,7 +14,6 @@ export function ModelsView() {
         </div>
         <LevelTable />
         <LiveRuns />
-        <ManualAgents />
       </section>
     </div>
   );

@@ -87,7 +87,7 @@ export interface Task {
   assignee: string | null; createdBy: string; createdAt: string; updatedAt: string;
   log: { by: string; at: string; note: string }[];
 }
-/** A hand-driven worker (Antigravity IDE) the user manages from the dashboard. Automatic workers need no profile: the team table decides. */
+/** A hand-driven worker (Antigravity IDE) from older versions. The dashboard no longer creates or edits these; stored ones are kept as data only. */
 export interface Profile {
   name: string; model: string; mode: "manual"; enabled: boolean;
   skills: string[]; project?: string; useWorktree: boolean; extraInstructions: string; createdAt: string;

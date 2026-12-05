@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ApiState, EngineView, Profile, Run, Skill, Task } from "../api/types";
-import { effortOptions, engineLabel, engineModelOptions, filterModelOptions, groupModelOptions, isFreeModel, joinModel, levelDefaultModel, levelSkillInfo, levelUsage, managerDefaultModel, managerEngines, modelGroup, modelOptionText, modelShortName, nextLevels, profileBody, runKindTag, runLabel, splitList, splitModel, stateBadge, stepIndex } from "./models";
+import type { ApiState, EngineView, Run, Skill, Task } from "../api/types";
+import { effortOptions, engineLabel, engineModelOptions, filterModelOptions, groupModelOptions, isFreeModel, joinModel, levelDefaultModel, levelSkillInfo, levelUsage, managerDefaultModel, managerEngines, modelGroup, modelOptionText, modelShortName, nextLevels, permFallbackNote, runKindTag, runLabel, splitList, splitModel, stateBadge, stepIndex } from "./models";
 
 function stateWith(partial: Record<string, unknown>): ApiState {
   return {
@@ -203,8 +203,14 @@ describe("models helpers", () => {
     expect(splitList(" read_url(a)\n\n write_file(b) \n", "lines")).toEqual(["read_url(a)", "write_file(b)"]);
     expect(splitList("git, npm  node,,", "commas")).toEqual(["git", "npm", "node"]);
   });
-  it("profileBody overrides fields", () => {
-    const p = { name: "ide", model: "m", enabled: true, skills: ["x"], project: undefined, extraInstructions: "" } as unknown as Profile;
-    expect(profileBody(p, { enabled: false })).toEqual({ name: "ide", model: "m", enabled: false, skills: ["x"], project: "", extraInstructions: "" });
+  it("permFallbackNote names engines without the chosen mode", () => {
+    const engines = [
+      view("claude", { label: "Claude Code", permissions: ["edits", "full"] }),
+      view("agy", { label: "Antigravity", permissions: ["edits", "sandbox", "full"] }),
+      view("opencode", { label: "OpenCode", permissions: ["edits", "full"] }),
+    ];
+    expect(permFallbackNote(engines, "sandbox")).toBe('Claude Code ve OpenCode bu kipi desteklemez; bu kipte "Yalnız düzenleme" gibi davranır: dosya düzenler, komut çalıştıramaz.');
+    expect(permFallbackNote(engines, "edits")).toBe("");
+    expect(permFallbackNote(engines, "full")).toBe("");
   });
 });

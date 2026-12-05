@@ -109,16 +109,19 @@ function toOpencodeMcp(srv: McpServer): Record<string, unknown> | null {
 
 const fwd = (p: string): string => p.replace(/\\/g, "/").replace(/\/+$/, "");
 
-function externalDirRules(addDirs: string[]): Record<string, string> {
-  const rules: Record<string, string> = { "*": "deny" };
-  for (const raw of addDirs) {
+/** `{ base, dir, dir/** }` rules for each folder; OpenCode applies the last matching rule, so the folders override the base. */
+function dirRules(base: string, dirs: string[], effect: string): Record<string, string> {
+  const rules: Record<string, string> = { "*": base };
+  for (const raw of dirs) {
     const d = fwd(raw);
     if (!d) continue;
-    rules[d] = "allow";
-    rules[`${d}/**`] = "allow";
+    rules[d] = effect;
+    rules[`${d}/**`] = effect;
   }
   return rules;
 }
+
+const externalDirRules = (addDirs: string[]) => dirRules("deny", addDirs, "allow");
 
 /** Builds the per-run JSON object passed via `OPENCODE_CONFIG_CONTENT` (takes effect with `--standalone`). */
 export function opencodeConfig(req: RunRequest): Record<string, unknown> {
@@ -130,7 +133,10 @@ export function opencodeConfig(req: RunRequest): Record<string, unknown> {
       bash[cmd] = "allow";
       bash[`${cmd} *`] = "allow";
     }
-    permission = { edit: "allow", bash, external_directory: externalDirRules(req.addDirs), question: "deny" };
+    // read-only folders are reachable (external_directory) but not editable
+    const readDirs = req.readDirs ?? [];
+    const edit = readDirs.length ? dirRules("allow", readDirs, "deny") : "allow";
+    permission = { edit, bash, external_directory: externalDirRules([...req.addDirs, ...readDirs]), question: "deny" };
   } else if (req.permission === "full") {
     permission = { edit: "allow", bash: "allow", question: "deny" };
   } else {

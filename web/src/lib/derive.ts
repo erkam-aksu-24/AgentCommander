@@ -1,8 +1,6 @@
 import type { ApiState, Run } from "../api/types";
 import type { ViewId } from "./views";
 
-export const isOnline = (s: ApiState, a: { lastSeen: string }): boolean => s.now - Date.parse(a.lastSeen) < 300_000;
-
 export const runsActive = (s: ApiState): Run[] => s.runs.filter(r => r.status === "running" && s.running.includes(r.id));
 
 export function headerMetrics(s: ApiState): { todo: number; newLastHour: number; busy: number; review: number; locks: number } {
