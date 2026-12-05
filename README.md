@@ -1,21 +1,40 @@
 # Ajan Komuta Merkezi (collab-workspace-mcp-server)
 
-Bir projeyi verirsiniz; **üst ajan (Claude)** gereksinimleri okur, yol haritası yazar ve işi 1–6 zorlukla görevlere böler;
-**işçiler** (Antigravity `agy` modelleri veya Claude Haiku/Sonnet/Opus) görevleri zorluğuna göre seçilen modelle yapar;
-üst ajan bitenleri inceler, onaylar ya da daha güçlü modelle yeniden dener. Hepsi tek bir masaüstü uygulamasından izlenir.
+[![CI](https://github.com/erkam-aksu-24/AgentCommander/actions/workflows/ci.yml/badge.svg)](https://github.com/erkam-aksu-24/AgentCommander/actions/workflows/ci.yml)
+
+Bir projeyi verirsiniz; seçtiğiniz **üst ajan** gereksinimleri okur, yol haritası yazar ve işi 1–6 zorlukla görevlere böler;
+**işçiler** görevleri zorluğuna göre seçilen motor ve modelle yapar; üst ajan bitenleri inceler, onaylar ya da daha güçlü
+modelle yeniden dener. Hepsi tek bir masaüstü uygulamasından izlenir. İş farklı sağlayıcılara dağıldığı için krediler tek tarafta bitmez.
+
+## Motorlar
+Dört kodlama ajanı desteklenir. Her biri hem işçi hem **üst ajan** olabilir; **Modeller** sekmesindeki motorlar kutusu hangisinin
+kurulu ve giriş yapılmış olduğunu gösterir, **Bağlan** aracın kendi giriş penceresini açar (bilgilerinizi panel görmez).
+
+| Motor | Kimlik | Komut | Nerede aranır | İzin modları |
+|---|---|---|---|---|
+| Claude Code | `claude` | `claude -p` | `CLAUDE_PATH`, `~/.local/bin/claude`, PATH | Yalnız düzenleme, Tam izin |
+| Antigravity | `agy` | `agy -p` | `AGY_PATH`, `%LOCALAPPDATA%` varsayılan kurulumu, PATH | Yalnız düzenleme, Korumalı alan, Tam izin |
+| OpenAI Codex | `codex` | `codex exec` | `CODEX_PATH`, `%APPDATA%\npm\codex.cmd`, PATH | Yalnız düzenleme, Korumalı alan, Tam izin |
+| OpenCode | `opencode` | `opencode run --format json` | `OPENCODE_PATH`, `%APPDATA%\npm` altındaki `@opencode/cli`, PATH | Yalnız düzenleme, Tam izin |
+
+Model kimlikleri motora göre yazılır: Claude `sonnet-high`, `opus-xhigh`; Antigravity `gemini-4-hydrogen-medium`;
+Codex `<model>@<çaba>` (ör. `gpt-5.5@high`); OpenCode `<sağlayıcı>/<model>#<çaba>` (ör. `opencode/big-pickle#high`).
+Antigravity, Codex ve OpenCode model listesi aracın kendisinden çekilir; seçici aranabilir bir açılır listedir.
 
 ```
 Siz ──► Projeler: klasör + brief + PDF/MD ──► [Planla]
                                               │
-                    üst ajan (claude -p, MCP bağlı): okur → .collab/ROADMAP.md → görevler (seviye 1–6, bağımlılık)
+                    üst ajan (seçilen motor, MCP bağlı): okur → .collab/ROADMAP.md → görevler (seviye 1–6, bağımlılık)
                                               │
-              dağıtıcı: seviye → motor+model (Takım tablosu) ──► agy -p …  /  claude -p …   (ayrı git worktree)
+              dağıtıcı: seviye → motor+model (seviye tablosu) ──► claude / agy / codex / opencode   (ayrı git worktree)
                                               │
               üst ajan incelemesi: onay → done (+merge)  |  ret → todo + seviye+1 (en fazla 3 deneme)
 ```
 
 ## Kurulum (bir kez)
-Önkoşullar: Node.js 24+, Antigravity CLI (`agy`, giriş yapılmış), Claude Code (`claude`, giriş yapılmış), git.
+Önkoşullar: Windows, Node.js 24+, git ve kullanmak istediğiniz motorlardan **en az biri** (giriş yapılmış): Claude Code (`claude`),
+Antigravity CLI (`agy`), OpenAI Codex CLI (`codex`), OpenCode (`opencode`). Hepsini kurmak zorunlu değildir; kurulu olmayan motor
+seviye tablosunda seçilemez. Sesli komut için isteğe bağlı: Python ve `stt/requirements.txt` (bkz. Sesli komut).
 ```bash
 npm install
 powershell -ExecutionPolicy Bypass -File launcher\install-desktop.ps1
@@ -26,19 +45,23 @@ ve eski sunucuyu yenisiyle değiştirir. `-Autostart` ile Windows açılışınd
 Sunucuyu durdurmak için sol alttaki dişli simgesi. Günlükler: `%USERPROFILE%\.collab-workspace\logs`.
 
 ## Kullanım
-1. **Takım** sekmesi: her zorluk seviyesi (1 çok basit … 6 en zor) için motor (Antigravity/Claude) ve model seçin; üst ajan modelini, paralel işçi sayısını, izin modunu ayarlayın.
+1. **Modeller** sekmesi: motorları bağlayın; her zorluk seviyesi (1 çok basit … 6 en zor) için motor (Claude, Antigravity, Codex, OpenCode) ve model seçin; üst ajanın motorunu ve modelini, paralel işçi sayısını, izin modunu ayarlayın.
 2. **Projeler** sekmesi: klasörü ekleyin, ne istediğinizi yazın, PDF/MD gereksinimleri yükleyin (klasördeki `.md`/`.pdf` dosyaları da otomatik okunur) → **Planla**.
    Yol haritası `<proje>\.collab\ROADMAP.md` olarak yazılır ve panelde açılır; görevler Pano'ya düşer.
 3. **Pano**: görevler seviyeye göre otomatik çalışır; kartlara tıklayınca geçmiş ve ajan çıktısı görünür.
 4. **⏸ Duraklat** (üst çubuk): yeni iş, inceleme ve plan başlamaz. Çalışan iş varsa sorar: *bitsinler* (önerilen) ya da *şimdi durdur* (yarım işler yapılacaklara döner, başarısız deneme sayılmaz). **▶ Devam et** her şeyi kaldığı yerden sürdürür. Durum kaydedilir; pencereyi kapatmak veya sunucuyu yeniden başlatmak duraklamayı bozmaz.
 
-Varsayılan eşleme: 1→Flash Low, 2→Flash Medium, 3→Flash High, 4→Argon High, 5→Hydrogen High, 6→Hydrogen XHigh (hepsi `agy`). Değiştirmek sizin elinizde.
+5. **Takımlar** ve **Beceriler** (skill'ler): görevleri adlandırılmış takımlara verebilir, her takıma skill, talimat, başlama sırası ve diğer takımlarla köprü tanımlayabilirsiniz.
+6. **Canlı** sekmesi ve sohbet: çalışan görevlerin çıktısı ve değişiklikleri canlı görünür; statik çıktı önizlenebilir; üst ajanla proje sohbeti yapılır.
 
-## İzin modları (Takım → İzin modu)
+Varsayılan eşleme (krediler tek tarafta bitmesin diye karışık): 1→`agy` Hydrogen Low, 2→`agy` Hydrogen Medium, 3→`agy` Hydrogen High,
+4→`claude` Sonnet High, 5→`agy` Neon XHigh, 6→`claude` Opus XHigh; üst ajan `claude` Sonnet. Codex ve OpenCode'u istediğiniz seviyeye atayabilirsiniz.
+
+## İzin modları (Modeller → İzin modu)
 | Mod | Ne yapar |
 |---|---|
 | Yalnız düzenleme | Ajan dosya düzenler; komut çalıştıramaz (`npm`, test vb. reddedilir, görev "Engelli" olur) |
-| **Korumalı alan (varsayılan)** | `agy --sandbox`: komutlar işletim sistemi kısıtlamalı bir alanda çalışır. Claude işçileri bu modda yalnızca dosya düzenler |
+| **Korumalı alan (varsayılan)** | Komutlar kısıtlı bir alanda çalışır: `agy --sandbox`, Codex `sandbox_mode="workspace-write"`. Korumalı alanı olmayan motorlar (Claude, OpenCode) bu modda yalnızca dosya düzenler |
 | Tam izin | Her şey sormadan onaylanır — tehlikeli, yalnızca güvendiğiniz projelerde |
 
 ## Güvenceler
@@ -46,7 +69,8 @@ Varsayılan eşleme: 1→Flash Low, 2→Flash Medium, 3→Flash High, 4→Argon 
 - Git projelerinde her görev kendi worktree/dalında (`collab/…`) çalışır; ana klasöre dokunmaz. Üst ajan onaylayınca birleştirir.
 - Üst ajan her seferinde tek çalışır; işçi sayısı sınırlıdır; her çalıştırmada 15 dk zaman aşımı vardır.
 - Panel yalnızca `127.0.0.1`'e bağlanır; host/origin denetimi vardır. Proje yolları uzun biçime çevrilir (Windows 8.3 kısa adları Claude'un izin denetimini tetikler).
-- **Maliyet:** üst ajan ve Claude işçileri Claude kullanım hakkınızdan, `agy` işçileri Antigravity kotanızdan harcar.
+- **Maliyet:** her çalıştırma kendi motorunun hesabından harcar: `claude` Claude kullanım hakkınızdan, `agy` Antigravity kotanızdan,
+  `codex` OpenAI/ChatGPT hesabınızdan, `opencode` OpenCode'da bağlı sağlayıcıdan. Üst ajan da seçtiğiniz motorun hesabını kullanır.
 
 ## MCP araçları (Claude Code'a elle bağlamak isterseniz)
 ```bash
@@ -57,7 +81,15 @@ claude mcp add collab --scope user -e AGENT_NAME=claude-code -e ROLE=manager -e 
 Uygulamanın kendi üst ajanı bu sunucuyu otomatik bağlar; elle bağlamak yalnızca Claude Code'dan görev açmak/izlemek içindir.
 
 ## Elle (Antigravity IDE) ajanlar
-Takım sekmesinin altındaki "Elle çalışan ajanlar" bölümü: profil ekleyip "IDE kurulumu" butonundaki MCP bloğunu IDE'ye ekleyin. Otomatik işçiler için gerekmez.
+Modeller sekmesinin altındaki "Elle çalışan ajanlar" bölümü: profil ekleyip "IDE kurulumu" butonundaki MCP bloğunu IDE'ye ekleyin. Otomatik işçiler için gerekmez.
+
+## Sesli komut (isteğe bağlı)
+Mikrofon düğmesi sesi yerel **faster-whisper** ile yazıya çevirir; ses bilgisayardan çıkmaz.
+```bash
+python -m venv stt\.venv
+stt\.venv\Scripts\pip install -r stt\requirements.txt
+```
+Kurulu değilse panel tarayıcının kendi konuşma tanımasına düşer. Başka bir Python için `STT_PYTHON`.
 
 ## Durum deposu
 Ortak durum `<COLLAB_DIR>/state.db` (SQLite, Node.js yerleşik `node:sqlite`) dosyasında tutulur (varsayılan `COLLAB_DIR`: `%USERPROFILE%\.collab-workspace`).
@@ -65,11 +97,23 @@ Eski `state.json` dosyası panel ilk açıldığında otomatik olarak `state.db`
 Geri dönmek gerekirse `npm run export-state -- <dosya>` veritabanını tekrar `state.json` biçiminde dışa aktarır.
 
 ## Geliştirme
-`npm run build` · `npm run smoke` (çok süreçli duman testi + panel betiği sözdizimi denetimi) · `npm run dashboard` (terminalden başlatma).
-Ortam değişkenleri: `PORT`, `COLLAB_DIR`, `DISPLAY_NAME`, `HUMAN_NAME`, `AGY_PATH`, `CLAUDE_PATH`.
+```bash
+npm run build      # panel (Vite) + sunucu (tsc)
+npm test           # birim testleri (vitest)
+npm run test:db    # durum deposu sözleşmesi, yarış ve taşıma testleri
+npm run test:api   # HTTP API uçtan uca testleri (önce build)
+npm run smoke      # çok süreçli duman testi (önce build, yalnızca Windows)
+npm run dashboard  # terminalden başlatma
+```
+**CI:** `.github/workflows/ci.yml` her push (main) ve pull request'te Node 24 ile Windows ve Ubuntu üzerinde build, vitest,
+`test:db` ve `test:api` çalıştırır; duman testi Windows yol kurallarını sınadığı için yalnızca Windows'ta çalışır.
+
+Ortam değişkenleri: `PORT`, `PREVIEW_PORT`, `COLLAB_DIR`, `DISPLAY_NAME`, `HUMAN_NAME`, `CLAUDE_PATH`, `AGY_PATH`, `CODEX_PATH`, `OPENCODE_PATH`, `STT_PYTHON`.
 
 ## Bilinen sınırlar
 - Aynı makinede çalışır; sunucu kapalıyken hiçbir şey çalışmaz.
-- `agy` ve `claude` istemleri komut satırından alır (≈28K karakter); çok uzun görev açıklamaları kırpılır.
+- Windows için tasarlanmıştır (başlatıcı PowerShell/VBS); diğer sistemlerde yalnızca geliştirme ve testler denenmiştir.
+- Motorlar istemleri komut satırından alır (≈28K karakter); çok uzun görev açıklamaları kırpılır.
+- Bir motorun kotası dolduğunda (429) görev başka motora otomatik geçmez, "Engelli" olur; seviyeyi elle başka motora atayın.
 - Git olmayan projelerde paralel görevler aynı klasöre yazar; bağımlılıkları doğru kurun ya da `git init` yapın.
 - Modellerin maliyet/kota farkını uygulama bilmez; varsayılan eşleme model adlarına göre bir tahmindir.
