@@ -18,9 +18,9 @@ const MAX_TEXT = 400;
 const MAX_LABEL = 120;
 const MAX_DESC = 300;
 const MAX_OTHER = 500;
-const MAX_BRIEF = 8000;
-const MAX_CONVENTIONS = 4000;
-const MAX_DOC = 60_000;
+export const MAX_BRIEF = 8000;
+export const MAX_CONVENTIONS = 4000;
+export const MAX_DOC = 60_000;
 const MAX_TEAMS = 6;
 const MAX_TEAM_SKILLS = 12;
 const MAX_TEAM_INSTRUCTIONS = 4000;
@@ -294,6 +294,54 @@ export function readManagerJson(text: string): unknown {
   return isRecord(found) ? unwrapEnvelope(found) : found;
 }
 
+/** Validates and normalizes 1-4 manager questions with 2-4 options each (shared by the interview and chat question cards). */
+export function parseQuestions(raw: unknown): { ok: true; questions: InterviewQuestion[] } | { ok: false; reason: string } {
+  if (!Array.isArray(raw) || raw.length < MIN_QUESTIONS || raw.length > MAX_QUESTIONS) {
+    return { ok: false, reason: `questions must contain ${MIN_QUESTIONS} to ${MAX_QUESTIONS} items` };
+  }
+  const seenIds = new Set<string>();
+  const questions: InterviewQuestion[] = [];
+  for (const rawQ of raw) {
+    if (!isRecord(rawQ)) return { ok: false, reason: "each question must be an object" };
+    if (typeof rawQ.id !== "string" || !rawQ.id.trim()) return { ok: false, reason: "question id must be a non-empty string" };
+    const id = rawQ.id.trim();
+    if (seenIds.has(id)) return { ok: false, reason: "question ids must be unique" };
+    seenIds.add(id);
+    if (typeof rawQ.header !== "string" || !rawQ.header.trim()) return { ok: false, reason: "question header must be a non-empty string" };
+    const header = rawQ.header.trim().slice(0, MAX_HEADER);
+    if (typeof rawQ.text !== "string" || !rawQ.text.trim()) return { ok: false, reason: "question text must be a non-empty string" };
+    const text = rawQ.text.trim().slice(0, MAX_TEXT);
+    if (typeof rawQ.multi !== "boolean") return { ok: false, reason: "question multi must be a boolean" };
+    if (!Array.isArray(rawQ.options) || rawQ.options.length < MIN_OPTIONS || rawQ.options.length > MAX_OPTIONS) {
+      return { ok: false, reason: `each question must have ${MIN_OPTIONS} to ${MAX_OPTIONS} options` };
+    }
+    const seenLabels = new Set<string>();
+    let recCount = 0;
+    const options: InterviewOption[] = [];
+    for (const rawO of rawQ.options) {
+      if (!isRecord(rawO)) return { ok: false, reason: "each option must be an object" };
+      if (typeof rawO.label !== "string" || !rawO.label.trim()) return { ok: false, reason: "option label must be a non-empty string" };
+      const label = rawO.label.trim().slice(0, MAX_LABEL);
+      if (seenLabels.has(label)) return { ok: false, reason: "option labels must be unique within a question" };
+      seenLabels.add(label);
+      if (rawO.description !== undefined && rawO.description !== null && typeof rawO.description !== "string") {
+        return { ok: false, reason: "option description must be a string" };
+      }
+      if (rawO.recommended !== undefined && rawO.recommended !== null && typeof rawO.recommended !== "boolean") {
+        return { ok: false, reason: "option recommended must be a boolean" };
+      }
+      const opt: InterviewOption = { label };
+      const desc = typeof rawO.description === "string" ? rawO.description.trim().slice(0, MAX_DESC) : "";
+      if (desc) opt.description = desc;
+      if (rawO.recommended === true) { opt.recommended = true; recCount++; }
+      options.push(opt);
+    }
+    if (recCount > 1) return { ok: false, reason: "at most one option per question may be recommended" };
+    questions.push({ id, header, text, multi: rawQ.multi, options });
+  }
+  return { ok: true, questions };
+}
+
 /** Validates and normalizes one manager turn response (questions, ready, or the draft with optional teams). */
 export function validateTurn(
   v: unknown, mustDraft: boolean, skillNames: ReadonlySet<string> = new Set()
@@ -305,50 +353,8 @@ export function validateTurn(
   }
   if (v.kind === "questions") {
     if (mustDraft) return { ok: false, reason: "taslak bekleniyordu" };
-    if (!Array.isArray(v.questions) || v.questions.length < MIN_QUESTIONS || v.questions.length > MAX_QUESTIONS) {
-      return { ok: false, reason: `questions must contain ${MIN_QUESTIONS} to ${MAX_QUESTIONS} items` };
-    }
-    const seenIds = new Set<string>();
-    const questions: InterviewQuestion[] = [];
-    for (const rawQ of v.questions) {
-      if (!isRecord(rawQ)) return { ok: false, reason: "each question must be an object" };
-      if (typeof rawQ.id !== "string" || !rawQ.id.trim()) return { ok: false, reason: "question id must be a non-empty string" };
-      const id = rawQ.id.trim();
-      if (seenIds.has(id)) return { ok: false, reason: "question ids must be unique" };
-      seenIds.add(id);
-      if (typeof rawQ.header !== "string" || !rawQ.header.trim()) return { ok: false, reason: "question header must be a non-empty string" };
-      const header = rawQ.header.trim().slice(0, MAX_HEADER);
-      if (typeof rawQ.text !== "string" || !rawQ.text.trim()) return { ok: false, reason: "question text must be a non-empty string" };
-      const text = rawQ.text.trim().slice(0, MAX_TEXT);
-      if (typeof rawQ.multi !== "boolean") return { ok: false, reason: "question multi must be a boolean" };
-      if (!Array.isArray(rawQ.options) || rawQ.options.length < MIN_OPTIONS || rawQ.options.length > MAX_OPTIONS) {
-        return { ok: false, reason: `each question must have ${MIN_OPTIONS} to ${MAX_OPTIONS} options` };
-      }
-      const seenLabels = new Set<string>();
-      let recCount = 0;
-      const options: InterviewOption[] = [];
-      for (const rawO of rawQ.options) {
-        if (!isRecord(rawO)) return { ok: false, reason: "each option must be an object" };
-        if (typeof rawO.label !== "string" || !rawO.label.trim()) return { ok: false, reason: "option label must be a non-empty string" };
-        const label = rawO.label.trim().slice(0, MAX_LABEL);
-        if (seenLabels.has(label)) return { ok: false, reason: "option labels must be unique within a question" };
-        seenLabels.add(label);
-        if (rawO.description !== undefined && rawO.description !== null && typeof rawO.description !== "string") {
-          return { ok: false, reason: "option description must be a string" };
-        }
-        if (rawO.recommended !== undefined && rawO.recommended !== null && typeof rawO.recommended !== "boolean") {
-          return { ok: false, reason: "option recommended must be a boolean" };
-        }
-        const opt: InterviewOption = { label };
-        const desc = typeof rawO.description === "string" ? rawO.description.trim().slice(0, MAX_DESC) : "";
-        if (desc) opt.description = desc;
-        if (rawO.recommended === true) { opt.recommended = true; recCount++; }
-        options.push(opt);
-      }
-      if (recCount > 1) return { ok: false, reason: "at most one option per question may be recommended" };
-      questions.push({ id, header, text, multi: rawQ.multi, options });
-    }
-    return { ok: true, value: { kind: "questions", questions } };
+    const parsed = parseQuestions(v.questions);
+    return parsed.ok ? { ok: true, value: { kind: "questions", questions: parsed.questions } } : parsed;
   }
   if (v.kind === "draft") {
     if (!mustDraft) return { ok: true, value: { kind: "ready" } };

@@ -2,7 +2,7 @@
  * Opens or initializes a SQLite state database with required PRAGMAs and schema version checks.
  */
 import { DatabaseSync } from "node:sqlite";
-import { SCHEMA_SQL, SCHEMA_VERSION } from "./schema.js";
+import { MIGRATIONS, SCHEMA_SQL, SCHEMA_VERSION } from "./schema.js";
 
 const WAIT_BUF = new Int32Array(new SharedArrayBuffer(4));
 
@@ -30,6 +30,23 @@ function retryBusy<T>(fn: () => T, deadline: number): T {
   }
 }
 
+/** Applies MIGRATIONS step by step inside one write transaction; a concurrent opener that already upgraded makes this a no-op. */
+function migrate(db: DatabaseSync, file: string): void {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    for (let v = readUserVersion(db); v < SCHEMA_VERSION; v++) {
+      const sql = MIGRATIONS[v];
+      if (!sql) throw new Error(`Veritabanı sürümü ${v} yükseltilemiyor: ${file}`);
+      db.exec(sql);
+      db.exec(`PRAGMA user_version = ${v + 1};`);
+    }
+    db.exec("COMMIT");
+  } catch (e) {
+    try { db.exec("ROLLBACK"); } catch { /* ignore */ }
+    throw e;
+  }
+}
+
 function readUserVersion(db: DatabaseSync): number {
   const row = db.prepare("PRAGMA user_version").get() as { user_version?: number } | undefined;
   return Number(row?.user_version ?? 0);
@@ -37,7 +54,7 @@ function readUserVersion(db: DatabaseSync): number {
 
 /**
  * Opens or creates `file`, configures WAL/synchronous/busy_timeout/foreign_keys,
- * initializes the v1 schema when `user_version === 0`, and rejects newer schema versions.
+ * initializes the schema when `user_version === 0`, upgrades older versions with MIGRATIONS, and rejects newer schema versions.
  */
 export function openDatabase(file: string): DatabaseSync {
   const db = new DatabaseSync(file);
@@ -74,6 +91,8 @@ export function openDatabase(file: string): DatabaseSync {
         }
       }, deadline);
     }
+
+    if (version > 0 && version < SCHEMA_VERSION) retryBusy(() => migrate(db, file), deadline);
 
     return db;
   } catch (e) {

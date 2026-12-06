@@ -10,7 +10,16 @@ import path from "node:path";
 export function longPath(p: string): string { try { return realpathSync.native(p); } catch { return p; } }
 export const COLLAB_DIR = longPath(path.resolve(process.env.COLLAB_DIR ?? path.join(os.homedir(), ".collab-workspace")));
 
-export interface Message { id: number; from: string; to: string; text: string; at: string; project?: string; kind?: "chat" }
+export interface Message { id: number; from: string; to: string; text: string; at: string; project?: string; kind?: "chat"; card?: ChatCard }
+/** Questions the manager asked in chat (collab_ask_user); `answers` is set once the user answered them on the card. */
+export interface ChatQuestionsCard { type: "questions"; questions: InterviewQuestion[]; answers?: InterviewAnswer[] }
+/** A project the manager proposed in chat (collab_propose_project); nothing is created until the user confirms on the card. */
+export interface ChatProjectCard {
+  type: "project"; name: string; path: string; brief: string; conventions?: string;
+  draft?: { requirements: string; agents: string; teams?: DraftTeam[] };
+  status?: "created" | "dismissed";
+}
+export type ChatCard = ChatQuestionsCard | ChatProjectCard;
 export type TaskStatus = "todo" | "in_progress" | "review" | "blocked" | "done";
 export const TASK_STATUSES = ["todo", "in_progress", "review", "blocked", "done"] as const;
 /** Task difficulty 1 (trivial) … 6 (hardest). The manager rates each task; settings.team maps a level to an engine + model. */

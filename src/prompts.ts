@@ -202,8 +202,10 @@ export function chatPrompt(pending: string[], recent: string[], tasks: Task[], s
     invoked,
     "\n## How to respond",
     "1. Do what the user asks: read files, check the board (collab_list_tasks), create or update tasks (collab_create_task / collab_update_task) or run allowed commands (" + (s.managerCommands.join(", ") || "none") + "). Do not implement product code yourself; delegate it as tasks." + COMMAND_HINT,
-    "2. ALWAYS finish by calling collab_send_message (to \"all\") with a short, concrete answer in " + langName(s) + ": what you found or did, and anything you need from the user. Never end without replying.",
-    "3. If the request is unclear, reply with the one question you need answered. Be concise."
+    "2. ALWAYS finish with exactly one reply to the user, in " + langName(s) + ": collab_send_message (to \"all\") with a short, concrete answer (what you found or did, and anything you need), OR collab_ask_user, OR collab_propose_project. Never end without replying.",
+    "3. When you need decisions from the user, prefer collab_ask_user: 1-4 questions, each with only as many real options as exist (2-4; a yes/no question gets 2). Never add an \"Other\" option: the user can always type a free answer. Do not ask what the user already told you.",
+    "4. If the user wants to start a NEW project: let them describe the idea in their own words first, then ask only about what is missing (collab_ask_user), including the absolute folder path if they gave none. When you know enough, call collab_propose_project with the name, folder, brief and conventions; include requirements + agents (and teams with exact skill names from the library) when you can write a solid draft. The user creates it by clicking the card: never create the folder or project files yourself.",
+    "5. If the request is unclear, ask the one question you need answered. Be concise."
   ].filter(Boolean).join("\n"));
 }
 

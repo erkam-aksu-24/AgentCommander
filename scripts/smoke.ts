@@ -37,7 +37,7 @@ const cc = await connect("claude-code");
 const ag = await connect("antigravity", "worker");
 
 const { tools } = await cc.listTools();
-assert.equal(tools.length, 13, "expected 13 tools");
+assert.equal(tools.length, 15, "expected 15 tools");
 
 // messaging
 await call(cc, "collab_send_message", { to: "antigravity", text: "hello from claude" });
@@ -488,6 +488,31 @@ const fdir2 = mkdtempSync(path.join(os.tmpdir(), "iv-fresh-"));
 assert.deepEqual(await iv.writeInterviewFiles(fdir2, draft, []), { ok: true });
 assert.equal(readFileSync(path.join(fdir2, "AGENTS.md"), "utf8"), "# A");
 // prompt
+// chat cards: questions reuse the interview limits; a project proposal needs a name, an absolute folder and a brief
+{
+  const cc = await import("../dist/chatcards.js");
+  const qq = (id: string) => ({ id, header: "H" + id, text: "T", multi: false, options: [{ label: "x" }, { label: "y", recommended: true }] });
+  assert.equal(cc.questionsCard([qq("a")]).ok, true);
+  assert.equal(cc.questionsCard([]).ok, false);
+  assert.equal(cc.questionsCard([qq("a"), qq("b"), qq("c"), qq("d"), qq("e")]).ok, false);
+  const abs = (p: string) => /^[A-Za-z]:[\\/]/.test(p);
+  const okP = cc.projectCard({ name: "dukkan", path: "C:\\p\\shop", brief: " b ", conventions: "" }, new Set(), abs);
+  assert.ok(okP.ok && okP.card.brief === "b" && !("conventions" in okP.card) && !okP.card.draft, "minimal proposal");
+  assert.equal(cc.projectCard({ name: "a/b", path: "C:\\p", brief: "b" }, new Set(), abs).ok, false, "bad name");
+  assert.equal(cc.projectCard({ name: "a", path: "p\\rel", brief: "b" }, new Set(), abs).ok, false, "relative path");
+  assert.equal(cc.projectCard({ name: "a", path: "C:\\p", brief: " " }, new Set(), abs).ok, false, "empty brief");
+  assert.equal(cc.projectCard({ name: "a", path: "C:\\p", brief: "b", requirements: "r" }, new Set(), abs).ok, false, "requirements without agents");
+  const withDraft = cc.projectCard({ name: "a", path: "C:\\p", brief: "b", requirements: "r", agents: "g",
+    teams: [{ name: "sunucu", description: "d", instructions: "i", startAfter: [], talksTo: [], ownsApi: false, skills: [{ name: "known", why: "w" }, { name: "nope", why: "w" }] }] }, new Set(["known"]), abs);
+  assert.ok(withDraft.ok && withDraft.card.draft?.teams?.[0]?.skills.length === 1, "unknown skills are dropped");
+  const card = cc.questionsCard([qq("a"), { ...qq("b"), multi: true, options: [{ label: "x" }, { label: "y" }, { label: "z" }] }]);
+  assert.ok(card.ok);
+  if (card.ok) {
+    assert.equal(cc.answersText(card.card.questions, [{ questionId: "a", selected: ["y"] }, { questionId: "b", selected: ["x", "z"], other: "w" }]), "Ha: y\nHb: x, z, w");
+    assert.match(cc.cardText(card.card), /\[Questions for the user\][\s\S]*y \(recommended\)/);
+  }
+  assert.ok(okP.ok && /waiting for the user/.test(cc.cardText(okP.card)) && /created it/.test(cc.cardText({ ...okP.card, status: "created" })));
+}
 const { interviewPrompt } = await import("../dist/prompts.js");
 const pr = interviewPrompt({ name: "p", path: fdir, git: false, brief: "kargo takip" }, ivState, { language: "tr" } as never, true, "bad");
 assert.match(pr, /kargo takip/); assert.match(pr, /Turkish/); assert.match(pr, /produce the draft/); assert.match(pr, /previous reply was invalid: bad/);
@@ -659,6 +684,31 @@ assert.ok(r.t.includes("Scoped task A") && !r.t.includes("Other task B") && !r.t
 r = await call(scoped, "collab_read_messages", { unread_only: false, limit: 100 });
 assert.ok(r.t.includes("MSG-A-SCOPE") && r.t.includes("MSG-GEN-SCOPE") && !r.t.includes("MSG-B-SCOPE"), "collab_read_messages returns project + general only: " + r.t);
 await scoped.close();
+
+// chat cards over MCP: only during a manager chat run (COLLAB_CHAT=1); messages land in the run's project conversation
+{
+  const ask = { questions: [{ id: "a", header: "Platform", text: "Nerede çalışsın?", multi: false, options: [{ label: "Web" }, { label: "Masaüstü" }] }] };
+  const plainMgr = await connect("plain-mgr", "manager", { COLLAB_PROJECT: "mcpA" });
+  r = await call(plainMgr, "collab_ask_user", ask);
+  assert.ok(r.isError && /only while you answer/.test(r.t), "ask outside chat: " + r.t);
+  await plainMgr.close();
+  const chatMgr = await connect("manager", "manager", { COLLAB_CHAT: "1", COLLAB_PROJECT: "mcpA" });
+  r = await call(chatMgr, "collab_ask_user", ask);
+  assert.ok(!r.isError, "ask in chat: " + r.t);
+  r = await call(chatMgr, "collab_ask_user", { questions: [{ ...ask.questions[0], options: [{ label: "x" }, { label: "x" }] }] });
+  assert.ok(r.isError && /unique/.test(r.t), "duplicate option labels: " + r.t);
+  const asked = (await readState()).messages.filter(m => m.card?.type === "questions");
+  assert.equal(asked.length, 1); assert.equal(asked[0]!.project, "mcpA"); assert.equal(asked[0]!.kind, "chat");
+  const absPath = path.join(dir, "from-chat");
+  r = await call(chatMgr, "collab_propose_project", { name: "mcpA", path: absPath, brief: "x" });
+  assert.ok(r.isError && /already exists/.test(r.t), "existing name: " + r.t);
+  r = await call(chatMgr, "collab_propose_project", { name: "sohbet", path: absPath, brief: "Kafe rezervasyonu" });
+  assert.ok(!r.isError, "propose: " + r.t);
+  const prop = (await readState()).messages.find(m => m.card?.type === "project");
+  assert.ok(prop?.card?.type === "project" && prop.card.path === absPath && !prop.card.status);
+  assert.equal(existsSync(absPath), false, "proposing never creates the folder");
+  await chatMgr.close();
+}
 
 // Task 4 (opencode-any-manager): dispatcher wiring for agy manager/interview, collabEnv, setup guard, non-agy unchanged
 {

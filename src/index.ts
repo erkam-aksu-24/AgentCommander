@@ -19,6 +19,7 @@ import { knownModels, modelsReport, parseQualified, validModel } from "./models.
 import { getEngine, listEngines } from "./engines/index.js";
 import { readSkillContent, MAX_SKILLS_PER_TASK } from "./skills.js";
 import { addMessage, inboxFor, projectForSender, unreadFor } from "./chat.js";
+import { cardText, projectCard, questionsCard } from "./chatcards.js";
 import type { Store } from "./db/api.js";
 import { read, write } from "./db/tx.js";
 
@@ -95,6 +96,77 @@ Examples: to="antigravity", text="API layer is done, please write the UI"; to="a
       addMessage(st, { from: AGENT_NAME, to, text: body, project: projectForSender(st, AGENT_NAME, COLLAB_PROJECT), ...(COLLAB_CHAT ? { kind: "chat" } : {}) })
     );
     return text(`Sent message #${m.id} to ${m.to}.`);
+  });
+
+  const OptionIn = z.strictObject({
+    label: z.string().min(1).max(120).describe("Short option text the user clicks"),
+    description: z.string().max(300).optional().describe("One sentence on what this option means or implies"),
+    recommended: z.boolean().optional().describe("Mark at most one option per question as your recommendation")
+  });
+  const QuestionIn = z.strictObject({
+    id: z.string().min(1).max(40).describe("Unique id within this call, e.g. 'platform'"),
+    header: z.string().min(1).max(12).describe("Very short label shown as a chip, max 12 characters"),
+    text: z.string().min(1).max(400).describe("The full question"),
+    multi: z.boolean().default(false).describe("true when several options can apply together"),
+    options: z.array(OptionIn).min(2).max(4).describe("Only as many options as there are real choices (2-4); never add an 'Other' option")
+  });
+
+  server.registerTool("collab_ask_user", {
+    title: "Ask the user (multiple choice)",
+    description:
+      `Manager chat only. Ask the user 1-4 multiple-choice questions shown as a clickable card in the dashboard chat.
+The user can always type a free answer under each question, so give only real, distinct options and do not add "Other".
+Their answers arrive as their next chat message; after calling this, end your turn without sending another message.`,
+    inputSchema: z.strictObject({ questions: z.array(QuestionIn).min(1).max(4) }),
+    annotations: RW
+  }, async ({ questions }) => {
+    if (!COLLAB_CHAT) return fail("collab_ask_user works only while you answer the user in the dashboard chat.");
+    const card = questionsCard(questions);
+    if (!card.ok) return fail(`Invalid questions: ${card.reason}`);
+    const m = await tx(st => addMessage(st, {
+      from: AGENT_NAME, to: "all", text: cardText(card.card), kind: "chat", card: card.card,
+      project: projectForSender(st, AGENT_NAME, COLLAB_PROJECT)
+    }));
+    return text(`Asked ${card.card.questions.length} question(s) as message #${m.id}. Wait for the user's answer: end your turn now.`);
+  });
+
+  const TeamIn = z.object({
+    name: z.string(), description: z.string().optional(), instructions: z.string().optional(),
+    startAfter: z.array(z.string()).optional(), talksTo: z.array(z.string()).optional(), ownsApi: z.boolean().optional(),
+    skills: z.array(z.object({ name: z.string(), why: z.string().optional() })).optional()
+  });
+
+  server.registerTool("collab_propose_project", {
+    title: "Propose a new project",
+    description:
+      `Manager chat only. Propose a new project the user described in chat. It appears as a card; nothing is created until the user clicks "Oluştur"
+(then the folder is created if missing and the project is added to the Projects tab). Ask for the folder if the user did not give one.
+Optionally include a full draft: requirements (GEREKSINIMLER.md) and agents (AGENTS.md) together, plus teams using exact skill names from the library;
+the user then reviews and applies the draft in the Projects tab.`,
+    inputSchema: z.strictObject({
+      name: z.string().min(1).max(60).describe("Project name: ASCII letters, digits, spaces, . _ - (no ü, ş, ç…)"),
+      path: z.string().min(1).max(400).describe("Absolute folder path on the user's computer, e.g. C:\\Users\\me\\Projects\\shop"),
+      brief: z.string().min(1).max(8000).describe("What the user wants, in their language and from their perspective"),
+      conventions: z.string().max(4000).optional().describe("Binding rules for every agent (naming, stack, tests)"),
+      requirements: z.string().max(60_000).optional().describe("Structured requirements Markdown (saved as GEREKSINIMLER.md)"),
+      agents: z.string().max(60_000).optional().describe("AGENTS.md guide: summary, stack, folders, commands, conventions"),
+      teams: z.array(TeamIn).max(6).optional().describe("1-6 teams, each owning one responsibility area")
+    }),
+    annotations: RW
+  }, async input => {
+    if (!COLLAB_CHAT) return fail("collab_propose_project works only while you answer the user in the dashboard chat.");
+    const r = await tx(st => {
+      if (st.projects.get(input.name.trim())) return { err: `A project named "${input.name.trim()}" already exists.` };
+      const card = projectCard(input, new Set(Object.keys(st.skills.all())));
+      if (!card.ok) return { err: `Invalid proposal: ${card.reason}` };
+      const m = addMessage(st, {
+        from: AGENT_NAME, to: "all", text: cardText(card.card), kind: "chat", card: card.card,
+        project: projectForSender(st, AGENT_NAME, COLLAB_PROJECT)
+      });
+      return { id: m.id };
+    });
+    if ("err" in r) return fail(r.err!);
+    return text(`Proposed the project as message #${r.id}. The user decides on the card: end your turn now.`);
   });
 
   server.registerTool("collab_read_messages", {

@@ -19,7 +19,8 @@ import {
   type State,
   type Task,
   type TaskStatus,
-  type Team
+  type Team,
+  type ChatCard
 } from "../../store.js";
 import { PANEL, type Backend, type Dict, type HistoryWindow, type MessageQuery, type RunFilter, type Store, type TaskFilter } from "../api.js";
 import { collectAppends, flushAppends } from "../appendQueue.js";
@@ -33,7 +34,7 @@ export const TASK_COLS =
   "id, title, description, status, project, priority, level, model, depends_on, skills, team, attempts_since, triages, triaged_log, assignee, created_by, created_at, updated_at";
 export const RUN_COLS =
   "id, task_id, agent, model, started_at, ended_at, status, workdir, branch, output, pid, kind, engine, project, stopped, base_commit";
-export const MSG_COLS = 'id, "from", "to", text, at, project, kind';
+export const MSG_COLS = 'id, "from", "to", text, at, project, kind, card';
 
 export function taskParams(id: number, t: Omit<Task, "id">): SQLInputValue[] {
   return [
@@ -87,7 +88,8 @@ export function messageParams(id: number, m: Omit<Message, "id">): SQLInputValue
     m.text,
     m.at,
     m.project ?? null,
-    m.kind ?? null
+    m.kind ?? null,
+    m.card !== undefined ? JSON.stringify(m.card) : null
   ];
 }
 
@@ -190,6 +192,7 @@ function rowToMessage(row: Row): Message {
   };
   if (row.project !== null) out.project = row.project as string;
   if (row.kind !== null) out.kind = row.kind as Message["kind"];
+  if (row.card !== null && row.card !== undefined) out.card = JSON.parse(row.card as string) as ChatCard;
   return out;
 }
 
@@ -722,20 +725,21 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
     messages: {
       insert(m) {
         const id = allocId("nextMessageId");
-        stmt(`INSERT INTO messages (${MSG_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(...messageParams(id, m));
+        stmt(`INSERT INTO messages (${MSG_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(...messageParams(id, m));
         return getMessage(id)!;
       },
       update(id, patch) {
         const row = stmt(`SELECT ${MSG_COLS} FROM messages WHERE id = ?`).get(id);
         if (!row) return undefined;
         const p = patch as Record<string, unknown>;
-        stmt('UPDATE messages SET "from" = ?, "to" = ?, text = ?, at = ?, project = ?, kind = ? WHERE id = ?').run(
+        stmt('UPDATE messages SET "from" = ?, "to" = ?, text = ?, at = ?, project = ?, kind = ?, card = ? WHERE id = ?').run(
           reqVal<string>(row, "from", p, "from"),
           reqVal<string>(row, "to", p, "to"),
           reqVal<string>(row, "text", p, "text"),
           reqVal<string>(row, "at", p, "at"),
           optVal<string>(row, "project", p, "project"),
           optVal<string>(row, "kind", p, "kind"),
+          optJson(row, "card", p, "card"),
           id
         );
         return getMessage(id);

@@ -60,7 +60,7 @@ export function writeStateFile(
     const insRun = stmt(`INSERT INTO runs (${RUN_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     for (const r of s.runs) insRun.run(...runParams(r.id, r));
 
-    const insMsg = stmt(`INSERT INTO messages (${MSG_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?)`);
+    const insMsg = stmt(`INSERT INTO messages (${MSG_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
     for (const m of s.messages) insMsg.run(...messageParams(m.id, m));
 
     for (const [k, v] of Object.entries(s.projects)) store.projects.put(k, v);

@@ -4,11 +4,12 @@ import { Hono } from "hono";
 import * as z from "zod/v4";
 import { bad, f, json, readJson, trimText, type Env } from "../body.js";
 import { FILE_RE, MAX_UPLOAD, PROJECT_RE, act } from "../runtime.js";
-import { longPath, type DraftTeam, type InterviewDraft } from "../../store.js";
+import type { DraftTeam, InterviewDraft } from "../../store.js";
 import { inboxDir, isRunning, listRequirementFiles, startInterviewTurn, startPlan, stopRun } from "../../dispatcher.js";
 import { INTERVIEW_FILES, checkDraftTeams, checkInterviewFiles, conflictingTeams, validateAnswers, writeInterviewFiles } from "../../interview.js";
 import { ensureBridge } from "../../teams.js";
-import { projectFile, readChatLines, restoreProjectChat } from "../../chat.js";
+import { projectFile } from "../../chat.js";
+import { addProject } from "../projectreg.js";
 import { read } from "../../db/tx.js";
 
 const ProjectBody = z.object({
@@ -77,9 +78,6 @@ const ProjectInterviewCancelBody = z.object({
   name: f.text(60)
 });
 
-async function isGitRepo(dir: string): Promise<boolean> {
-  try { await fs.stat(path.join(dir, ".git")); return true; } catch { return false; }
-}
 
 export const projectsRoutes = new Hono<Env>();
 
@@ -104,21 +102,9 @@ projectsRoutes.get("/api/project/roadmap", async c => {
 
 projectsRoutes.post("/api/project", async c => {
   const b = await readJson(c, ProjectBody);
-  const name = b.name, dir = b.path;
-  if (!PROJECT_RE.test(name)) return bad(c, "Proje adı: harf, rakam, boşluk, . _ -");
-  let st;
-  try { st = await fs.stat(dir); } catch { return bad(c, "Klasör bulunamadı: " + dir); }
-  if (!st.isDirectory()) return bad(c, "Bu bir klasör değil.");
-  const git = await isGitRepo(dir);
-  const brief = b.brief;
-  const fullPath = longPath(path.resolve(dir));
-  const lines = await readChatLines(fullPath);
-  await act(store => {
-    const proj = { ...(store.projects.get(name) ?? {}), name, path: fullPath, git, ...(brief ? { brief } : {}) };
-    store.projects.put(name, proj);
-    restoreProjectChat(store, proj, lines);
-  });
-  return json(c, 200, { ok: true, git });
+  if (!PROJECT_RE.test(b.name)) return bad(c, "Proje adı: harf, rakam, boşluk, . _ -");
+  const r = await addProject(b.name, b.path, { brief: b.brief });
+  return r.ok ? json(c, 200, { ok: true, git: r.git }) : bad(c, r.error);
 });
 
 projectsRoutes.post("/api/project/brief", async c => {
