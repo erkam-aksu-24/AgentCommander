@@ -434,7 +434,9 @@ assert.deepEqual(iv.readManagerJson('noise {"a":1} more {"kind":"draft"} end'), 
 assert.equal(iv.readManagerJson("no json here"), null);
 // turn validation
 assert.equal(iv.validateTurn({ kind: "questions", questions: [q("a"), q("b")] }, false).ok, true);
-assert.equal(iv.validateTurn({ kind: "questions", questions: [q("a")] }, false).ok, false, "fewer than 2 questions");
+assert.equal(iv.validateTurn({ kind: "questions", questions: [q("a")] }, false).ok, true, "a single question is allowed");
+assert.equal(iv.validateTurn({ kind: "questions", questions: [] }, false).ok, false, "no questions");
+assert.equal(iv.validateTurn({ kind: "questions", questions: [q("a", ["A", "B", "C", "D", "E"])] }, false).ok, false, "more than 4 options");
 assert.equal(iv.validateTurn({ kind: "questions", questions: [q("a"), q("b"), q("c"), q("d"), q("e")] }, false).ok, false, "more than 4");
 assert.equal(iv.validateTurn({ kind: "questions", questions: [q("a", ["A"]), q("b")] }, false).ok, false, "1 option");
 assert.equal(iv.validateTurn({ kind: "questions", questions: [q("a", ["A", "A"]), q("b")] }, false).ok, false, "duplicate labels");
@@ -550,6 +552,7 @@ assert.equal(iv.skillCatalog({ b: { name: "b", description: "x".repeat(150) }, a
 // prompt: ready wording in question turns, catalog only in draft turns, larger cap
 const pq = interviewPrompt({ name: "p", path: fdir, git: false }, ivState, { language: "tr" } as never, false, undefined, "CATALOG-LINE");
 assert.match(pq, /"kind":"ready"/); assert.doesNotMatch(pq, /CATALOG-LINE/);
+assert.match(pq, /Start from that idea/); assert.match(pq, /never pad with filler options/); assert.match(pq, /Ask 1 to 4 questions/);
 const pd = interviewPrompt({ name: "p", path: fdir, git: false }, ivState, { language: "tr" } as never, true, undefined, "CATALOG-LINE\n" + "z".repeat(40000));
 assert.match(pd, /CATALOG-LINE/); assert.ok(pd.length > 40000, "interview prompts are not cut at 28k");
 const pdEmpty = interviewPrompt({ name: "p", path: fdir, git: false }, ivState, { language: "tr" } as never, true, undefined, "");

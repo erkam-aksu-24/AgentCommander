@@ -5,8 +5,6 @@ import { interviewStatusText } from "../../lib/interview";
 import { PLAN_BADGE, projectTasks } from "../../lib/projects";
 import { FilesSection } from "./FilesSection";
 import { InterviewDialog } from "./InterviewDialog";
-import { clearDraftEdit } from "./InterviewDraft";
-import { clearAnswerDrafts } from "./InterviewQuestions";
 import { PlanSection } from "./PlanSection";
 import { ProjectStats } from "./ProjectStats";
 
@@ -35,27 +33,11 @@ export function ProjectCard({ project, onShowOnBoard, onOpenDoc }: {
   const [brief, setBrief] = useDraft(briefDrafts, project.name);
   const [conventions, setConventions] = useDraft(conventionsDrafts, project.name);
   const [interviewOpen, setInterviewOpen] = useState(false);
-  const [starting, setStarting] = useState(false);
   const pb = PLAN_BADGE[project.planStatus || "idle"];
   const tasks = state ? projectTasks(state, project.name) : [];
 
-  const openInterview = async () => {
-    if (project.interview) { setInterviewOpen(true); return; }
-    setStarting(true);
-    try {
-      if (brief !== null) {
-        const saved = await act("/api/project/brief", { name: project.name, brief }, { quiet: true });
-        if (!saved) return;
-        setBrief(null);
-      }
-      clearAnswerDrafts(project.name);
-      clearDraftEdit(project.name);
-      const r = await act("/api/project/interview/start", { name: project.name }, { quiet: true });
-      if (r) setInterviewOpen(true);
-    } finally {
-      setStarting(false);
-    }
-  };
+  // The dialog opens on the idea step; the manager starts only after the user has written the idea there.
+  const openInterview = () => setInterviewOpen(true);
 
   return (
     <div className="proj">
@@ -70,7 +52,7 @@ export function ProjectCard({ project, onShowOnBoard, onOpenDoc }: {
         </div>
       </div>
       <div className="row">
-        <button type="button" className="btn sm" disabled={starting} onClick={() => void openInterview()}>
+        <button type="button" className="btn sm" onClick={openInterview}>
           {project.interview ? "Konuşmaya dön" : "Konuşarak tanımla"}
         </button>
         {project.interview && <span className="empty">{interviewStatusText(project.interview)}</span>}
@@ -94,7 +76,15 @@ export function ProjectCard({ project, onShowOnBoard, onOpenDoc }: {
       <FilesSection name={project.name} />
       <PlanSection project={project} briefDraft={brief} conventionsDraft={conventions} onDraftsSaved={() => { setBrief(null); setConventions(null); }} onOpenDoc={onOpenDoc} />
       {tasks.length ? <ProjectStats tasks={tasks} /> : null}
-      <InterviewDialog project={project} open={interviewOpen} onClose={() => setInterviewOpen(false)} onApplied={() => { setBrief(null); setConventions(null); }} />
+      <InterviewDialog
+        project={project}
+        open={interviewOpen}
+        idea={brief ?? project.brief ?? ""}
+        onIdeaChange={setBrief}
+        onStarted={() => setBrief(null)}
+        onClose={() => setInterviewOpen(false)}
+        onApplied={() => { setBrief(null); setConventions(null); }}
+      />
     </div>
   );
 }

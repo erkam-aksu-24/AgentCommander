@@ -5,6 +5,11 @@ import type { DraftTeam, Interview, InterviewAnswer, InterviewDraft, InterviewOp
 import { TEAM_NAME_RE } from "./teams.js";
 
 export const MAX_TURNS = 8;
+// Same limits as Claude Code's AskUserQuestion: 1-4 questions per turn, 2-4 options per question (free text is always offered).
+export const MIN_QUESTIONS = 1;
+export const MAX_QUESTIONS = 4;
+export const MIN_OPTIONS = 2;
+export const MAX_OPTIONS = 4;
 export const CLAUDE_MD = "@AGENTS.md\n";
 export const INTERVIEW_FILES = ["GEREKSINIMLER.md", "AGENTS.md", "CLAUDE.md"] as const;
 
@@ -300,8 +305,8 @@ export function validateTurn(
   }
   if (v.kind === "questions") {
     if (mustDraft) return { ok: false, reason: "taslak bekleniyordu" };
-    if (!Array.isArray(v.questions) || v.questions.length < 2 || v.questions.length > 4) {
-      return { ok: false, reason: "questions must contain 2 to 4 items" };
+    if (!Array.isArray(v.questions) || v.questions.length < MIN_QUESTIONS || v.questions.length > MAX_QUESTIONS) {
+      return { ok: false, reason: `questions must contain ${MIN_QUESTIONS} to ${MAX_QUESTIONS} items` };
     }
     const seenIds = new Set<string>();
     const questions: InterviewQuestion[] = [];
@@ -316,8 +321,8 @@ export function validateTurn(
       if (typeof rawQ.text !== "string" || !rawQ.text.trim()) return { ok: false, reason: "question text must be a non-empty string" };
       const text = rawQ.text.trim().slice(0, MAX_TEXT);
       if (typeof rawQ.multi !== "boolean") return { ok: false, reason: "question multi must be a boolean" };
-      if (!Array.isArray(rawQ.options) || rawQ.options.length < 2 || rawQ.options.length > 4) {
-        return { ok: false, reason: "each question must have 2 to 4 options" };
+      if (!Array.isArray(rawQ.options) || rawQ.options.length < MIN_OPTIONS || rawQ.options.length > MAX_OPTIONS) {
+        return { ok: false, reason: `each question must have ${MIN_OPTIONS} to ${MAX_OPTIONS} options` };
       }
       const seenLabels = new Set<string>();
       let recCount = 0;
