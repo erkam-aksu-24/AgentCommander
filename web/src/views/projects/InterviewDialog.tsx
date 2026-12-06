@@ -4,11 +4,15 @@ import type { Project } from "../../api/types";
 import { Dialog } from "../../components/Dialog";
 import { answerSummary } from "../../lib/interview";
 import { clearDraftEdit, InterviewDraft } from "./InterviewDraft";
+import { InterviewIdea } from "./InterviewIdea";
 import { clearAnswerDrafts, InterviewQuestions } from "./InterviewQuestions";
 
-export function InterviewDialog({ project, open, onClose, onApplied }: {
+export function InterviewDialog({ project, open, idea, onIdeaChange, onStarted, onClose, onApplied }: {
   project: Project;
   open: boolean;
+  idea: string;
+  onIdeaChange: (v: string) => void;
+  onStarted: () => void;
   onClose: () => void;
   onApplied?: () => void;
 }) {
@@ -32,6 +36,14 @@ export function InterviewDialog({ project, open, onClose, onApplied }: {
     }
   };
 
+  // The idea is saved as the project brief by the start call itself, so the manager never asks before it has read it.
+  const start = async () => {
+    clearAnswerDrafts(project.name);
+    clearDraftEdit(project.name);
+    const r = await act("/api/project/interview/start", { name: project.name, brief: idea }, { quiet: true });
+    if (r) onStarted();
+  };
+
   const retry = async () => {
     setBusy(true);
     try {
@@ -45,12 +57,15 @@ export function InterviewDialog({ project, open, onClose, onApplied }: {
     <Dialog open={open} onClose={onClose}>
       <h2>{"Proje: " + project.name + " · Konuşarak tanımla"}</h2>
       {!iv ? (
-        <>
-          <div className="empty">Aktif konuşma yok.</div>
-          <div className="acts"><button type="button" className="btn" onClick={onClose}>Kapat</button></div>
-        </>
+        <InterviewIdea value={idea} onChange={onIdeaChange} onStart={start} onClose={onClose} />
       ) : (
         <>
+          {project.brief ? (
+            <details className="iv-hist">
+              <summary>Fikrin</summary>
+              <div className="iv-idea-sum">{project.brief}</div>
+            </details>
+          ) : null}
           {answeredTurns.length > 0 && (
             <details className="iv-hist">
               <summary>{"Geçmiş (" + answeredTurns.length + " tur)"}</summary>

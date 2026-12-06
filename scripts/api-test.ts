@@ -936,6 +936,10 @@ try {
     assert.equal(r1.status, 404);
     assert.deepEqual(r1.json, { error: "project not found" });
 
+    const r1b = await post("/api/project/interview/start", { name: "p1", brief: "   " });
+    assert.equal(r1b.status, 400);
+    assert.deepEqual(r1b.json, { error: "Önce fikrinizi yazın." });
+
     const r2 = await post("/api/project/interview/answer", { name: "p1" });
     assert.equal(r2.status, 400);
     assert.deepEqual(r2.json, { error: "Şu an cevap beklenmiyor." });

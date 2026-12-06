@@ -43,7 +43,8 @@ const ProjectPlanBody = z.object({
 });
 
 const ProjectInterviewStartBody = z.object({
-  name: f.text(60)
+  name: f.text(60),
+  brief: f.any()
 });
 
 const ProjectInterviewAnswerBody = z.object({
@@ -134,12 +135,16 @@ projectsRoutes.post("/api/project/brief", async c => {
 });
 
 projectsRoutes.post("/api/project/interview/start", async c => {
-  const { name } = await readJson(c, ProjectInterviewStartBody);
+  const { name, brief } = await readJson(c, ProjectInterviewStartBody);
+  // The user's own idea comes first: a string `brief` replaces the saved one; without any idea the manager is not started.
+  const idea = typeof brief === "string" ? trimText(brief, 8000) : undefined;
   const now = new Date().toISOString();
   const prep = await act(st => {
     const p = st.projects.get(name);
     if (!p) return { ok: false as const, err: 404 as const, msg: "project not found" };
     if (p.interview?.status === "thinking" || p.interview?.status === "asking") return { ok: false as const, err: 400 as const, msg: "Konuşma zaten sürüyor." };
+    if (!(idea ?? p.brief?.trim())) return { ok: false as const, err: 400 as const, msg: "Önce fikrinizi yazın." };
+    if (idea) p.brief = idea;
     const prev = p.interview;
     p.interview = { status: "thinking", turns: [], startedAt: now, updatedAt: now };
     st.projects.put(name, p);

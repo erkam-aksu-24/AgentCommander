@@ -3,7 +3,7 @@ import { COLLAB_DIR, LEVELS, LEVEL_LABELS, type Interview, type Note, type Proje
 
 import { CONTEXT7_PROMPT } from "./context7.js";
 import { getEngine } from "./engines/index.js";
-import { transcript } from "./interview.js";
+import { MAX_OPTIONS, MAX_QUESTIONS, MIN_OPTIONS, MIN_QUESTIONS, transcript } from "./interview.js";
 import type { SkillIndexEntry } from "./skills.js";
 
 type SkillText = { name: string; content: string };
@@ -315,6 +315,7 @@ export function interviewPrompt(p: Project, iv: Interview, s: Settings, mustDraf
   return capInterview([
     `You are the MANAGER (top agent) interviewing the user to clarify a new project before planning begins.`,
     `Project "${p.name}" (${p.path}) is starting from an empty folder with no existing codebase. Do not run tools or inspect files; rely only on the brief and answers below.`,
+    `The user has already described their idea in their own words (see "The user's idea" below). Start from that idea: understand what they want, then ask only about what is missing, unclear or a real decision for them. Never ask generic questions whose answer is already in the idea.`,
     `Write all user-facing content (question headers, question text, option labels and descriptions, draft fields, and team descriptions/instructions/skill reasons) in ${lang}. Keep JSON property names and "kind" values in English.`,
     `\n## Areas to cover`,
     `- Purpose, problem being solved and target users`,
@@ -324,8 +325,9 @@ export function interviewPrompt(p: Project, iv: Interview, s: Settings, mustDraf
     `- Non-functional requirements (auth/security, performance, local vs. cloud, deployment)`,
     `- Coding conventions, testing expectations and acceptance criteria`,
     `\n## Question rules`,
-    `- Ask 2 to 4 questions per turn, ordered with the most important decisions first.`,
-    `- Give each question 2 to 4 concrete, distinct options (unique labels within the question).`,
+    `- Ask ${MIN_QUESTIONS} to ${MAX_QUESTIONS} questions per turn, only as many as the open points need, ordered with the most important decisions first.`,
+    `- Give each question only as many concrete, distinct options as there are real choices (${MIN_OPTIONS} to ${MAX_OPTIONS}, unique labels within the question). A yes/no style question gets 2 options; never pad with filler options to reach ${MAX_OPTIONS}.`,
+    `- Do not add an "Other" or "Diğer" option: the user can always type a free answer under every question.`,
     `- Mark at most one option per question with recommended: true. On technology or architecture questions, recommend the best fit and briefly explain why in its description.`,
     `- Set multi: true only when multiple options can apply together; otherwise multi: false.`,
     `- Keep each header short (at most 12 characters) and each question id unique within the turn.`,
@@ -345,11 +347,11 @@ export function interviewPrompt(p: Project, iv: Interview, s: Settings, mustDraf
     `\n## Next step`,
     mustDraft
       ? `Now produce the draft (kind: draft). Make reasonable assumptions for any remaining minor details and record them under open questions & assumptions.`
-      : `Ask the next questions, or reply {"kind":"ready"} when you know enough to write the full draft. Do not write the draft in this turn.`,
+      : `Ask the next questions, or reply {"kind":"ready"} when the idea and answers already give enough to write the full draft (this may be right after the idea). Do not write the draft in this turn.`,
     retryNote ? `\nYour previous reply was invalid: ${retryNote}. Follow the schema exactly.` : "",
     `\nReply only with the JSON object.`,
     brief || tx ? `\n## Context (brief and interview so far)` : "",
-    brief ? `\n### What the user wrote so far\n${brief}` : "",
+    brief ? `\n### The user's idea\n${brief}` : "",
     tx ? `\n### Interview transcript\n${tx}` : "",
     catalogSection
   ].filter(Boolean).join("\n"));
