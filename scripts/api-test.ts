@@ -13,6 +13,8 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { openSql } from "../src/db/sql/store.js";
+import type { ChatCard } from "../src/store.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DASHBOARD_JS = path.join(ROOT, "dist", "dashboard.js");
@@ -973,6 +975,61 @@ try {
     const r2 = await get("/api/project/files?name=p1");
     assert.equal(r2.status, 404);
     assert.deepEqual(r2.json, { error: "project not found" });
+  });
+
+  // Chat cards (C1): answering the manager's questions and creating a proposed project. Cards are seeded straight into state.db.
+  await test("C1", async () => {
+    const store = openSql(srv.dir);
+    const seed = (card: ChatCard) => store.write("manager", "manager", st => st.messages.insert({ from: "manager", to: "all", text: "card", at: new Date().toISOString(), kind: "chat", card }).id);
+    const msgs = async () => ((await get("/api/state")).json as { messages: { id: number; from: string; text: string; card?: ChatCard }[] }).messages;
+    try {
+      const qId = await seed({ type: "questions", questions: [
+        { id: "a", header: "Platform", text: "Nerede?", multi: false, options: [{ label: "Web" }, { label: "Masaüstü" }] },
+        { id: "b", header: "Giriş", text: "Nasıl?", multi: true, options: [{ label: "E-posta" }, { label: "Google" }] }
+      ] });
+      const r1 = await post("/api/message/answer", { id: 9999, answers: [] });
+      assert.equal(r1.status, 400); assert.deepEqual(r1.json, { error: "Soru bulunamadı." });
+      const r2 = await post("/api/message/answer", { id: qId, answers: [{ questionId: "a", selected: ["Web"] }] });
+      assert.equal(r2.status, 400); assert.deepEqual(r2.json, { error: "Bütün soruları cevaplayın." });
+      const r3 = await post("/api/message/answer", { id: qId, answers: [{ questionId: "a", selected: ["Web"] }, { questionId: "b", selected: ["Google"], other: "GitHub" }] });
+      assert.equal(r3.status, 200);
+      const after = await msgs();
+      const q = after.find(m => m.id === qId)!;
+      assert.ok(q.card?.type === "questions" && q.card.answers?.length === 2);
+      assert.equal(after.find(m => m.id > qId && m.from === "you")?.text, "Platform: Web\nGiriş: Google, GitHub");
+      const r4 = await post("/api/message/answer", { id: qId, answers: [{ questionId: "a", selected: ["Web"] }, { questionId: "b", selected: ["Google"] }] });
+      assert.equal(r4.status, 400); assert.deepEqual(r4.json, { error: "Bu sorular artık kapandı." });
+
+      // a newer user message closes an unanswered card
+      const q2 = await seed({ type: "questions", questions: [{ id: "a", header: "H", text: "T", multi: false, options: [{ label: "x" }, { label: "y" }] }] });
+      assert.equal((await post("/api/message", { to: "manager", text: "boşver, şöyle olsun" })).status, 200);
+      const r5 = await post("/api/message/answer", { id: q2, answers: [{ questionId: "a", selected: ["x"] }] });
+      assert.equal(r5.status, 400); assert.deepEqual(r5.json, { error: "Bu sorular artık kapandı." });
+
+      // project proposal: dismiss, then create (folder is made), then nothing more
+      const target = path.join(srv.dir, "chat-new", "kafe");
+      const dismissId = await seed({ type: "project", name: "kafe-x", path: target, brief: "b" });
+      assert.equal((await post("/api/message/project", { id: dismissId, create: false })).status, 200);
+      const r6 = await post("/api/message/project", { id: dismissId, create: true });
+      assert.equal(r6.status, 400); assert.deepEqual(r6.json, { error: "Bu öneri zaten sonuçlandı." });
+      const pId = await seed({ type: "project", name: "kafe", path: target, brief: "Kafe rezervasyonu", conventions: "Türkçe",
+        draft: { requirements: "# Gereksinimler", agents: "# AGENTS", teams: [] } });
+      const r7 = await post("/api/message/project", { id: pId, create: true });
+      assert.equal(r7.status, 200, JSON.stringify(r7.json));
+      const st = (await get("/api/state")).json as { projects: Record<string, { brief?: string; conventions?: string; interview?: { status: string; draft?: { requirements: string } } }> };
+      assert.equal(st.projects.kafe?.brief, "Kafe rezervasyonu");
+      assert.equal(st.projects.kafe?.conventions, "Türkçe");
+      assert.equal(st.projects.kafe?.interview?.status, "draft");
+      assert.equal(st.projects.kafe?.interview?.draft?.requirements, "# Gereksinimler");
+      assert.ok(readdirSync(target).length === 0, "the folder exists and is empty");
+      const created = (await msgs()).find(m => m.id === pId)!;
+      assert.ok(created.card?.type === "project" && created.card.status === "created");
+      const sameName = await seed({ type: "project", name: "kafe", path: target, brief: "b" });
+      const r8 = await post("/api/message/project", { id: sameName, create: true });
+      assert.equal(r8.status, 400); assert.deepEqual(r8.json, { error: "Bu adda bir proje zaten var: kafe" });
+    } finally {
+      store.close();
+    }
   });
 
   // Live changes & preview selection (L1) — including git-backed success paths via proj:<name>

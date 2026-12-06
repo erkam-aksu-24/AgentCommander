@@ -698,11 +698,16 @@ export function chatReplyText(ok: boolean, out: string, tries: number): string {
 }
 
 const chatAttempts = new Map<number, number>(); // newest pending message id → tries
+// Chat context: enough earlier messages for a longer conversation (an idea, the manager's questions, the answers, a project proposal).
+const CHAT_RECENT = 30;
+const CHAT_RECENT_CHARS = 2000;
+const CHAT_PENDING_CHARS = 8000;
 
 /** The user wrote to the manager and nobody answered yet: run the manager once to reply (and act). */
 async function maybeStartChat() {
   if (managerActive() || Date.now() < managerBackoffUntil) return;
-  const fmt = (m: { at: string; from: string; text: string }) => "[" + m.at.slice(0, 16).replace("T", " ") + "] " + m.from + ": " + m.text.slice(0, 600);
+  const fmtCap = (cap: number) => (m: { at: string; from: string; text: string }) => "[" + m.at.slice(0, 16).replace("T", " ") + "] " + m.from + ": " + m.text.slice(0, cap);
+  const fmt = fmtCap(CHAT_PENDING_CHARS);
   const picked = await read(st => {
     const humans = new Set(Object.entries(st.agents.all()).filter(([, a]) => a.role === "human").map(([n]) => n));
     const projects = st.projects.all();
@@ -725,7 +730,7 @@ async function maybeStartChat() {
     if (!best) return null;
     const { proj, pend, newest, tries } = best;
     const pendIds = new Set(pend.map(m => m.id));
-    const recent = chatContext(st, proj).messages.filter(m => m.id <= newest && !pendIds.has(m.id)).slice(-6).map(fmt);
+    const recent = chatContext(st, proj).messages.filter(m => m.id <= newest && !pendIds.has(m.id)).slice(-CHAT_RECENT).map(fmtCap(CHAT_RECENT_CHARS));
     const allTeams = st.teams.all();
     const skills = st.skills.all();
     return {

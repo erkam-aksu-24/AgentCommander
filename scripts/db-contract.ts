@@ -77,6 +77,17 @@ it("update with undefined clears the field; absent keys stay; assignee null surv
   await b.read(st => { const r = st.runs.get(1)!; assert.equal("pid" in r, false); assert.equal(r.branch, "b"); });
 });
 
+it("message cards round-trip and can be updated", async b => {
+  const card = { type: "project" as const, name: "p", path: "C:/p", brief: "b" };
+  const id = await w(b, st => st.messages.insert(newMsg({ card })).id);
+  await b.read(st => { assert.deepEqual(st.messages.query()[0]!.card, card); });
+  const done = await w(b, st => st.messages.update(id, { card: { ...card, status: "created" }, text: "y" }));
+  assert.equal(done!.card?.type === "project" && done!.card.status, "created");
+  assert.equal(done!.text, "y");
+  await w(b, st => { st.messages.insert(newMsg()); });
+  await b.read(st => { assert.equal("card" in st.messages.query()[1]!, false); });
+});
+
 it("optional fields without a value are absent", async b => {
   await w(b, st => { st.tasks.insert(newTask("A")); st.runs.insert(newRun(1)); st.messages.insert(newMsg()); });
   await b.read(st => {

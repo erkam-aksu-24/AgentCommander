@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useApp } from "../api/AppState";
 import { useToast } from "../components/Toast";
 import { commandHints } from "../features/commands/commands";
@@ -8,13 +8,29 @@ import { composerPlaceholder } from "../lib/message";
 export function Composer({ project }: { project: string }) {
   const { state, act } = useApp();
   const [text, setText] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const hints = commandHints(text, state?.skills ?? {});
   const toast = useToast();
   const textRef = useRef(text);
   textRef.current = text;
   // Hints derive from `text`, so onChange only has to give the input focus back after a recording ends.
   const mic = useMic({ getText: () => textRef.current, setText, onChange: () => inputRef.current?.focus(), toast });
+
+  // The box grows with the text (up to the CSS max-height), so a longer idea stays readable while it is written.
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = el.scrollHeight + "px";
+  }, [text]);
+
+  // Enter sends, Shift+Enter adds a new line (not while an IME is composing a character).
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      e.currentTarget.form?.requestSubmit();
+    }
+  };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -38,7 +54,7 @@ export function Composer({ project }: { project: string }) {
         ))}
       </div>
       <div className="row2">
-        <input ref={inputRef} className="inp" name="text" placeholder={mic.busy ? "Çözümleniyor…" : composerPlaceholder(project)} required maxLength={8000} autoComplete="off" value={text} onChange={e => setText(e.target.value)} />
+        <textarea ref={inputRef} className="inp" name="text" rows={1} placeholder={mic.busy ? "Çözümleniyor…" : composerPlaceholder(project)} required maxLength={8000} autoComplete="off" value={text} onKeyDown={onKeyDown} onChange={e => setText(e.target.value)} />
         <button
           className="mic" type="button" hidden={!mic.visible} disabled={mic.busy} onClick={mic.toggle}
           aria-label={mic.listening ? "Dinlemeyi bitir" : "Sesle yaz"} aria-pressed={mic.listening}

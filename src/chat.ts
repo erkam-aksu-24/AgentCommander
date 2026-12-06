@@ -6,7 +6,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { Store } from "./db/api.js";
 import { queueAppend } from "./db/appendQueue.js";
-import type { Message, Project } from "./store.js";
+import type { ChatCard, Message, Project } from "./store.js";
 
 export const APP_DIR = ".agentcommander";
 export const LEGACY_DIR = ".collab";
@@ -41,7 +41,7 @@ export function visibleTo(project: string | undefined, m: { project?: string }):
 }
 
 /** Adds a message to state and queues a UTF-8 JSONL append for valid project messages. Unknown projects fall back to general chat. */
-export function addMessage(st: Store, m: { from: string; to: string; text: string; project?: string; kind?: Message["kind"] }): Message {
+export function addMessage(st: Store, m: { from: string; to: string; text: string; project?: string; kind?: Message["kind"]; card?: Message["card"] }): Message {
   const proj = m.project ? st.projects.get(m.project) : undefined;
   const msg = st.messages.insert({
     from: m.from,
@@ -49,10 +49,11 @@ export function addMessage(st: Store, m: { from: string; to: string; text: strin
     text: m.text,
     at: new Date().toISOString(),
     ...(proj ? { project: m.project } : {}),
-    ...(m.kind ? { kind: m.kind } : {})
+    ...(m.kind ? { kind: m.kind } : {}),
+    ...(m.card ? { card: m.card } : {})
   });
   if (proj) {
-    const line = JSON.stringify({ id: msg.id, from: msg.from, to: msg.to, text: msg.text, at: msg.at, ...(msg.kind ? { kind: msg.kind } : {}) }) + "\n";
+    const line = JSON.stringify({ id: msg.id, from: msg.from, to: msg.to, text: msg.text, at: msg.at, ...(msg.kind ? { kind: msg.kind } : {}), ...(msg.card ? { card: msg.card } : {}) }) + "\n";
     queueAppend(chatFile(proj.path), line);
   }
   return msg;
@@ -128,10 +129,13 @@ export async function readChatLines(projectPath: string): Promise<string[]> {
   return [];
 }
 
+const isCard = (v: unknown): v is ChatCard =>
+  typeof v === "object" && v !== null && ((v as { type?: unknown }).type === "questions" || (v as { type?: unknown }).type === "project");
+
 /** Restores up to the last 200 valid messages from JSONL lines when state has no messages for `project` yet. Does not re-append to disk. */
 export function restoreProjectChat(st: Store, project: Project, lines: string[]): number {
   if (hasMessages(st, project.name)) return 0;
-  const parsed: { origId?: number; from: string; to: string; text: string; at: string; kind?: Message["kind"] }[] = [];
+  const parsed: { origId?: number; from: string; to: string; text: string; at: string; kind?: Message["kind"]; card?: ChatCard }[] = [];
   for (const raw of lines) {
     const line = raw.trim();
     if (!line) continue;
@@ -142,14 +146,15 @@ export function restoreProjectChat(st: Store, project: Project, lines: string[])
       parsed.push({
         origId: typeof v.id === "number" && Number.isFinite(v.id) ? v.id : undefined,
         from: v.from, to: v.to, text: v.text, at: v.at,
-        ...(v.kind === "chat" ? { kind: "chat" as const } : {})
+        ...(v.kind === "chat" ? { kind: "chat" as const } : {}),
+        ...(isCard(v.card) ? { card: v.card } : {})
       });
     } catch { /* skip malformed line */ }
   }
   const tail = parsed.slice(-MAX_RESTORE);
   const mapped: { origId?: number; newId: number }[] = [];
   for (const m of tail) {
-    const msg = st.messages.insert({ from: m.from, to: m.to, text: m.text, at: m.at, project: project.name, ...(m.kind ? { kind: m.kind } : {}) });
+    const msg = st.messages.insert({ from: m.from, to: m.to, text: m.text, at: m.at, project: project.name, ...(m.kind ? { kind: m.kind } : {}), ...(m.card ? { card: m.card } : {}) });
     mapped.push({ origId: m.origId, newId: msg.id });
   }
   if (project.chatFrom !== undefined) {

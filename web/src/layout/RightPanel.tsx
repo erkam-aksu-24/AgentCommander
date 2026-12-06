@@ -3,6 +3,8 @@ import { useApp } from "../api/AppState";
 import { Dialog } from "../components/Dialog";
 import { hm, hms, paletteIndex } from "../lib/format";
 import { emptyFeedText, feedFor, feedTitle, splitCode } from "../lib/message";
+import { questionsOpen } from "../lib/cards";
+import { ProjectProposalCard, QuestionsCard } from "./ChatCards";
 import { Composer } from "./Composer";
 
 const Body = ({ text }: { text: string }): ReactNode =>
@@ -38,7 +40,7 @@ export function RightPanel({ projFilter }: { projFilter: string }) {
       <div className="rh"><div className="l"><img src="/assets/chat.svg" alt="" width={14.17} height={14.17} />{feedTitle(projFilter)}</div><div className="live"><span className="dot g" />CANLI</div></div>
       <div className="feed" ref={feedRef} onScroll={onScroll}>
         {s && !messages.length && <div className="empty">{emptyFeedText(projFilter)}</div>}
-        {s && messages.map(m => {
+        {s && messages.map((m, i) => {
           const mine = m.from === s.me;
           return (
             <div key={m.id} className={"msg" + (mine ? " me" : "")}>
@@ -50,7 +52,9 @@ export function RightPanel({ projFilter }: { projFilter: string }) {
                 </div>
                 <span className="to">{"→ " + (m.to === s.me ? s.displayName : m.to)}</span>
               </div>
-              <div className="b"><Body text={m.text} /></div>
+              {m.card?.type === "questions" ? <QuestionsCard id={m.id} card={m.card} open={questionsOpen(messages, i, s.me)} />
+                : m.card?.type === "project" ? <ProjectProposalCard id={m.id} card={m.card} />
+                : <div className="b"><Body text={m.text} /></div>}
             </div>
           );
         })}

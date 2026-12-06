@@ -13,7 +13,7 @@ export const ALLOWED_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`])
 export const INDEX_JS = fileURLToPath(new URL("../index.js", import.meta.url)).replace(/\\/g, "/");
 export const RESERVED = new Set([HUMAN.toLowerCase(), "claude-code", "manager", "all", "dispatcher"]);
 export const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{1,30}$/;
-export const PROJECT_RE = /^[\w. -]{1,60}$/;
+export { PROJECT_RE } from "../chatcards.js";
 export const FILE_RE = /^[\w. ()-]{1,120}\.(md|markdown|txt|pdf|json|ya?ml|csv)$/i;
 export const MAX_UPLOAD = 25 * 1024 * 1024;
 export const PRIORITIES = ["low", "medium", "high", "critical"] as const;

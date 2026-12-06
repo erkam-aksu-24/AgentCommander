@@ -189,9 +189,32 @@ it("settings missing in the database read as defaults", async dir => {
   assert.equal(s.language, d.language);
 });
 
+it("a version 1 database is upgraded in place: messages are kept and cards are stored", async dir => {
+  assert.equal(await migrateIfNeeded(dir, "dashboard"), "fresh");
+  const db = new DatabaseSync(path.join(dir, "state.db"));
+  db.exec("ALTER TABLE messages DROP COLUMN card; PRAGMA user_version = 1;");
+  db.exec(`INSERT INTO messages (id, "from", "to", text, at) VALUES (1, 'you', 'manager', 'eski', '${T0}'); INSERT OR REPLACE INTO meta (key, value) VALUES ('nextMessageId', '2');`);
+  db.close();
+  assert.equal(await migrateIfNeeded(dir, "dashboard"), "ready");
+  const b = openSql(dir);
+  try {
+    const card = { type: "questions" as const, questions: [{ id: "a", header: "H", text: "T", multi: false, options: [{ label: "x" }, { label: "y" }] }] };
+    const id = await b.write("t", undefined, st => st.messages.insert({ from: "manager", to: "all", text: "q", at: T0, card }).id);
+    await b.read(st => {
+      const all = st.messages.query();
+      assert.equal(all[0]!.text, "eski");
+      assert.equal("card" in all[0]!, false);
+      assert.deepEqual(all.find(m => m.id === id)!.card, card);
+    });
+  } finally { b.close(); }
+  const check = new DatabaseSync(path.join(dir, "state.db"));
+  assert.equal((check.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 2);
+  check.close();
+});
+
 it("newer user_version is refused", async dir => {
   const db = new DatabaseSync(path.join(dir, "state.db"));
-  db.exec("PRAGMA user_version = 2");
+  db.exec("PRAGMA user_version = 3");
   db.close();
   await assert.rejects(migrateIfNeeded(dir, "dashboard"), /daha yeni/);
 });
