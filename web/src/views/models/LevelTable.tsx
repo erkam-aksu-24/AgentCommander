@@ -45,7 +45,14 @@ export function LevelTable() {
             <Fragment key={lv}>
             <div className="tm-row">
               <div className={"lvbadge lv-" + lv}>{lv}</div>
-              <div className="nm"><b>{LEVEL_NAMES[lv]}</b><span>{LEVEL_DESCRIPTIONS[lv]}</span></div>
+              <div className="nm">
+                <b>{LEVEL_NAMES[lv]}</b><span>{LEVEL_DESCRIPTIONS[lv]}</span>
+                <div className="use lv-meta" title="Bu seviyedeki görevler">
+                  {use.open + " açık / " + use.total + " toplam"}
+                  <button type="button" className="btn sm" title="Bu seviyedeki işçilerin her görevde okuyacağı beceriler"
+                    onClick={() => setSkillsLevel(lv)}>{"Beceri (" + use.skills + ")"}</button>
+                </div>
+              </div>
               <div className="seg">
                 {engines.map(e => (
                   <button key={e.id} type="button" className={slot.engine === e.id ? "on" : ""} disabled={!e.models.length}
@@ -58,17 +65,13 @@ export function LevelTable() {
               </div>
               <ModelPicker eng={curEng} value={slot.model} className="lv-model"
                 effortTitle="Bu seviyedeki işçinin eforu" onChange={m => void save(lv, slot.engine, m)} />
-              <div className="use" title="Bu seviyedeki görevler">
-                {use.open + " açık / " + use.total + " toplam"}
-                <div>
-                  <button type="button" className="btn sm lv-skillbtn" title="Bu seviyedeki işçilerin her görevde okuyacağı beceriler"
-                    onClick={() => setSkillsLevel(lv)}>{"Beceri (" + use.skills + ")"}</button>
-                </div>
-              </div>
             </div>
             <div className="tm-fb" title="Kota/limit veya giriş hatasında bu seviyenin görevlerini devralır">
               <div />
-              <div className="nm"><span>Yedek</span></div>
+              <div className="nm">
+                <span>Yedek</span>
+                {fb && slotQuotaKey(engines, fb) === slotQuotaKey(engines, slot) && <div className="use lv-warn">birincille aynı sağlayıcı: devre dışı</div>}
+              </div>
               <div className="seg">
                 <button type="button" className={fb ? "" : "on"} onClick={() => { if (fb) void saveFallback(lv, null); }}>Yok</button>
                 {engines.map(e => {
@@ -85,7 +88,6 @@ export function LevelTable() {
               </div>
               {fb ? <ModelPicker eng={fbEng} value={fb.model} className="lv-model"
                 effortTitle="Yedek işçinin eforu" onChange={m => void saveFallback(lv, { engine: fb.engine, model: m })} /> : <div />}
-              {fb && slotQuotaKey(engines, fb) === slotQuotaKey(engines, slot) ? <div className="use lv-warn">birincille aynı sağlayıcı: devre dışı</div> : <div />}
             </div>
             </Fragment>
           );
