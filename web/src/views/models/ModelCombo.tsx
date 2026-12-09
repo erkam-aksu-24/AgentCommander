@@ -129,7 +129,7 @@ export function ModelCombo({ options, value, onChange }: {
         ref={triggerRef}
         type="button"
         className="mc-trigger"
-        title={value}
+        title={triggerLabel === value ? value : triggerLabel + " (" + value + ")"}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}

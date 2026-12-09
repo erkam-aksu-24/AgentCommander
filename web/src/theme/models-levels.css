@@ -1,4 +1,4 @@
-.tm-row{display:grid;grid-template-columns:44px minmax(90px,1fr) auto minmax(160px,1.2fr) auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.tm-row{display:grid;grid-template-columns:44px minmax(120px,1fr) auto minmax(240px,1.6fr);gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
 .tm-row:first-of-type{border-top:0}
 .lvbadge{width:36px;height:36px;border-radius:8px;border:1px solid;display:flex;align-items:center;justify-content:center;font:600 15px/1 var(--mono)}
 .lvbadge.lv-1{color:#34d399;border-color:#34d39966;background:#34d3991a}
@@ -8,11 +8,13 @@
 .lvbadge.lv-5{color:#fbbf24;border-color:#fbbf2466;background:#fbbf241a}
 .lvbadge.lv-6{color:#fb7185;border-color:#fb718566;background:#fb71851a}
 .tm-row .nm b{display:block;font:600 12.5px/18px var(--sans);color:var(--fg)}.tm-row .nm span{font:400 11px/15px var(--sans);color:var(--mut)}
-.tm-row .use{font:400 10px/15px var(--mono);color:var(--mut2);white-space:nowrap}
+.tm-row .use,.tm-fb .use{font:400 10px/15px var(--mono);color:var(--mut2);white-space:nowrap}
 .tm-row select.sel{width:100%}
 @media(max-width:1260px){.tm-row{grid-template-columns:44px minmax(0,1fr);row-gap:8px}.tm-row>:nth-child(n+3){grid-column:2}.tm-row>.seg{justify-self:start}}
-.lv-skillbtn{margin-top:4px}
 .lv-warn{margin:4px 0 6px}
+/* Usage and skills sit under the level name so the model column keeps the width. */
+.nm .lv-meta{display:flex;align-items:center;gap:8px;margin-top:6px}
+.nm .lv-warn{margin:2px 0 0;white-space:normal}
 .lvskills .info{margin:6px 0}
 .lvskills .search{width:100%}
 .lvskills .skills{max-height:48vh;overflow:auto;display:flex;flex-direction:column;gap:4px}
@@ -21,6 +23,8 @@
 .lvskills .skill b{color:var(--fg);font-weight:600}
 .lvskills .hint{font:400 11px/16px var(--sans);color:var(--mut)}
 .lv-model{display:flex;gap:8px;min-width:0}.lv-model select.sel{flex:1 1 0;min-width:0}
-.tm-fb{display:grid;grid-template-columns:44px minmax(90px,1fr) auto minmax(160px,1.2fr) auto;gap:10px;align-items:center;padding:0 0 10px}
-.tm-fb .nm span{font:500 11px/15px var(--sans);color:var(--mut2)}.tm-fb .seg button{height:26px}.tm-fb select.sel{width:100%}
+/* The effort select only takes its label width; the model combo gets the rest. */
+.lv-model .mc~select.sel{flex:none;width:auto}
+.tm-fb{display:grid;grid-template-columns:44px minmax(120px,1fr) auto minmax(240px,1.6fr);gap:10px;align-items:center;padding:0 0 10px}
+.tm-fb .nm span{font:500 11px/15px var(--sans);color:var(--mut2)}.tm-fb .seg button{height:26px;padding:0 8px}.tm-fb select.sel{width:100%}
 @media(max-width:1260px){.tm-fb{grid-template-columns:44px minmax(0,1fr);row-gap:6px}.tm-fb>:nth-child(n+3){grid-column:2}.tm-fb>.seg{justify-self:start}}
