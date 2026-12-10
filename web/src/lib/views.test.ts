@@ -14,6 +14,6 @@ describe("views", () => {
 
   it("keeps the order of the old UI", () => {
     expect(VIEWS.map(v => v.id)).toEqual(["board", "live", "projects", "teams", "team", "skills", "usage"]);
-    expect(VIEWS[0]).toEqual({ id: "board", label: "Pano", icon: "nav-pano.svg", title: "Görev panosu" });
+    expect(VIEWS[0]).toEqual({ id: "board", label: "Pano", title: "Görev panosu" });
   });
 });

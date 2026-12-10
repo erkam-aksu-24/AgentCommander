@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApiState, Skill, Task, Team } from "../api/types";
-import { matchSkills, selectedKb, skillKb, teamPeers, teamSaveBody, teamState, teamTasks, waitingOn } from "./teams";
+import { matchSkills, selectedKb, skillKb, teamBridges, teamOrder, teamPeers, teamRunState, teamSaveBody, teamState, teamTasks, waitingOn } from "./teams";
 
 function stateWith(partial: Record<string, unknown>): ApiState {
   return {
@@ -78,5 +78,26 @@ describe("teams", () => {
     expect(teamSaveBody(st, form)).toEqual({ ...form, name: "a", project: "", startAfter: ["b"] });
     expect(teamSaveBody(st, { ...form, project: "live" }).project).toBe("live");
     expect(teamSaveBody(st, { ...form, project: "" }).project).toBe("");
+  });
+
+  it("teamOrder counts start-after depth and survives cycles", () => {
+    const a = tm("a", []), b = tm("b", ["a"]), c = tm("c", ["b", "a"]);
+    const s = stateWith({ teams: { a, b, c } });
+    expect([teamOrder(s, a), teamOrder(s, b), teamOrder(s, c)]).toEqual([1, 2, 3]);
+    const x = tm("x", ["y"]), y = tm("y", ["x"]);
+    expect(teamOrder(stateWith({ teams: { x, y } }), x)).toBe(3);
+  });
+
+  it("teamRunState shows running, waiting and finished teams", () => {
+    const a = tm("a", []), b = tm("b", ["a"]);
+    const s = stateWith({ teams: { a, b }, tasks: [tk(1, "a", "in_progress"), tk(2, "b", "todo")] });
+    expect(teamRunState(s, a).label).toBe("Çalışıyor");
+    expect(teamRunState(s, b).label).toBe("Bekliyor");
+    expect(teamRunState(stateWith({ teams: { a }, tasks: [tk(1, "a", "done")] }), a).label).toBe("Bitti");
+  });
+
+  it("teamBridges lists each linked pair once", () => {
+    const s = stateWith({ teams: { a: tm("a", [], ["b"]), b: tm("b", [], ["a"]), c: tm("c", [], ["a"]) } });
+    expect(teamBridges(s)).toEqual([["a", "b"], ["a", "c"]]);
   });
 });
