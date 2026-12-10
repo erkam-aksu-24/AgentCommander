@@ -131,59 +131,64 @@ export function WorkBox() {
   return (
     <div className="box">
       <div className="boxh"><h3>Çalışma ayarları</h3></div>
-      <div className="row set-between">
-        <div>
-          <b className="set-title">Paralel işçi</b>
-          <div className="hint set-hint-plain">Aynı anda en fazla kaç görev çalışsın (0 = duraklat)</div>
+      <div className="set-cols">
+        <div className="set-col">
+          <div className="row set-between">
+            <div>
+              <b className="set-title">Paralel işçi</b>
+              <div className="hint set-hint-plain">Aynı anda en fazla kaç görev çalışsın (0 = duraklat)</div>
+            </div>
+            <div className="stepper">
+              <button className="btn sm" disabled={st.parallel <= 0} onClick={() => void save({ parallel: st.parallel - 1 })}>−</button>
+              <b>{st.parallel === 0 ? "Dur" : st.parallel}</b>
+              <button className="btn sm" disabled={st.parallel >= 6} onClick={() => void save({ parallel: st.parallel + 1 })}>+</button>
+            </div>
         </div>
-        <div className="stepper">
-          <button className="btn sm" disabled={st.parallel <= 0} onClick={() => void save({ parallel: st.parallel - 1 })}>−</button>
-          <b>{st.parallel === 0 ? "Dur" : st.parallel}</b>
-          <button className="btn sm" disabled={st.parallel >= 6} onClick={() => void save({ parallel: st.parallel + 1 })}>+</button>
-        </div>
-      </div>
-      <Toggle label="Git projelerinde her görev ayrı dalda çalışsın" hint="Ajan ana klasöre değil kendi worktree/dalına yazar; üst ajan onaylayınca birleştirir. Önerilir." checked={st.worktrees} onChange={v => void save({ worktrees: v })} />
-      <Toggle label="Context7: güncel kütüphane dokümanları" hint="Tüm ajanlara (işçiler ve üst ajan) Context7 aracını verir: kütüphane ve API bilgisini hafızadan değil güncel dokümandan alırlar. Sorgular (kütüphane adı ve soru metni) internet üzerinden Context7 servisine gönderilir; ücretsiz kullanımda oran sınırı vardır." checked={st.context7} onChange={v => void save({ context7: v })} />
-      <Toggle label="Figma: üst ajan Figma araçlarını kullanabilsin"
-        hint={eng?.figma ? "Üst ajana yalnızca Figma MCP sunucusunu verir (başka hiçbir MCP açılmaz) ve Claude Code içindeki mevcut Figma girişinizi kullanır. Figma araçları hesabınızdaki dosyaları değiştirebilir (örn. use_figma); yalnızca güvendiğiniz işlerde açın. İşçi ajanlara verilmez." : "Yalnız Figma destekleyen üst ajan motorunda (Claude Code)."}
-        checked={!!st.managerFigma} disabled={!eng?.figma} onChange={v => void save({ managerFigma: v })} />
+          <Toggle label="Git projelerinde her görev ayrı dalda çalışsın" hint="Ajan ana klasöre değil kendi worktree/dalına yazar; üst ajan onaylayınca birleştirir. Önerilir." checked={st.worktrees} onChange={v => void save({ worktrees: v })} />
+          <Toggle label="Context7: güncel kütüphane dokümanları" hint="Tüm ajanlara (işçiler ve üst ajan) Context7 aracını verir: kütüphane ve API bilgisini hafızadan değil güncel dokümandan alırlar. Sorgular (kütüphane adı ve soru metni) internet üzerinden Context7 servisine gönderilir; ücretsiz kullanımda oran sınırı vardır." checked={st.context7} onChange={v => void save({ context7: v })} />
+          <Toggle label="Figma: üst ajan Figma araçlarını kullanabilsin"
+            hint={eng?.figma ? "Üst ajana yalnızca Figma MCP sunucusunu verir (başka hiçbir MCP açılmaz) ve Claude Code içindeki mevcut Figma girişinizi kullanır. Figma araçları hesabınızdaki dosyaları değiştirebilir (örn. use_figma); yalnızca güvendiğiniz işlerde açın. İşçi ajanlara verilmez." : "Yalnız Figma destekleyen üst ajan motorunda (Claude Code)."}
+            checked={!!st.managerFigma} disabled={!eng?.figma} onChange={v => void save({ managerFigma: v })} />
 
-      <div className={"set-field" + (st.permission === "full" ? " warnbox" : "")}>
-        <b className="set-title">İzin modu</b>
-        <div className="set-below6">
-          <div className="seg set-wrap">
-            {PERMS.map(p => <button key={p.id} type="button" className={st.permission === p.id ? "on" : ""} onClick={() => choosePerm(p.id)}>{p.label}</button>)}
+          <Field title="Ajan çalışma dili">
+            <div className="set-below6">
+              <select className="sel set-lang" aria-label="Ajan çalışma dili" value={st.language} onChange={e => void save({ language: e.target.value as typeof st.language })}>
+                <option value="tr">Türkçe</option>
+                <option value="en">English</option>
+              </select>
+            </div>
+            <div className="hint set-hint-top6">Yol haritası, görev metinleri, notlar ve raporlar bu dilde yazılır. Dosya/sınıf adları için ayrıca proje kurallarına yazın (örn. İngilizce adlandırma).</div>
+          </Field>
+
+          <Field title="Üst ajanın çalıştırabileceği komutlar">
+            <div className="set-below6">
+              <input className="inp set-full" value={cmds ?? st.managerCommands.join(", ")} onChange={e => setCmds(e.target.value)} onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }} onBlur={() => void saveCmds()} />
+            </div>
+            <div className="hint set-hint-top6">İnceleme sırasında derleme/test çalıştırmak için (virgülle ayırın). Bu programlar projenizin kodunu çalıştırabilir; yalnızca güvendiklerinizi bırakın.</div>
+          </Field>
+        </div>
+        <div className="set-col">
+          <div className={"set-field" + (st.permission === "full" ? " warnbox" : "")}>
+            <b className="set-title">İzin modu</b>
+            <div className="set-below6">
+              <div className="seg set-wrap">
+                {PERMS.map(p => <button key={p.id} type="button" className={st.permission === p.id ? "on" : ""} onClick={() => choosePerm(p.id)}>{p.label}</button>)}
+              </div>
+            </div>
+            <div className="hint set-hint-top6">{perm.desc}</div>
+            {fallbackNote ? <div className="hint set-hint-top6">{fallbackNote}</div> : null}
           </div>
+
+          <Field title="Korumalı alan ek izinleri">
+            <div className="hint set-hint-top6">Korumalı alanda ağ kapalıdır ve kullanıcı klasörleri gizlidir. Hazır olarak açık olanlar: NuGet, npm, PyPI, Go ve Cargo adresleri; .nuget, .dotnet, .templateengine ve npm önbelleği. Başka bir şey gerekirse buraya ekleyin: read_url(adres), read_file(yol), write_file(yol), command(komut).</div>
+            <div className="set-below6">
+              <textarea className="set-rules" placeholder="Her satıra bir kural, örn. read_url(github.com) veya write_file(D:/onbellek)" value={rules ?? (st.sandboxAllow ?? []).join("\n")} onChange={e => setRules(e.target.value)} />
+            </div>
+            <div className="set-below6"><button className="btn sm" onClick={() => void saveRules()}>Kuralları kaydet</button></div>
+            {st.permission !== "sandbox" ? <div className="hint set-hint-top6">Şu an izin modu Korumalı alan değil; bu kurallar yalnızca Korumalı alanda kullanılır.</div> : null}
+          </Field>
         </div>
-        <div className="hint set-hint-top6">{perm.desc}</div>
-        {fallbackNote ? <div className="hint set-hint-top6">{fallbackNote}</div> : null}
       </div>
-
-      <Field title="Korumalı alan ek izinleri">
-        <div className="hint set-hint-top6">Korumalı alanda ağ kapalıdır ve kullanıcı klasörleri gizlidir. Hazır olarak açık olanlar: NuGet, npm, PyPI, Go ve Cargo adresleri; .nuget, .dotnet, .templateengine ve npm önbelleği. Başka bir şey gerekirse buraya ekleyin: read_url(adres), read_file(yol), write_file(yol), command(komut).</div>
-        <div className="set-below6">
-          <textarea className="set-rules" placeholder="Her satıra bir kural, örn. read_url(github.com) veya write_file(D:/onbellek)" value={rules ?? (st.sandboxAllow ?? []).join("\n")} onChange={e => setRules(e.target.value)} />
-        </div>
-        <div className="set-below6"><button className="btn sm" onClick={() => void saveRules()}>Kuralları kaydet</button></div>
-        {st.permission !== "sandbox" ? <div className="hint set-hint-top6">Şu an izin modu Korumalı alan değil; bu kurallar yalnızca Korumalı alanda kullanılır.</div> : null}
-      </Field>
-
-      <Field title="Ajan çalışma dili">
-        <div className="set-below6">
-          <select className="sel set-lang" aria-label="Ajan çalışma dili" value={st.language} onChange={e => void save({ language: e.target.value as typeof st.language })}>
-            <option value="tr">Türkçe</option>
-            <option value="en">English</option>
-          </select>
-        </div>
-        <div className="hint set-hint-top6">Yol haritası, görev metinleri, notlar ve raporlar bu dilde yazılır. Dosya/sınıf adları için ayrıca proje kurallarına yazın (örn. İngilizce adlandırma).</div>
-      </Field>
-
-      <Field title="Üst ajanın çalıştırabileceği komutlar">
-        <div className="set-below6">
-          <input className="inp set-full" value={cmds ?? st.managerCommands.join(", ")} onChange={e => setCmds(e.target.value)} onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }} onBlur={() => void saveCmds()} />
-        </div>
-        <div className="hint set-hint-top6">İnceleme sırasında derleme/test çalıştırmak için (virgülle ayırın). Bu programlar projenizin kodunu çalıştırabilir; yalnızca güvendiklerinizi bırakın.</div>
-      </Field>
     </div>
   );
 }

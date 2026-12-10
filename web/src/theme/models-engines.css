@@ -10,3 +10,6 @@
 .set-picker{display:flex;gap:6px;flex:1 1 280px;min-width:0}.set-picker select.sel{flex:1 1 0;min-width:0}
 .set-eng-warn{margin-top:8px}
 .eng-retry{margin-left:8px}
+/* In the half-width top row: name and buttons on one line, details below. */
+.models-top .eng-row{grid-template-columns:minmax(0,1fr) auto;row-gap:8px}
+.models-top .eng-info{grid-column:1/-1;grid-row:2}.models-top .eng-info:empty{display:none}
