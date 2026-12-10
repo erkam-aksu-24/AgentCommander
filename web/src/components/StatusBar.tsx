@@ -10,11 +10,9 @@ export function StatusBar({ tasks }: { tasks: Task[] }) {
   return (
     <>
       <div className="stack">
-        {counts.map(c => <i key={c.id} className={"s-" + c.id} title={c.id + ": " + c.count} style={size(c.pct)} />)}
+        {counts.map(c => <i key={c.id} className={"s-" + c.id} title={c.label + ": " + c.count} style={size(c.pct)} />)}
       </div>
-      <div className="legend">
-        {counts.map(c => <span key={c.id}><i className={"s-" + c.id} />{c.label + " " + c.count}</span>)}
-      </div>
+      <div className="legend">{counts.map(c => c.count + " " + c.label).join(" · ")}</div>
     </>
   );
 }

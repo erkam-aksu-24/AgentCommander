@@ -40,10 +40,16 @@ export function App() {
     try { localStorage.setItem("rightOpen", next ? "1" : "0"); } catch { /* ignore */ }
   };
 
+  // "Konuşarak tanımla" on the projects view: open the message panel and put the cursor in the composer.
+  const openChat = () => {
+    if (!rightOpen) toggleRight();
+    requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".compose textarea")?.focus()));
+  };
+
   // Record<ViewId, ...>: adding a ViewId without a screen fails the build.
   const screens: Record<ViewId, ReactNode> = {
     board: <BoardView projFilter={projFilter} />,
-    projects: <ProjectsView projFilter={projFilter} onShowOnBoard={n => { setProjFilter(n); location.hash = "board"; }} />,
+    projects: <ProjectsView projFilter={projFilter} onShowOnBoard={n => { setProjFilter(n); location.hash = "board"; }} onOpenChat={openChat} />,
     teams: <TeamsView />,
     team: <ModelsView />,
     skills: <SkillsView />,
