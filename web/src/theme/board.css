@@ -4,7 +4,7 @@
 .quick .inp,.quick .sel{width:100%}
 /* board */
 .board{display:flex;gap:12px;align-items:flex-start;overflow-x:auto;padding-bottom:8px;flex:1;min-height:0}
-.col{flex:1 0 186px;min-width:186px;min-height:120px;background:var(--card);border:1px solid var(--line);border-radius:var(--r-card);padding:10px;display:flex;flex-direction:column;gap:8px}
+.col{flex:1 0 172px;min-width:172px;min-height:120px;background:var(--card);border:1px solid var(--line);border-radius:var(--r-card);padding:10px;display:flex;flex-direction:column;gap:8px}
 .col.over{border-color:var(--ind2);background:color-mix(in srgb,var(--ind) 8%,var(--card))}
 .colh{display:flex;justify-content:space-between;align-items:center;padding:0 0 8px;border-bottom:1px solid var(--line)}
 .colh .l{font:600 13px/18px var(--sans);color:var(--fg)}
