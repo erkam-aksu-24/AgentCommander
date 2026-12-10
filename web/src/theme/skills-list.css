@@ -2,4 +2,8 @@
 .skills-search{width:min(420px,100%)}
 .skills-more{justify-content:center}
 .gcard .s.clamp3{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.row.targets{align-items:center;gap:4px}
+.row.targets{align-items:center;gap:6px}
+.sklist{display:flex;flex-direction:column;gap:12px}
+.skh{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}.skt{min-width:0}
+.skcard h3 .kb{font:400 10px/15px var(--mono);color:var(--mut)}
+.skh>.row{flex:none;flex-wrap:nowrap}

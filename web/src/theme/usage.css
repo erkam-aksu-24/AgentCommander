@@ -1,25 +1,20 @@
-.usage .uperiod{display:flex;gap:6px}
-.ugrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
-.ucard{display:flex;flex-direction:column;gap:10px}
-.ucard .boxh{margin-bottom:0}
-.ucard.w-quota,.ucard.w-over{border-color:color-mix(in srgb,var(--rose) 45%,transparent)}.ucard.w-near{border-color:color-mix(in srgb,var(--amb) 45%,transparent)}
-.ubadge{font:600 10px/16px var(--sans);padding:1px 8px;border-radius:10px;border:1px solid var(--line3);color:var(--mut2)}
-.ubadge.w-ok{color:var(--grn);border-color:color-mix(in srgb,var(--grn) 35%,transparent)}
-.ubadge.w-near{color:var(--amb);border-color:color-mix(in srgb,var(--amb) 45%,transparent)}
-.ubadge.w-over,.ubadge.w-quota{color:var(--rose);border-color:color-mix(in srgb,var(--rose) 45%,transparent)}
-.uwarn{font:500 11px/16.5px var(--sans);padding:6px 9px;border-radius:4px;background:color-mix(in srgb,var(--amb) 8%,transparent);color:var(--amb)}
+.uinfo{display:flex;gap:10px;align-items:flex-start;padding:12px 14px}.uinfo img{flex:none;margin-top:1px}
+.uinfo p{margin:0;font:400 11px/16px var(--sans);color:var(--mut2)}
+.ugrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.ucard{display:flex;flex-direction:column;gap:12px}
+.ucard.w-quota,.ucard.w-over{border-color:var(--rose)}.ucard.w-near{border-color:var(--amb)}
+.uh{display:flex;justify-content:space-between;align-items:center;gap:8px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.uh h3{margin:0;font:600 15px/20px var(--sans);color:var(--fg)}
+.uwarn{font:500 11px/16px var(--sans);padding:6px 10px;border-radius:var(--r-in);background:color-mix(in srgb,var(--amb) 10%,transparent);color:var(--amb)}
 .uwarn.w-over,.uwarn.w-quota{background:color-mix(in srgb,var(--rose) 10%,transparent);color:var(--rose)}
-.ustats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.ustats>div{display:flex;flex-direction:column;background:var(--card2);border:1px solid var(--line);border-radius:6px;padding:7px 9px;min-width:0}
-.ustats b{font:600 15px/20px var(--sans);color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ustats span{font:400 10.5px/15px var(--sans);color:var(--mut)}
-.ustats .bad b{color:var(--rose)}
-.ubar{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.ustats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;font:400 11px/16px var(--mono)}
+.ustats>div{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ustats span{color:var(--mut2)}.ustats b{font-weight:400;color:var(--fg)}.ustats b.a{color:var(--amb)}.ustats b.r{color:var(--rose)}
+.ubar{height:6px;border-radius:var(--pill);background:var(--side);overflow:hidden}
 .ubar i{display:block;height:100%;background:var(--grn)}.ubar i.w-near{background:var(--amb)}.ubar i.w-over,.ubar i.w-quota{background:var(--rose)}
 .uspark{display:flex;align-items:flex-end;gap:2px;height:30px}
-.uspark i{flex:1;min-width:2px;background:color-mix(in srgb,var(--ind) 55%,transparent);border-radius:1px}.uspark i.err{background:color-mix(in srgb,var(--rose) 70%,transparent)}
-.umeta{display:flex;flex-wrap:wrap;gap:4px 12px;font:400 11px/16.5px var(--sans);color:var(--mut2)}
-.ulasterr{font:400 11px/16.5px var(--mono);color:var(--fg2);background:var(--card2);border-radius:4px;padding:6px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ulasterr span{color:var(--rose);font-family:var(--sans)}
-.ulimit{display:flex;align-items:center;gap:8px;font:400 11px/16.5px var(--sans);color:var(--mut2)}
-.ulimit input{width:80px;height:26px;background:var(--bg);border:1px solid var(--line3);border-radius:4px;color:var(--fg);padding:0 8px;font:400 12px var(--sans)}
+.uspark i{flex:1;min-width:2px;background:color-mix(in srgb,var(--ind2) 55%,transparent);border-radius:1px}.uspark i.err{background:color-mix(in srgb,var(--rose) 70%,transparent)}
+.umeta{display:flex;flex-wrap:wrap;gap:4px 12px;font:400 11px/16px var(--sans);color:var(--mut)}
+.ulasterr{font:400 11px/16px var(--sans);color:var(--rose);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.ulimit{display:flex;align-items:flex-end;gap:8px;padding-top:12px;border-top:1px solid var(--line)}
+.ulimit .fld{flex:1}.ulimit .inp{width:100%;font-family:var(--mono)}

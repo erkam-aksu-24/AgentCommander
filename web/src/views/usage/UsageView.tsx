@@ -3,6 +3,7 @@ import type { EngineUsage } from "../../../../src/usage";
 import { useApp } from "../../api/AppState";
 import { useEngines } from "../../api/useEngines";
 import { useUsage } from "../../api/useUsage";
+import { PageActions } from "../../layout/PageActions";
 import { engineLabel } from "../../lib/models";
 import { WARNING_LABEL, avgDur, errorRate, fmtLong, fmtWhen, limitPct } from "../../lib/usage";
 
@@ -29,30 +30,34 @@ function LimitEditor({ u, onSaved }: { u: EngineUsage; onSaved: () => void }) {
     if (ok) onSaved();
   };
   return (
-    <label className="ulimit" title="Kendi koyduğunuz günlük çalışma sınırı. Sağlayıcının gerçek kotası değildir. Boş = sınır yok.">
-      Günlük sınır
-      <input type="number" min={0} max={10000} value={val} placeholder="yok" onChange={e => setVal(e.target.value)} onKeyDown={e => { if (e.key === "Enter") void save(); }} />
+    <div className="ulimit" title="Kendi koyduğunuz günlük çalışma sınırı. Sağlayıcının gerçek kotası değildir.">
+      <label className="fld"><span>Günlük sınır (Boş = sınır yok)</span>
+        <input className="inp" type="number" min={0} max={10000} value={val} placeholder="Boş = sınır yok" onChange={e => setVal(e.target.value)} onKeyDown={e => { if (e.key === "Enter") void save(); }} />
+      </label>
       <button className="btn sm" disabled={val === (u.limit ? String(u.limit) : "")} onClick={() => void save()}>Kaydet</button>
-    </label>
+    </div>
   );
 }
 
+const BADGE_TONE: Record<EngineUsage["warning"], string> = { ok: "ok", near: "warn", over: "bad", quota: "bad" };
+
 function EngineCard({ u, label, days, onSaved }: { u: EngineUsage; label: string; days: number; onSaved: () => void }) {
   const pct = limitPct(u);
+  const stat = (k: string, v: string | number, cls = "") => <div><span>{k + ": "}</span><b className={cls}>{v}</b></div>;
   return (
     <div className={"box ucard w-" + u.warning}>
-      <div className="boxh">
+      <div className="uh">
         <h3>{label}</h3>
-        <span className={"ubadge w-" + u.warning}>{WARNING_LABEL[u.warning]}</span>
+        <span className={"bdg " + BADGE_TONE[u.warning]}>{WARNING_LABEL[u.warning]}</span>
       </div>
       {u.warningText && <div className={"uwarn w-" + u.warning} role="status">{u.warningText}</div>}
       <div className="ustats">
-        <div><b>{u.today.runs}</b><span>bugün çalışma</span></div>
-        <div><b>{u.period.runs}</b><span>{days === 1 ? "bugün toplam" : `son ${days} gün`}</span></div>
-        <div><b>{fmtLong(u.period.durationMs)}</b><span>toplam süre</span></div>
-        <div><b>{avgDur(u.period)}</b><span>ortalama süre</span></div>
-        <div className={u.period.errors ? "bad" : ""}><b>{u.period.errors}</b><span>{"hata (" + errorRate(u.period) + ")"}</span></div>
-        <div className={u.period.quotaHits ? "bad" : ""}><b>{u.period.quotaHits}</b><span>kota hatası</span></div>
+        {stat("Bugün", u.today.runs + " çalışma", u.warning === "ok" ? "" : "a")}
+        {stat(days === 1 ? "Gün" : "Dönem", u.period.runs + " çalışma")}
+        {stat("Toplam", fmtLong(u.period.durationMs))}
+        {stat("Ort.", avgDur(u.period))}
+        {stat("Hata", u.period.errors + " (" + errorRate(u.period) + ")", u.period.errors ? "r" : "")}
+        {stat("Kota hatası", u.period.quotaHits, u.period.quotaHits ? "r" : "")}
       </div>
       {pct !== null && (
         <div className="ubar" title={`Bugün ${u.today.runs}/${u.limit}`}>
@@ -68,7 +73,7 @@ function EngineCard({ u, label, days, onSaved }: { u: EngineUsage; label: string
       </div>
       {u.lastError && (
         <div className="ulasterr" title={u.lastError.text}>
-          <span>{"Son hata " + fmtWhen(u.lastError.at) + ": "}</span>{u.lastError.text || "(çıktı yok)"}
+          {"Son hata " + fmtWhen(u.lastError.at) + ": " + (u.lastError.text || "(çıktı yok)")}
         </div>
       )}
       <LimitEditor u={u} onSaved={onSaved} />
@@ -83,24 +88,24 @@ export function UsageView() {
   return (
     <div className="scroll">
       <section className="view on usage">
-        <div className="box">
-          <div className="boxh">
-            <h3>Motor kullanımı</h3>
-            <div className="uperiod" role="group" aria-label="Dönem">
-              {PERIODS.map(p => (
-                <button key={p} className={"btn sm" + (p === days ? " pri" : "")} aria-pressed={p === days} onClick={() => setDays(p)}>
-                  {p === 1 ? "Bugün" : p + " gün"}
-                </button>
-              ))}
-            </div>
+        <PageActions>
+          <div className="seg" role="group" aria-label="Dönem">
+            {PERIODS.map(p => (
+              <button key={p} type="button" className={p === days ? "on" : ""} aria-pressed={p === days} onClick={() => setDays(p)}>
+                {p === 1 ? "Bugün" : p + " gün"}
+              </button>
+            ))}
           </div>
-          <div className="empty">
-            Sayılar kayıtlı çalışmalardan hesaplanır. Token veya kredi bilgisi yok: motorlar bunu ortak bir biçimde vermiyor.
-            Kota uyarısı, çıktısında 429, "rate limit", "quota" gibi ifadeler geçen başarısız çalışmalardan ya da sizin koyduğunuz günlük sınırdan gelir.
+        </PageActions>
+        <div className="box uinfo">
+          <img src="/assets/info.svg" alt="" width={14} height={14} />
+          <p>
+            Buradaki günlük sınır alanı sizin kendi koyduğunuz yerel bir uyarı eşiğidir; sağlayıcının gerçek fatura veya API kotası değildir.
+            Sayılar kayıtlı çalışmalardan hesaplanır, token veya kredi bilgisi yoktur. Kota uyarısı, çıktısında 429, "rate limit", "quota" gibi ifadeler geçen başarısız çalışmalardan gelir.
             {report?.oldestRunAt && " En eski kayıt: " + fmtWhen(report.oldestRunAt) + "."}
-          </div>
-          {error && <div className="uwarn w-over">{"Kullanım verisi alınamadı: " + error}</div>}
+          </p>
         </div>
+        {error && <div className="uwarn w-over">{"Kullanım verisi alınamadı: " + error}</div>}
         {!report && !error && <div className="empty">Yükleniyor…</div>}
         <div className="ugrid">
           {report?.engines.map(u => (

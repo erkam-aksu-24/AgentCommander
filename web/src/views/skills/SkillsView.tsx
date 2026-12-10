@@ -36,11 +36,7 @@ export function SkillsView() {
   return (
     <div className="scroll">
       <section className="view on">
-        <div className="box">
-          <div className="boxh">
-            <h3>Beceri kitaplığı</h3>
-            <span className="sub">Üst ajan göreve ilgili beceriyi atar; işçi yalnızca kendi görevine atanan (ve "tüm ajanlara uygula" işaretli) becerileri okur.</span>
-          </div>
+        <div className="box" title="Üst ajan göreve ilgili beceriyi atar; işçi yalnızca kendi görevine atanan (ve &quot;tüm ajanlara uygula&quot; işaretli) becerileri okur.">
           <SkillForm value={form} onChange={setForm} formRef={formRef} />
         </div>
         <SkillList onEdit={editSkill} />
