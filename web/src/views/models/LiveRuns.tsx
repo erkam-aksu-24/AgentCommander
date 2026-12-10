@@ -17,7 +17,7 @@ export function LiveRuns() {
   return (
     <div className="box">
       <div className="boxh">
-        <h3>Canlı çalışmalar</h3>
+        <h3>Canlı çalışmalar ve geçmiş</h3>
         <span className="sub">{live.length ? live.length + " çalışma sürüyor" : "Şu an çalışan yok"}</span>
       </div>
       <div>

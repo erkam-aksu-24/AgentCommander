@@ -28,7 +28,7 @@ export function LevelTable() {
   return (
     <div className="box">
       <div className="boxh">
-        <h3>Zorluk → ajan</h3>
+        <h3>Zorluk → ajan eşleşmesi</h3>
         <span className="sub">Üst ajan her göreve 1–6 arası zorluk yazar; o seviyedeki işi burada seçtiğiniz model yapar. Motorun kotası/limiti dolarsa ya da girişi düşerse görev "Yedek" satırındaki motorla yeniden çalışır. Değişiklikler anında kaydedilir.</span>
       </div>
       {engines.filter(e => e.state === "ready" && !e.models.length).map(e => (
