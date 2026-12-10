@@ -11,6 +11,10 @@ export function questionsOpen(messages: Message[], index: number, me: string): b
   return !messages.slice(index + 1).some(x => x.from === me && (x.project ?? null) === conv);
 }
 
+/** Manager questions still waiting for the user's answer: the badge on the Mesajlar button. */
+export const openQuestionCount = (messages: Message[], me: string): number =>
+  messages.filter((_, i) => questionsOpen(messages, i, me)).length;
+
 /** Short Turkish summary of what a project proposal will create. */
 export function proposalSummary(card: ChatProjectCard): string {
   if (!card.draft) return "Klasör ve proje kaydı";

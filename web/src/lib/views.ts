@@ -1,7 +1,7 @@
 export type ViewId = "board" | "live" | "projects" | "teams" | "team" | "skills" | "usage";
 
 export const VIEWS: { id: ViewId; label: string; icon: string; title: string }[] = [
-  { id: "board", label: "Pano", icon: "nav-pano.svg", title: "Görev Panosu" },
+  { id: "board", label: "Pano", icon: "nav-pano.svg", title: "Görev panosu" },
   { id: "live", label: "Canlı", icon: "nav-pano.svg", title: "Canlı değişiklikler ve önizleme" },
   { id: "projects", label: "Projeler", icon: "nav-projeler.svg", title: "Projeler" },
   { id: "teams", label: "Takımlar", icon: "nav-ajanlar.svg", title: "Takımlar" },

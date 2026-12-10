@@ -2,8 +2,8 @@
 .stack i{display:block;height:100%}
 .legend{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px;font:400 10px/15px var(--mono);color:var(--mut2)}.legend span{display:inline-flex;gap:4px;align-items:center}.legend i{width:8px;height:8px;border-radius:99px;display:inline-block}
 .stack i{width:calc(var(--v) * 1%)}
-.stack .s-todo,.legend .s-todo{background:#94a3b8}
-.stack .s-in_progress,.legend .s-in_progress{background:#38bdf8}
-.stack .s-review,.legend .s-review{background:#fbbf24}
-.stack .s-blocked,.legend .s-blocked{background:#fb7185}
-.stack .s-done,.legend .s-done{background:#34d399}
+.stack .s-todo,.legend .s-todo{background:var(--mut)}
+.stack .s-in_progress,.legend .s-in_progress{background:var(--sky)}
+.stack .s-review,.legend .s-review{background:var(--amb)}
+.stack .s-blocked,.legend .s-blocked{background:var(--rose)}
+.stack .s-done,.legend .s-done{background:var(--grn)}

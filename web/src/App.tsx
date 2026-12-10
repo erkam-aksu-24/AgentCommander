@@ -1,8 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Header } from "./layout/Header";
 import { PauseBar } from "./layout/PauseBar";
+import { PageActionsSlot } from "./layout/PageActions";
 import { RightPanel } from "./layout/RightPanel";
 import { Sidebar } from "./layout/Sidebar";
+import { TopDock } from "./layout/TopDock";
 import { parseViewHash, type ViewId } from "./lib/views";
 import { BoardView } from "./views/board/BoardView";
 import { ProjectsView } from "./views/projects/ProjectsView";
@@ -23,7 +25,7 @@ function initialRightOpen(): boolean {
 export function App() {
   const [view, setView] = useState<ViewId>(() => parseViewHash(location.hash) ?? "board");
   const [projFilter, setProjFilter] = useState("");
-  const [stopped, setStopped] = useState(false);
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const [rightOpen, setRightOpen] = useState(initialRightOpen);
 
   useEffect(() => {
@@ -49,19 +51,25 @@ export function App() {
     usage: <UsageView />,
   };
 
-  if (stopped) return <div className="stopped">Sunucu durduruldu. Bu pencereyi kapatabilirsiniz.</div>;
+  // "Yeni proje ekle" opens the projects view and puts the cursor in the new project form.
+  const newProject = () => {
+    location.hash = "projects";
+    requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById("newProjectName")?.focus()));
+  };
+
   return (
-    <>
+    <div className="shell">
       <a className="skip" href="#main" onClick={e => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Panoya geç</a>
+      <TopDock view={view} onView={id => { location.hash = id; }} onNewProject={newProject} />
       <div className={"app" + (rightOpen ? "" : " noright")}>
-        <Sidebar view={view} onView={id => { location.hash = id; }} projFilter={projFilter} onProjFilter={setProjFilter} onStopped={() => setStopped(true)} />
+        <Sidebar projFilter={projFilter} onProjFilter={setProjFilter} />
         <main className="center" id="main" tabIndex={-1}>
-          <Header view={view} projFilter={projFilter} rightOpen={rightOpen} onToggleRight={toggleRight} />
+          <Header view={view} projFilter={projFilter} rightOpen={rightOpen} onToggleRight={toggleRight} slotRef={setSlot} />
           <PauseBar />
-          {screens[view]}
+          <PageActionsSlot value={slot}>{screens[view]}</PageActionsSlot>
         </main>
         <RightPanel projFilter={projFilter} />
       </div>
-    </>
+    </div>
   );
 }

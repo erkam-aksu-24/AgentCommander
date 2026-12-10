@@ -1,3 +1,9 @@
-:root{--bg:#0d1117;--side:#11141a;--card:#161b22;--card2:#1c212b;--line:#21262d;--line2:#262c36;--line3:#30363d;--fg:#e6edf3;--fg2:#c9d1d9;--mut:#7d8590;--mut2:#8b949e;--ph:#7d8590;
- --ind:#818cf8;--ind2:#a5b4fc;--btn:#4f46e5;--grn:#34d399;--sky:#38bdf8;--amb:#fbbf24;--rose:#fb7185;
+/* Warm dark theme from the Figma redesign (2026-12). Variable names are kept, so every screen follows. */
+:root{--bg:#151312;--side:#100e0d;--bar:#1d1b1a;--card:#211f1e;--card2:#2c2928;--inner:#1d1b1a;--chip:#373433;
+ --line:#59413a;--line2:#4a3833;--line3:#59413a;
+ --fg:#e7e1df;--fg2:#e7e1df;--mut:#c4a79f;--mut2:#e1bfb6;--ph:#a8918a;
+ --ind:#c94318;--ind2:#ffb5a0;--btn:#c94318;--btn-h:#d9531f;--on-pri:#fff5f2;
+ --grn:#45dfa4;--sky:#7bd0ff;--amb:#f9bd22;--rose:#ffb2b9;--vio:#d0bcff;
+ --info-bg:#004c69;--info-fg:#c4e7ff;--warn-bg:#5c4300;--warn-fg:#ffdf9f;--ok-bg:#00513a;--ok-fg:#6ffbbe;--bad-bg:#891933;--bad-fg:#ffdadc;
+ --pill:9999px;--r-card:12px;--r-in:8px;
  --sans:Inter,"Segoe UI",system-ui,-apple-system,sans-serif;--mono:"JetBrains Mono",ui-monospace,Consolas,"Cascadia Mono",monospace}

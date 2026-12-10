@@ -27,18 +27,25 @@ export function QuickTaskForm({ projFilter }: { projFilter: string }) {
   return (
     <div className="quick">
       <form onSubmit={submit}>
-        <span className="lbl"><img src="/assets/quick-task.svg" alt="" width="16.5" height="15" />HIZLI GÖREV:</span>
-        <input className="inp t" name="title" placeholder="Yeni görev başlığı..." required maxLength={200} value={title} onChange={e => set({ title: e.target.value })} />
-        <input className="inp d" name="description" placeholder="Kısa görev açıklaması..." value={description} onChange={e => set({ description: e.target.value })} />
-        <select className="sel" name="level" aria-label="Zorluk seviyesi" value={level} onChange={e => set({ level: e.target.value })}>
-          <option value="">Seviye: otomatik</option>
-          {[1, 2, 3, 4, 5, 6].map(n => <option key={n} value={String(n)}>{"Seviye " + n + " · " + LEVEL_NAMES[n]}</option>)}
-        </select>
-        <select className="sel" name="project" aria-label="Proje" value={shownProject} onChange={e => set({ project: e.target.value })}>
-          <option value="">Proje: —</option>
-          {projects.map(n => <option key={n} value={n}>{"Proje: " + n}</option>)}
-        </select>
-        <button className="btn pri"><img src="/assets/plus.svg" alt="" width="9.3" height="9.3" />Görev ekle</button>
+        <label className="fld t"><span>Hızlı görev başlığı</span>
+          <input className="inp" name="title" placeholder="Örn: İzin modu rozetini üst çubuğa ekle" required maxLength={200} value={title} onChange={e => set({ title: e.target.value })} />
+        </label>
+        <label className="fld d"><span>Kısa açıklama</span>
+          <input className="inp" name="description" placeholder="İsteğe bağlı" value={description} onChange={e => set({ description: e.target.value })} />
+        </label>
+        <label className="fld lvf"><span>Seviye</span>
+          <select className="sel" name="level" value={level} onChange={e => set({ level: e.target.value })}>
+            <option value="">Otomatik</option>
+            {[1, 2, 3, 4, 5, 6].map(n => <option key={n} value={String(n)}>{n + " " + LEVEL_NAMES[n]}</option>)}
+          </select>
+        </label>
+        <label className="fld pj"><span>Proje</span>
+          <select className="sel" name="project" value={shownProject} onChange={e => set({ project: e.target.value })}>
+            <option value="">—</option>
+            {projects.map(n => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </label>
+        <button className="btn pri">Görev ekle</button>
       </form>
     </div>
   );

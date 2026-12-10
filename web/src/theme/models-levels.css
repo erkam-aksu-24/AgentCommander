@@ -1,12 +1,12 @@
 .tm-row{display:grid;grid-template-columns:44px minmax(120px,1fr) auto minmax(240px,1.6fr);gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
 .tm-row:first-of-type{border-top:0}
 .lvbadge{width:36px;height:36px;border-radius:8px;border:1px solid;display:flex;align-items:center;justify-content:center;font:600 15px/1 var(--mono)}
-.lvbadge.lv-1{color:#34d399;border-color:#34d39966;background:#34d3991a}
-.lvbadge.lv-2{color:#38bdf8;border-color:#38bdf866;background:#38bdf81a}
-.lvbadge.lv-3{color:#818cf8;border-color:#818cf866;background:#818cf81a}
-.lvbadge.lv-4{color:#a78bfa;border-color:#a78bfa66;background:#a78bfa1a}
-.lvbadge.lv-5{color:#fbbf24;border-color:#fbbf2466;background:#fbbf241a}
-.lvbadge.lv-6{color:#fb7185;border-color:#fb718566;background:#fb71851a}
+.lvbadge.lv-1{color:var(--grn);border-color:color-mix(in srgb,var(--grn) 40%,transparent);background:color-mix(in srgb,var(--grn) 10%,transparent)}
+.lvbadge.lv-2{color:var(--sky);border-color:color-mix(in srgb,var(--sky) 40%,transparent);background:color-mix(in srgb,var(--sky) 10%,transparent)}
+.lvbadge.lv-3{color:var(--ind);border-color:color-mix(in srgb,var(--ind) 40%,transparent);background:color-mix(in srgb,var(--ind) 10%,transparent)}
+.lvbadge.lv-4{color:var(--vio);border-color:color-mix(in srgb,var(--vio) 40%,transparent);background:color-mix(in srgb,var(--vio) 10%,transparent)}
+.lvbadge.lv-5{color:var(--amb);border-color:color-mix(in srgb,var(--amb) 40%,transparent);background:color-mix(in srgb,var(--amb) 10%,transparent)}
+.lvbadge.lv-6{color:var(--rose);border-color:color-mix(in srgb,var(--rose) 40%,transparent);background:color-mix(in srgb,var(--rose) 10%,transparent)}
 .tm-row .nm b{display:block;font:600 12.5px/18px var(--sans);color:var(--fg)}.tm-row .nm span{font:400 11px/15px var(--sans);color:var(--mut)}
 .tm-row .use,.tm-fb .use{font:400 10px/15px var(--mono);color:var(--mut2);white-space:nowrap}
 .tm-row select.sel{width:100%}

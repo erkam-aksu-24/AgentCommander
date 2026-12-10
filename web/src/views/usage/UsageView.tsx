@@ -1,33 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
-import type { EngineUsage, UsageReport } from "../../../../src/usage";
+import { useEffect, useState } from "react";
+import type { EngineUsage } from "../../../../src/usage";
 import { useApp } from "../../api/AppState";
 import { useEngines } from "../../api/useEngines";
+import { useUsage } from "../../api/useUsage";
 import { engineLabel } from "../../lib/models";
 import { WARNING_LABEL, avgDur, errorRate, fmtLong, fmtWhen, limitPct } from "../../lib/usage";
 
-const REFRESH_MS = 15_000;
 const PERIODS = [1, 7, 30] as const;
-
-function useUsage(days: number) {
-  const [report, setReport] = useState<UsageReport | null>(null);
-  const [error, setError] = useState("");
-  const load = useCallback(async () => {
-    try {
-      const r = await fetch("/api/usage?days=" + days);
-      if (!r.ok) throw new Error(String(r.status));
-      setReport(await r.json() as UsageReport);
-      setError("");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  }, [days]);
-  useEffect(() => {
-    void load();
-    const id = setInterval(() => void load(), REFRESH_MS);
-    return () => clearInterval(id);
-  }, [load]);
-  return { report, error, reload: load };
-}
 
 function Spark({ daily }: { daily: EngineUsage["daily"] }) {
   const max = Math.max(1, ...daily.map(d => d.runs));
