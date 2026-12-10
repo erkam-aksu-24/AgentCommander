@@ -51,3 +51,32 @@ export const teamSaveBody = (s: ApiState, f: TeamForm): TeamForm => ({
   project: validProjectFilter(s, f.project),
   startAfter: f.startAfter.filter(n => Object.hasOwn(s.teams, n)),
 });
+
+/** Position in the start order: 1 for teams that start at once, else one after the latest team they wait for. */
+export function teamOrder(s: ApiState, team: Team, seen: Set<string> = new Set()): number {
+  if (seen.has(team.name)) return 1; // a cycle cannot be saved, but never loop on bad data
+  seen.add(team.name);
+  const prev = team.startAfter.map(n => s.teams[n]).filter((t): t is Team => !!t);
+  return prev.length ? 1 + Math.max(...prev.map(t => teamOrder(s, t, new Set(seen)))) : 1;
+}
+
+/** Short run state for the team card badge. */
+export function teamRunState(s: ApiState, team: Team): { cls: "" | "info" | "ok" | "warn"; label: string } {
+  const tasks = teamTasks(s, team.name);
+  if (tasks.some(t => t.status === "in_progress")) return { cls: "info", label: "Çalışıyor" };
+  if (waitingOn(s, team).length) return { cls: "", label: "Bekliyor" };
+  if (tasks.length && tasks.every(t => t.status === "done")) return { cls: "ok", label: "Bitti" };
+  return { cls: "", label: "Hazır" };
+}
+
+/** Every linked team pair once, as [a, b] with a < b. */
+export function teamBridges(s: ApiState): [string, string][] {
+  const out = new Map<string, [string, string]>();
+  for (const t of Object.values(s.teams)) {
+    for (const p of teamPeers(s, t)) {
+      const pair = [t.name, p].sort() as [string, string];
+      out.set(pair.join("\u0000"), pair);
+    }
+  }
+  return [...out.values()].sort((x, y) => x[0].localeCompare(y[0]) || x[1].localeCompare(y[1]));
+}

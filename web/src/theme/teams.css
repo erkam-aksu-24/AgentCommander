@@ -1,7 +1,19 @@
-.teamlist{display:flex;flex-direction:column;gap:14px}
-.teamcard .meta.after{margin-top:6px}
-.teamcard .row.peers{margin-top:8px}
-.teamcard .acts{margin-top:10px}
+.teamlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:12px}
+.teamcard{display:flex;flex-direction:column;gap:10px;min-width:0}
+.tch{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.tct{min-width:0}.tct h3{margin:2px 0 0;font:600 15px/20px var(--sans);color:var(--fg)}
+.tco{font:700 10px/15px var(--mono);letter-spacing:.5px;color:var(--amb);overflow-wrap:anywhere}
+.teamcard .bd .dt{width:7px;height:7px;border-radius:var(--pill);background:currentColor}
+.teamcard p{margin:0}
+.tcl{font:400 12px/18px var(--sans);color:var(--fg)}
+.tci{font:400 11px/16px var(--sans);color:var(--mut2);white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.tcm{font:400 11px/16px var(--sans);color:var(--mut)}
+.tcs{display:flex;flex-wrap:wrap;gap:6px}
+.teamcard .acts{padding-top:2px}
+.bridges .boxh{padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.brow{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:var(--side);border:1px solid var(--line);border-radius:var(--r-in);padding:10px 12px}
+.brow+.brow{margin-top:8px}
+.brt{font:500 12px/18px var(--sans);color:var(--fg)}.brs{font:400 11px/16px var(--mono);color:var(--mut2)}
 .teamed .inp,.teamed .sel{width:100%}
 .teamed .gap{height:6px}
 .teamed textarea{min-height:90px}
@@ -9,7 +21,7 @@
 .teamed .chk.own{margin-top:8px}
 .teamed .info{margin:6px 0}
 .teamed .skills{max-height:34vh;overflow:auto;display:flex;flex-direction:column;gap:4px}
-.teamed .skill{padding:6px 8px;background:var(--card2);border:1px solid var(--line);border-radius:4px;align-items:flex-start}
+.teamed .skill{padding:6px 8px;background:var(--card2);border:1px solid var(--line);border-radius:var(--r-in);align-items:flex-start}
 .teamed .skill>span{min-width:0}
 .teamed .skill b{color:var(--fg);font-weight:600}
 .teamed .skill .hint{font:400 11px/16px var(--sans);color:var(--mut)}

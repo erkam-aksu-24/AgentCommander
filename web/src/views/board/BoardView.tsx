@@ -58,12 +58,13 @@ export function BoardView({ projFilter }: { projFilter: string }) {
                   if (t) void act("/api/task/" + t.id, { status: s.id, note: "Panoda taşındı: " + s.label }, { quiet: true });
                 }}
               >
-                <div className="colh"><div className="l"><i />{s.label}</div><span className="c">{list.length}</span></div>
+                <div className="colh"><span className="l">{s.label}</span><span className="c">{list.length}</span></div>
                 <div className="cards">
                   {list.length
                     ? list.map(t => <TaskCard
                       key={t.id}
                       task={t}
+                      projFilter={projFilter}
                       dragging={dragging === t.id}
                       onOpen={setOpenTaskId}
                       onWatch={watchRun}
@@ -72,7 +73,6 @@ export function BoardView({ projFilter }: { projFilter: string }) {
                     />)
                     : s.id === "todo" ? <div className="drop">Henüz görev yok. Hızlı görev ekleyin ya da Projeler sekmesinden bir proje planlatın.</div> : null}
                 </div>
-                {s.id === "blocked" ? <div className="drop"><img src="/assets/dropzone.svg" alt="" width="12" height="15.75" />Yeni kilitli görev buraya düşer</div> : null}
               </div>
             );
           })}

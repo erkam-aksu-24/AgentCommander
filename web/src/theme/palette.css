@@ -1,6 +1,6 @@
-.pal-0{--pal-dot:#818cf8;--pal-tx:#a5b4fc;--pal-bg:rgba(99,102,241,.2);--pal-bd:rgba(99,102,241,.4)}
-.pal-1{--pal-dot:#38bdf8;--pal-tx:#7dd3fc;--pal-bg:rgba(14,165,233,.2);--pal-bd:rgba(14,165,233,.4)}
-.pal-2{--pal-dot:#34d399;--pal-tx:#6ee7b7;--pal-bg:rgba(16,185,129,.2);--pal-bd:rgba(16,185,129,.4)}
-.pal-3{--pal-dot:#fbbf24;--pal-tx:#fcd34d;--pal-bg:rgba(245,158,11,.2);--pal-bd:rgba(245,158,11,.4)}
-.pal-4{--pal-dot:#fb7185;--pal-tx:#fda4af;--pal-bg:rgba(244,63,94,.2);--pal-bd:rgba(244,63,94,.4)}
-.pal-5{--pal-dot:#a78bfa;--pal-tx:#c4b5fd;--pal-bg:rgba(139,92,246,.2);--pal-bd:rgba(139,92,246,.4)}
+.pal-0{--pal-dot:var(--ind);--pal-tx:var(--ind2);--pal-bg:color-mix(in srgb,var(--ind) 20%,transparent);--pal-bd:color-mix(in srgb,var(--ind) 40%,transparent)}
+.pal-1{--pal-dot:var(--sky);--pal-tx:var(--sky);--pal-bg:color-mix(in srgb,var(--sky) 20%,transparent);--pal-bd:color-mix(in srgb,var(--sky) 40%,transparent)}
+.pal-2{--pal-dot:var(--grn);--pal-tx:var(--grn);--pal-bg:color-mix(in srgb,var(--grn) 20%,transparent);--pal-bd:color-mix(in srgb,var(--grn) 40%,transparent)}
+.pal-3{--pal-dot:var(--amb);--pal-tx:var(--amb);--pal-bg:color-mix(in srgb,var(--amb) 20%,transparent);--pal-bd:color-mix(in srgb,var(--amb) 40%,transparent)}
+.pal-4{--pal-dot:var(--rose);--pal-tx:var(--rose);--pal-bg:color-mix(in srgb,var(--rose) 20%,transparent);--pal-bd:color-mix(in srgb,var(--rose) 40%,transparent)}
+.pal-5{--pal-dot:var(--vio);--pal-tx:var(--vio);--pal-bg:color-mix(in srgb,var(--vio) 20%,transparent);--pal-bd:color-mix(in srgb,var(--vio) 40%,transparent)}

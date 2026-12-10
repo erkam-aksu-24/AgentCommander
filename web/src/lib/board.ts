@@ -90,3 +90,39 @@ export function applyDraftBody(d: TaskDraft): Record<string, string> {
   if (d.model !== undefined) body.model = d.model;
   return body;
 }
+
+/** Engine and model the task runs on: its own "engine:model", else its level's slot; null without either. */
+export function taskRoute(s: ApiState, t: Task): { engine: string; model: string } | null {
+  const q = /^([a-z0-9-]+):(.+)$/.exec(t.model ?? "");
+  if (q) return { engine: q[1]!, model: q[2]! };
+  const slot = t.level ? s.settings.team[String(t.level)] : undefined;
+  return slot ? { engine: slot.engine, model: slot.model } : null;
+}
+
+export type CardState = { cls: "wait" | "queue" | "run" | "review" | "blocked" | "done"; label: string };
+
+/** Footer status of a board card: waiting tasks are "Bekliyor", other todo ones "Sırada". */
+export function cardState(s: ApiState, t: Task): CardState {
+  switch (t.status) {
+    case "todo": return waitingDeps(s, t).length || teamWaitFor(s, t).length ? { cls: "wait", label: "Bekliyor" } : { cls: "queue", label: "Sırada" };
+    case "in_progress": return isTaskRunning(s, t.id) ? { cls: "run", label: "Çalışıyor" } : { cls: "queue", label: "Devam ediyor" };
+    case "review": return { cls: "review", label: "Onay bekliyor" };
+    case "blocked": return { cls: "blocked", label: "Engelli" };
+    default: return { cls: "done", label: "Bitti" };
+  }
+}
+
+/** The card's "Öncelik: Yüksek · …" line, without the last note (shown apart). */
+export function cardMeta(s: ApiState, t: Task, projFilter: string): string[] {
+  const out = ["Öncelik: " + PRIORITY_LABELS[priorityOf(t)]];
+  if (t.team) out.push("Takım: " + t.team);
+  if (t.project && !validProjectFilter(s, projFilter)) out.push("Proje: " + t.project);
+  if (t.status === "todo") {
+    const wt = waitingDeps(s, t);
+    if (wt.length) out.push("Bağımlılık: " + wt.map(taskCode).join(", ") + " bitince başlar");
+    const tw = teamWaitFor(s, t);
+    if (tw.length) out.push("Takım bekliyor: " + tw.join(", "));
+  }
+  if (t.skills && t.skills.length) out.push("Beceri: " + t.skills.length);
+  return out;
+}

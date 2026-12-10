@@ -168,12 +168,12 @@ export function WorkBox() {
         {st.permission !== "sandbox" ? <div className="hint set-hint-top6">Şu an izin modu Korumalı alan değil; bu kurallar yalnızca Korumalı alanda kullanılır.</div> : null}
       </Field>
 
-      <Field title="Çalışma dili">
+      <Field title="Ajan çalışma dili">
         <div className="set-below6">
-          <div className="seg">
-            {([["tr", "Türkçe"], ["en", "English"]] as const).map(([id, label]) =>
-              <button key={id} type="button" className={st.language === id ? "on" : ""} onClick={() => { if (st.language !== id) void save({ language: id }); }}>{label}</button>)}
-          </div>
+          <select className="sel set-lang" aria-label="Ajan çalışma dili" value={st.language} onChange={e => void save({ language: e.target.value as typeof st.language })}>
+            <option value="tr">Türkçe</option>
+            <option value="en">English</option>
+          </select>
         </div>
         <div className="hint set-hint-top6">Yol haritası, görev metinleri, notlar ve raporlar bu dilde yazılır. Dosya/sınıf adları için ayrıca proje kurallarına yazın (örn. İngilizce adlandırma).</div>
       </Field>

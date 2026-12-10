@@ -8,6 +8,12 @@ import { PreviewPane } from "./PreviewPane";
 import { useLiveChanges } from "./useLiveChanges";
 import { usePreviewSelect } from "./usePreviewSelect";
 
+const MODES: { id: LiveMode; label: string }[] = [
+  { id: "changes", label: "Değişiklikler" },
+  { id: "preview", label: "Önizleme" },
+  { id: "both", label: "İkisi" },
+];
+
 type Draft = { mode: LiveMode; auto: boolean; urlInput: string; ext: string };
 
 // The toolbar choices live outside the component because the live view unmounts on every view
@@ -68,26 +74,34 @@ export function LiveView() {
     <div className="scroll">
       <section className="view on">
         <div className="watch">
-          <form className="wbar" onSubmit={e => { e.preventDefault(); open(); }}>
-            <select className="sel src" aria-label="Kaynak" value={eff} onChange={e => pickFromUser(e.target.value)}>
-              {srcs.length ? srcs.map(x => <option key={x.id} value={x.id}>{x.label}</option>) : <option value="">{state ? NO_SOURCE_LABEL : ""}</option>}
-            </select>
-            <select className="sel mode" aria-label="Görünüm" value={mode} onChange={e => setDraft({ mode: e.target.value as LiveMode })}>
-              <option value="both">Değişiklikler + önizleme</option>
-              <option value="changes">Yalnız değişiklikler</option>
-              <option value="preview">Yalnız önizleme</option>
-            </select>
-            <label className="chk"><input type="checkbox" checked={auto} onChange={e => setDraft({ auto: e.target.checked })} />değişince önizlemeyi yenile</label>
-            <input className="inp url" value={urlInput} placeholder={urlPlaceholder(preview.suggested)} onChange={e => setDraft({ urlInput: e.target.value })} />
-            <button type="submit" className="btn sm">Aç</button>
-            <button type="button" className="btn sm" onClick={() => setReloadKey(k => k + 1)}>Yenile</button>
-            <span className="empty">{urlError || preview.note}</span>
+          <form className="wbar box" onSubmit={e => { e.preventDefault(); open(); }}>
+            <div className="wrow">
+              <label className="wsrc"><span>Kaynak çalışma</span>
+                <select className="sel src" value={eff} onChange={e => pickFromUser(e.target.value)}>
+                  {srcs.length ? srcs.map(x => <option key={x.id} value={x.id}>{x.label}</option>) : <option value="">{state ? NO_SOURCE_LABEL : ""}</option>}
+                </select>
+              </label>
+              <div className="seg" role="group" aria-label="Görünüm">
+                {MODES.map(m => (
+                  <button key={m.id} type="button" className={mode === m.id ? "on" : ""} aria-pressed={mode === m.id} onClick={() => setDraft({ mode: m.id })}>{m.label}</button>
+                ))}
+              </div>
+              <label className="chk wauto"><input type="checkbox" checked={auto} onChange={e => setDraft({ auto: e.target.checked })} />Değişince yenile</label>
+            </div>
+            {mode !== "changes" && (
+              <div className="wrow">
+                <input className="inp url" aria-label="Önizleme adresi" value={urlInput} placeholder={urlPlaceholder(preview.suggested)} onChange={e => setDraft({ urlInput: e.target.value })} />
+                <button type="submit" className="btn sm">Aç</button>
+                <button type="button" className="btn sm" onClick={() => setReloadKey(k => k + 1)}>Yenile</button>
+                <span className="empty">{urlError || preview.note}</span>
+              </div>
+            )}
           </form>
-          <DevServerBar dev={dev} />
           <div className={"wgrid" + (mode === "both" ? "" : " one")}>
             {mode !== "preview" && <ChangesPane changes={changes} />}
             {mode !== "changes" && <PreviewPane url={preview.url} reloadKey={reloadKey} />}
           </div>
+          <DevServerBar dev={dev} />
         </div>
       </section>
     </div>

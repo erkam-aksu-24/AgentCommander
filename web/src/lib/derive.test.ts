@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApiState, Project, Run, Task } from "../api/types";
-import { filteredTaskCount, headerMetrics, navCounts, pauseHint, runsActive, validProjectFilter, who } from "./derive";
+import { filteredTaskCount, headerMetrics, navCounts, pageCount, pauseHint, runsActive, validProjectFilter, who } from "./derive";
 
 const NOW = Date.now();
 
@@ -33,13 +33,23 @@ describe("derive", () => {
       .toMatchObject({ todo: 2, newLastHour: 1, review: 1 });
   });
 
-  it("navCounts reports live, projects, teams and the manager model", () => {
-    expect(navCounts(stateWith({}))).toEqual({ team: "opus" });
+  it("navCounts reports open tasks, live workers and usage warnings", () => {
+    expect(navCounts(stateWith({}))).toEqual({});
     const s = stateWith({
       runs: [run(1, "worker"), run(2, "worker")], running: [1, 2],
-      projects: { p1: {}, p2: {}, p3: {} }, teams: { t1: {} },
+      tasks: [{ id: 1, status: "todo" }, { id: 2, status: "done" }],
     });
-    expect(navCounts(s)).toEqual({ live: "2", projects: "3", teams: "1", team: "opus" });
+    expect(navCounts(s, 1)).toEqual({ board: "1", live: "2", usage: "1" });
+  });
+
+  it("pageCount names the count beside each page title", () => {
+    const s = stateWith({ tasks: [{ id: 1, project: "p1" }, { id: 2 }], projects: { p1: {} }, teams: { t1: {} }, skills: { a: {}, b: {} } });
+    expect(pageCount(s, "board", "")).toBe("2 görev");
+    expect(pageCount(s, "board", "p1")).toBe("1 görev");
+    expect(pageCount(s, "projects", "")).toBe("1 proje");
+    expect(pageCount(s, "teams", "")).toBe("1 takım");
+    expect(pageCount(s, "skills", "")).toBe("2 beceri");
+    expect(pageCount(s, "usage", "")).toBeNull();
   });
 
   it("validProjectFilter falls back to empty for unknown projects", () => {

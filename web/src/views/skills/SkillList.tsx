@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../../api/AppState";
 import type { Skill } from "../../api/types";
+import { PageActions } from "../../layout/PageActions";
 import { useToast } from "../../components/Toast";
 import { LEVEL_NAMES } from "../../lib/board";
 import {
@@ -57,36 +58,36 @@ function SkillCard({ k, onEdit }: { k: Skill; onEdit: (k: Skill) => void }) {
 
   function chip(label: string, on: boolean, patch: TargetPatch, title: string) {
     return (
-      <button key={label} type="button" className={"tgt" + (on ? " on" : "")} title={title} onClick={() => setTarget(patch)}>{label}</button>
+      <button key={label} type="button" className={"tgt" + (on ? " on" : "")} aria-pressed={on} title={title} onClick={() => setTarget(patch)}>{label}</button>
     );
   }
 
   return (
-    <div className="gcard">
-      <h3>
-        {k.name}
-        {k.global && <span className="bd ok">tüm ajanlar</span>}
-        {k.manager && <span className="bd ok">üst ajan</span>}
-        {lv.length > 0 && <span className="bd ok">{"Sv " + lv.join(",")}</span>}
-        {k.source && <span className="bd">{k.source}</span>}
-      </h3>
-      {k.description && <div className="s clamp3">{k.description}</div>}
-      <div className="s">{skillKbOf(k) + " KB"}</div>
-      <div className="row targets">
-        <span className="hint">Kime:</span>
-        {chip("Tümü", !!k.global, { global: !k.global }, "Tüm işçiler ve üst ajan")}
+    <div className="gcard skcard">
+      <div className="skh">
+        <div className="skt">
+          <h3>
+            {k.name}
+            {k.source && <span className="bd">{k.source}</span>}
+            <span className="kb">{skillKbOf(k) + " KB"}</span>
+          </h3>
+          {k.description && <div className="s clamp3">{k.description}</div>}
+        </div>
+        <div className="row">
+          <button className="btn sm" onClick={toggle}>{shown ? "Gizle" : "Göster"}</button>
+          <button className="btn sm" onClick={() => onEdit(k)}>Düzenle</button>
+          <button
+            className="btn sm bad"
+            onClick={() => { if (confirm(k.name + " silinsin mi?")) void act("/api/skill/delete", { name: k.name }, { quiet: true }); }}
+          >Sil</button>
+        </div>
+      </div>
+      <div className="row targets" role="group" aria-label="Kime uygulanır">
+        {chip("Tüm ajanlar", !!k.global, { global: !k.global }, "Tüm işçiler ve üst ajan")}
         {chip("Üst ajan", !!k.manager, { manager: !k.manager }, "Planlama ve incelemede üst ajan")}
-        {LEVELS.map(n => chip(String(n), lv.includes(n), { levels: toggleLevel(k.levels, n) }, "Seviye " + n + " işçileri (" + LEVEL_NAMES[n] + ")"))}
+        {LEVELS.map(n => chip(n + " " + LEVEL_NAMES[n], lv.includes(n), { levels: toggleLevel(k.levels, n) }, "Seviye " + n + " işçileri"))}
       </div>
       {shown && <pre>{text ?? "Yükleniyor…"}</pre>}
-      <div className="row">
-        <button className="btn sm" onClick={toggle}>{shown ? "Gizle" : "Göster"}</button>
-        <button className="btn sm" onClick={() => onEdit(k)}>Düzenle</button>
-        <button
-          className="btn sm bad"
-          onClick={() => { if (confirm(k.name + " silinsin mi?")) void act("/api/skill/delete", { name: k.name }, { quiet: true }); }}
-        >Sil</button>
-      </div>
     </div>
   );
 }
@@ -118,6 +119,11 @@ export function SkillList({ onEdit }: { onEdit: (k: Skill) => void }) {
 
   return (
     <>
+      <PageActions>
+        <button className="btn" disabled={syncing} onClick={sync} title="Claude Code'daki becerileri (Figma gibi eklentiler dahil) kütüphaneye ekler">
+          <img src="/assets/sync.svg" alt="" width={12} height={12} />Claude Code becerilerini eşitle
+        </button>
+      </PageActions>
       <div className="row skills-bar">
         <input
           className="inp skills-search"
@@ -125,14 +131,13 @@ export function SkillList({ onEdit }: { onEdit: (k: Skill) => void }) {
           value={query}
           onChange={e => { setQuery(e.target.value); setLimit(SKILL_PAGE); }}
         />
-        <button className="btn sm" disabled={syncing} onClick={sync} title="Claude Code'daki becerileri (Figma gibi eklentiler dahil) kütüphaneye ekler">Claude Code becerilerini eşitle</button>
         <label className="chk">
           <input type="checkbox" checked={appliedOnly} onChange={e => { setAppliedOnly(e.target.checked); setLimit(SKILL_PAGE); }} />
           yalnızca uygulananlar
         </label>
         <span className="empty">{countText(matched.length, total)}</span>
       </div>
-      <div className="grid">
+      <div className="sklist">
         {matched.length
           ? matched.slice(0, limit).map(k => <SkillCard key={k.name} k={k} onEdit={onEdit} />)
           : <div className="empty">{total ? "Eşleşen beceri yok." : "Henüz beceri yok. Bir SKILL.md / .md dosyası yükleyin."}</div>}

@@ -57,7 +57,7 @@ export function EnginesBox() {
   return (
     <div className="box">
       <div className="boxh">
-        <h3>Motorlar</h3>
+        <h3>Motorlar ve durum rozetleri</h3>
         <span className="sub">Görevleri çalıştıran araçlar. Bağlan, aracın kendi giriş penceresini açar; bilgilerinizi orada girersiniz, panel görmez.</span>
       </div>
       {!loaded ? <div className="empty">Motorlar denetleniyor…</div>

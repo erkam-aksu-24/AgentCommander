@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ApiState, Run, Task } from "../api/types";
 import {
-  addDep, addSkill, applyDraftBody, dropTarget, isTaskRunning, lastNote, liveWorkerRun, priorityOf,
-  taskCode, tasksFor, teamWaitFor, waitingDeps,
+  addDep, addSkill, applyDraftBody, cardMeta, cardState, dropTarget, isTaskRunning, lastNote, liveWorkerRun, priorityOf,
+  taskCode, taskRoute, tasksFor, teamWaitFor, waitingDeps,
 } from "./board";
 
 function stateWith(partial: Record<string, unknown>): ApiState {
@@ -104,5 +104,25 @@ describe("board", () => {
     const note = "Seviye/model değiştirildi; çalışma durduruldu, yeni ayarla yeniden başlatılıyor.";
     expect(applyDraftBody({ id: 1, level: "4" })).toEqual({ status: "todo", note, level: "4" });
     expect(applyDraftBody({ id: 1, level: "", model: "claude:opus" })).toEqual({ status: "todo", note, level: "", model: "claude:opus" });
+  });
+
+  it("taskRoute prefers the task's own model over its level slot", () => {
+    const s = stateWith({ settings: { manager: { model: "opus" }, team: { "3": { engine: "codex", model: "gpt-5" } } } });
+    expect(taskRoute(s, task({ level: 3 }))).toEqual({ engine: "codex", model: "gpt-5" });
+    expect(taskRoute(s, task({ level: 3, model: "claude:sonnet" }))).toEqual({ engine: "claude", model: "sonnet" });
+    expect(taskRoute(s, task({}))).toBeNull();
+  });
+
+  it("cardState tells waiting todo tasks from queued ones", () => {
+    const s = stateWith({ tasks: [task({ id: 1 }), task({ id: 2, dependsOn: [1] })] });
+    expect(cardState(s, s.tasks[0]!)).toEqual({ cls: "queue", label: "Sırada" });
+    expect(cardState(s, s.tasks[1]!)).toEqual({ cls: "wait", label: "Bekliyor" });
+    expect(cardState(s, task({ status: "review" })).label).toBe("Onay bekliyor");
+  });
+
+  it("cardMeta names the project only when all projects are shown", () => {
+    const s = stateWith({ projects: { p: {} } });
+    expect(cardMeta(s, task({ project: "p", priority: "high" }), "")).toEqual(["Öncelik: Yüksek", "Proje: p"]);
+    expect(cardMeta(s, task({ project: "p" }), "p")).toEqual(["Öncelik: Orta"]);
   });
 });

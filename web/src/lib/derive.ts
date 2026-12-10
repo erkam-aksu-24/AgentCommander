@@ -13,18 +13,32 @@ export function headerMetrics(s: ApiState): { todo: number; newLastHour: number;
   };
 }
 
-/** Badge text per nav item; items without a badge are left out. */
-export function navCounts(s: ApiState): Partial<Record<ViewId, string>> {
+/** Badge text per top-dock tab; tabs without a badge are left out. `usageWarnings` = engines not "ok" today. */
+export function navCounts(s: ApiState, usageWarnings = 0): Partial<Record<ViewId, string>> {
   const out: Partial<Record<ViewId, string>> = {};
+  const open = s.tasks.filter(t => t.status !== "done").length;
   const live = runsActive(s).filter(r => r.kind === "worker").length;
-  const projects = Object.keys(s.projects).length;
-  const teams = Object.keys(s.teams).length;
+  if (open) out.board = String(open);
   if (live) out.live = String(live);
-  if (projects) out.projects = String(projects);
-  if (teams) out.teams = String(teams);
-  out.team = s.settings.manager.model;
+  if (usageWarnings) out.usage = String(usageWarnings);
   return out;
 }
+
+/** Count chip next to the page title ("6 görev"); null where the design shows none. */
+export function pageCount(s: ApiState, view: ViewId, projFilter: string): string | null {
+  switch (view) {
+    case "board": return filteredTaskCount(s, validProjectFilter(s, projFilter)) + " görev";
+    case "live": return runsActive(s).filter(r => r.kind === "worker").length + " aktif çalışma";
+    case "projects": return Object.keys(s.projects).length + " proje";
+    case "teams": return Object.keys(s.teams).length + " takım";
+    case "skills": return Object.keys(s.skills).length + " beceri";
+    default: return null;
+  }
+}
+
+export const PERMISSION_LABEL: Record<ApiState["settings"]["permission"], string> = {
+  edits: "Yalnız düzenleme", sandbox: "Korumalı alan", full: "Tam izin",
+};
 
 export const validProjectFilter = (s: ApiState, f: string): string => (f && Object.hasOwn(s.projects, f) ? f : "");
 

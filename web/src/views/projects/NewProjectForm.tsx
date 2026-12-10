@@ -37,10 +37,14 @@ export function NewProjectForm() {
 
   return (
     <form className="projform" onSubmit={e => void submit(e)}>
-      <input className="inp name" name="name" placeholder="proje adı" required maxLength={60} value={name} onChange={e => set({ name: e.target.value })} />
-      <input className="inp grow" name="path" placeholder="C:/Users/siz/projem" required maxLength={500} value={path} onChange={e => set({ path: e.target.value })} />
+      <label className="fld name"><span>Proje adı</span>
+        <input id="newProjectName" className="inp" name="name" placeholder="Örn: MusteriDestek" required maxLength={60} value={name} onChange={e => set({ name: e.target.value })} />
+      </label>
+      <label className="fld grow"><span>Proje klasörü</span>
+        <input className="inp" name="path" placeholder="C:/Users/siz/projem" required maxLength={500} value={path} onChange={e => set({ path: e.target.value })} />
+      </label>
       <button type="button" className="btn" disabled={picking} onClick={() => void pick()}>{picking ? "Seçiliyor…" : "Klasör seç…"}</button>
-      <button className="btn pri">Projeyi ekle</button>
+      <button className="btn pri">Proje oluştur</button>
     </form>
   );
 }

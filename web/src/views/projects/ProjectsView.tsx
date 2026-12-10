@@ -4,13 +4,14 @@ import { addedProject, shownProject } from "../../lib/projects";
 import { DocDialog } from "./DocDialog";
 import { NewProjectForm } from "./NewProjectForm";
 import { ProjectCard } from "./ProjectCard";
+import { ProjectSummary } from "./ProjectSummary";
 
 // Kept at module level so the selected project survives view switches when this view unmounts.
 let selectedProject = "";
 // The sidebar filter last applied here: a remount must not override a pick made in this view.
 let appliedFilter = "";
 
-export function ProjectsView({ projFilter, onShowOnBoard }: { projFilter: string; onShowOnBoard: (name: string) => void }) {
+export function ProjectsView({ projFilter, onShowOnBoard, onOpenChat }: { projFilter: string; onShowOnBoard: (name: string) => void; onOpenChat: () => void }) {
   const { state } = useApp();
   const [doc, setDoc] = useState<{ name: string; which: "roadmap" | "report" } | null>(null);
   const [selected, setSelectedState] = useState(() => selectedProject);
@@ -38,24 +39,27 @@ export function ProjectsView({ projFilter, onShowOnBoard }: { projFilter: string
   return (
     <div className="scroll">
       <section className="view on">
-        <div className="box">
-          <div className="boxh"><h3>Yeni proje</h3><span className="sub">Bir proje klasörü ekleyin, gereksinimleri verin, üst ajan planı çıkarsın.</span></div>
+        <div className="box newproj-box">
+          <div className="boxh">
+            <h3>Yeni proje oluştur</h3>
+            <button type="button" className="btn" title="Üst ajanla sohbette fikrinizi anlatın; klasörü ve proje kaydını o önerir" onClick={onOpenChat}>
+              <img src="/assets/chat.svg" alt="" width={14} height={14} />Konuşarak tanımla
+            </button>
+          </div>
           <NewProjectForm />
         </div>
-        {names.length > 0 && (
-          <div className="projpick">
-            <label htmlFor="projPick">Proje</label>
-            <select id="projPick" className="sel" aria-label="Proje" value={shown} onChange={e => setSelected(e.target.value)}>
-              {names.map(n => <option key={n} value={n}>{n}</option>)}
-            </select>
-            <span className="empty">{names.length + " proje"}</span>
+        {names.length > 0 ? (
+          <div className="projgrid">
+            {names.map(n => (
+              <ProjectSummary key={n} project={state.projects[n]!} selected={n === shown} onSelect={setSelected} onShowOnBoard={onShowOnBoard} />
+            ))}
+          </div>
+        ) : <div className="empty">Henüz proje yok. Yukarıdan bir klasör ekleyin.</div>}
+        {current && (
+          <div className="projlist">
+            <ProjectCard key={shown} project={current} onShowOnBoard={onShowOnBoard} onOpenDoc={(name, which) => setDoc({ name, which })} />
           </div>
         )}
-        <div className="projlist">
-          {current
-            ? <ProjectCard key={shown} project={current} onShowOnBoard={onShowOnBoard} onOpenDoc={(name, which) => setDoc({ name, which })} />
-            : <div className="empty">Henüz proje yok. Yukarıdan bir klasör ekleyin.</div>}
-        </div>
         <DocDialog doc={doc} onClose={() => setDoc(null)} />
       </section>
     </div>

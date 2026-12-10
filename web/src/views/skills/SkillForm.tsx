@@ -40,19 +40,27 @@ export function SkillForm({ value, onChange, formRef }: {
 
   return (
     <form ref={formRef} className="skillform" onSubmit={submit}>
-      <input className="inp name" name="name" placeholder="beceri adı" required maxLength={60}
-        value={value.name} onChange={e => onChange({ ...value, name: e.target.value })} />
-      <input className="inp grow" name="description" placeholder="kısa açıklama (üst ajan buna bakarak seçer)" maxLength={600}
-        value={value.description} onChange={e => onChange({ ...value, description: e.target.value })} />
-      <input key={fileKey} type="file" accept=".md,.txt,.json,.yaml,.yml,text/*" onChange={onFile} />
-      <label className="chk">
-        <input type="checkbox" name="global" checked={value.global}
-          onChange={e => onChange({ ...value, global: e.target.checked })} />
-        tüm ajanlara uygula (uzun becerilerde işaretlemeyin)
-      </label>
+      <div className="skrow">
+        <label className="fld name"><span>Beceri adı</span>
+          <input className="inp" name="name" placeholder="Örn: WCAG Karşıtlık Denetimi" required maxLength={60}
+            value={value.name} onChange={e => onChange({ ...value, name: e.target.value })} />
+        </label>
+        <label className="fld grow"><span>Kısa yönerge</span>
+          <input className="inp" name="description" placeholder="Ajan bu beceriyi ne zaman uygulasın? (üst ajan buna bakarak seçer)" maxLength={600}
+            value={value.description} onChange={e => onChange({ ...value, description: e.target.value })} />
+        </label>
+        <button className="btn pri">Beceri ekle</button>
+      </div>
       <textarea name="content" placeholder="İçerik (dosya seçerseniz buraya dolar; elle de yazabilirsiniz)" required
         value={value.content} onChange={e => onChange({ ...value, content: e.target.value })} />
-      <button className="btn pri">Kaydet</button>
+      <div className="row">
+        <input key={fileKey} type="file" aria-label="Beceri dosyası" accept=".md,.txt,.json,.yaml,.yml,text/*" onChange={onFile} />
+        <label className="chk">
+          <input type="checkbox" name="global" checked={value.global}
+            onChange={e => onChange({ ...value, global: e.target.checked })} />
+          tüm ajanlara uygula (uzun becerilerde işaretlemeyin)
+        </label>
+      </div>
     </form>
   );
 }
