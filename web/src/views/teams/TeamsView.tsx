@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { useApp } from "../../api/AppState";
 import type { Team } from "../../api/types";
 import { Dialog } from "../../components/Dialog";
+import { PageActions } from "../../layout/PageActions";
+import { teamBridges } from "../../lib/teams";
 import { BridgeDialog } from "./BridgeDialog";
 import { TeamCard } from "./TeamCard";
 import { TeamEditor } from "./TeamEditor";
@@ -20,22 +22,35 @@ export function TeamsView() {
   }, [state, editing, bridge]);
 
   if (!state) return null;
-  const teams = Object.keys(state.teams).sort().map(n => state.teams[n]); // code-unit order, like the old UI
+  const teams = Object.keys(state.teams).sort().map(n => state.teams[n]!); // code-unit order, like the old UI
+  const bridges = teamBridges(state);
   return (
     <div className="scroll">
       <section className="view on">
-        <div className="box">
-          <div className="boxh">
-            <h3>Takımlar</h3>
-            <span className="sub">Backend, frontend gibi ayrı takımlar kurun: her takımın kendi projesi, becerileri ve talimatı olur. Takımlar sırayla ya da aynı anda çalışır; aralarındaki API sözleşmesini ve mesajlaşmayı ortak bir klasörden yürütürler.</span>
-            <button className="btn pri" onClick={() => setEditing({ team: null })}>Yeni takım</button>
-          </div>
-        </div>
+        <PageActions>
+          <button className="btn pri" title="Backend, frontend gibi ayrı takımlar: her takımın kendi projesi, becerileri ve talimatı olur" onClick={() => setEditing({ team: null })}>Yeni takım</button>
+        </PageActions>
         <div className="teamlist">
           {teams.length
-            ? teams.map(t => <TeamCard key={t.name} team={t} onEdit={team => setEditing({ team })} onBridge={(a, b) => setBridge({ a, b })} />)
+            ? teams.map(t => <TeamCard key={t.name} team={t} onEdit={team => setEditing({ team })} />)
             : <div className="empty">Henüz takım yok. Örneğin "backend" ve "frontend" kurun; frontend backend bitince başlasın ya da ikisi aynı anda çalışıp API sözleşmesini birlikte yazsın.</div>}
         </div>
+        {teams.length > 1 && (
+          <div className="box bridges">
+            <div className="boxh"><h3>Takımlar arası köprüler ve sözleşmeler</h3></div>
+            {bridges.length
+              ? bridges.map(([a, b]) => (
+                <div className="brow" key={a + "|" + b}>
+                  <div>
+                    <div className="brt">{"Köprü: " + a + " ↔ " + b}</div>
+                    <div className="brs">Ortak klasör: API.md sözleşmesi ve CHANNEL.md yazışması</div>
+                  </div>
+                  <button className="btn sm pri" onClick={() => setBridge({ a, b })}>API.md ve CHANNEL.md görüntüle</button>
+                </div>
+              ))
+              : <div className="empty">Haberleşen takım yok. Bir takımı düzenleyip "Haberleşir" alanından diğerini seçin.</div>}
+          </div>
+        )}
         <Dialog open={!!editing} onClose={() => setEditing(null)}>
           {editing && <TeamEditor team={editing.team} onDone={() => setEditing(null)} />}
         </Dialog>
