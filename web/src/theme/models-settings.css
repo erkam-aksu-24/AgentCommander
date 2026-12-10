@@ -11,3 +11,8 @@
 .set-full{width:100%}
 .set-rules{width:100%;min-height:80px}
 .set-lang{width:200px}
+/* Work settings span the full width in two columns; stacks on narrow screens. */
+.set-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+.set-col>:first-child{margin-top:0}
+@media(max-width:1100px){.set-cols{grid-template-columns:1fr;gap:12px}}
+.set-eng{flex:1 1 100%;min-width:0}

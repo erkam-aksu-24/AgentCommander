@@ -7,11 +7,11 @@ export function ModelsView() {
   return (
     <div className="scroll">
       <section className="view on">
-        <EnginesBox />
-        <div className="twocol">
+        <div className="models-top">
+          <EnginesBox />
           <ManagerBox />
-          <WorkBox />
         </div>
+        <WorkBox />
         <LevelTable />
         <LiveRuns />
       </section>

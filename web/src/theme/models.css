@@ -1,4 +1,6 @@
-.twocol{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+/* Top row: engines on the left, manager on the right; stacks on narrow screens. */
+.models-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+@media(max-width:1100px){.models-top{grid-template-columns:1fr}}
 .sel:disabled,label.chk:has(input:disabled){opacity:.55;cursor:not-allowed}
 .stepper{display:inline-flex;align-items:center;gap:8px}.stepper b{font:600 14px/1 var(--mono);color:var(--fg);min-width:18px;text-align:center}
 .warnbox{border:1px solid color-mix(in srgb,var(--rose) 30%,transparent);background:color-mix(in srgb,var(--rose) 15%,transparent);border-radius:6px;padding:10px 12px}
