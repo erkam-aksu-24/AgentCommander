@@ -58,7 +58,7 @@ export function ManagerBox() {
         <span className={"bd " + (state.managerBusy ? "warn" : "ok")}>{state.managerBusy ? "çalışıyor" : "boşta"}</span>
       </div>
       <div className="row">
-        <select className="sel" value={st.manager.engine} title="Üst ajanın motoru" onChange={e => pickEngine(e.target.value)}>
+        <select className="sel set-eng" value={st.manager.engine} title="Üst ajanın motoru" onChange={e => pickEngine(e.target.value)}>
           {choices.map(c => <option key={c.id} value={c.id} disabled={c.disabled}>{c.label}</option>)}
         </select>
         <ModelPicker eng={eng} value={st.manager.model} className="set-picker" effortTitle="Üst ajanın düşünme eforu"
