@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useConfirm } from "../../components/Confirm";
 import { useApp } from "../../api/AppState";
 import type { Skill } from "../../api/types";
 import { PageActions } from "../../layout/PageActions";
@@ -17,6 +18,7 @@ let savedAppliedOnly = false;
 
 function SkillCard({ k, onEdit }: { k: Skill; onEdit: (k: Skill) => void }) {
   const { act } = useApp();
+  const confirm = useConfirm();
   const [shown, setShown] = useState(false);
   // undefined = not loaded yet; the text is fetched once, on first open.
   const [text, setText] = useState<string | undefined>(undefined);
@@ -51,14 +53,14 @@ function SkillCard({ k, onEdit }: { k: Skill; onEdit: (k: Skill) => void }) {
     if (shown) void load();
   }, [version]);
 
-  function setTarget(patch: TargetPatch) {
-    if (needsSizeConfirm(k, patch) && !confirm(sizeConfirmText(k))) return;
+  async function setTarget(patch: TargetPatch) {
+    if (needsSizeConfirm(k, patch) && !await confirm({ title: "Beceri boyutu", message: sizeConfirmText(k), confirmLabel: "Devam et" })) return;
     void act("/api/skill/targets", targetBody(k, patch), { quiet: true });
   }
 
   function chip(label: string, on: boolean, patch: TargetPatch, title: string) {
     return (
-      <button key={label} type="button" className={"tgt" + (on ? " on" : "")} aria-pressed={on} title={title} onClick={() => setTarget(patch)}>{label}</button>
+      <button key={label} type="button" className={"tgt" + (on ? " on" : "")} aria-pressed={on} title={title} onClick={() => void setTarget(patch)}>{label}</button>
     );
   }
 
@@ -78,7 +80,7 @@ function SkillCard({ k, onEdit }: { k: Skill; onEdit: (k: Skill) => void }) {
           <button className="btn sm" onClick={() => onEdit(k)}>Düzenle</button>
           <button
             className="btn sm bad"
-            onClick={() => { if (confirm(k.name + " silinsin mi?")) void act("/api/skill/delete", { name: k.name }, { quiet: true }); }}
+            onClick={async () => { if (await confirm({ title: "Beceriyi sil", message: k.name + " silinsin mi?", confirmLabel: "Sil", danger: true })) void act("/api/skill/delete", { name: k.name }, { quiet: true }); }}
           >Sil</button>
         </div>
       </div>

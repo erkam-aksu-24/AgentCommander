@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { friendlyError } from "../../lib/errors";
 import { micFix } from "./textfix";
 
 interface SpeechResult { isFinal: boolean; 0: { transcript: string } }
@@ -97,7 +98,7 @@ export function useMic(opts: MicOptions) {
     const post = (g: Seg, fast: boolean) =>
       fetch("/api/transcribe" + (fast ? "?interim=1" : ""), { method: "POST", headers: { "Content-Type": g.mime }, body: new Blob(g.chunks, { type: g.mime }) })
         .then(r => r.json().catch(() => ({})).then(j => {
-          if (!r.ok) throw new Error(j.error || String(r.status));
+          if (!r.ok) throw new Error(friendlyError(j.error || "", r.status).message);
           return String(j.text || "").trim();
         }));
     const fail = (err: Error) => {

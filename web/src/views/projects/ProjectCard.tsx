@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useConfirm } from "../../components/Confirm";
 import { useApp } from "../../api/AppState";
 import type { Project } from "../../api/types";
 import { interviewStatusText } from "../../lib/interview";
@@ -30,6 +31,7 @@ export function ProjectCard({ project, onShowOnBoard, onOpenDoc }: {
   onOpenDoc: (name: string, which: "roadmap" | "report") => void;
 }) {
   const { state, act } = useApp();
+  const confirm = useConfirm();
   const [brief, setBrief] = useDraft(briefDrafts, project.name);
   const [conventions, setConventions] = useDraft(conventionsDrafts, project.name);
   const [interviewOpen, setInterviewOpen] = useState(false);
@@ -48,7 +50,7 @@ export function ProjectCard({ project, onShowOnBoard, onOpenDoc }: {
         </div>
         <div className="row">
           <button className="btn sm" onClick={() => onShowOnBoard(project.name)}>Panoda göster</button>
-          <button className="btn sm bad" onClick={() => { if (confirm(project.name + " listeden kaldırılsın mı? (klasör silinmez)")) void act("/api/project/delete", { name: project.name }, { quiet: true }); }}>Kaldır</button>
+          <button className="btn sm bad" onClick={async () => { if (await confirm({ title: "Projeyi kaldır", message: project.name + " listeden kaldırılsın mı? (klasör silinmez)", confirmLabel: "Kaldır", danger: true })) void act("/api/project/delete", { name: project.name }, { quiet: true }); }}>Kaldır</button>
         </div>
       </div>
       <div className="row">

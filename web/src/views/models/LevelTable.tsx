@@ -1,5 +1,7 @@
 import { Fragment, useState } from "react";
 import { useApp } from "../../api/AppState";
+import { Loading } from "../../components/Loading";
+import { useToast } from "../../components/Toast";
 import { useEngines } from "../../api/useEngines";
 import { Dialog } from "../../components/Dialog";
 import { LEVEL_NAMES } from "../../lib/board";
@@ -11,18 +13,19 @@ const LEVELS = [1, 2, 3, 4, 5, 6];
 
 export function LevelTable() {
   const { state, act } = useApp();
+  const toast = useToast();
   const { engines } = useEngines();
   const [skillsLevel, setSkillsLevel] = useState<number | null>(null);
-  if (!state) return null;
+  if (!state) return <Loading />;
 
   async function save(level: number, engine: string, model: string) {
     const r = await act("/api/settings", { team: { [String(level)]: { engine, model } } });
-    if (r?.warning) alert(r.warning);
+    if (r?.warning) toast(String(r.warning), { tone: "warn" });
   }
 
   async function saveFallback(level: number, slot: { engine: string; model: string } | null) {
     const r = await act("/api/settings", { fallback: { [String(level)]: slot } });
-    if (r?.warning) alert(r.warning);
+    if (r?.warning) toast(String(r.warning), { tone: "warn" });
   }
 
   return (
@@ -102,8 +105,9 @@ export function LevelTable() {
 
 function LevelSkillsDialog({ level, onClose }: { level: number; onClose: () => void }) {
   const { state, act } = useApp();
+  const toast = useToast();
   const [q, setQ] = useState("");
-  if (!state) return null;
+  if (!state) return <Loading />;
   const info = levelSkillInfo(state, level);
   const shown = matchSkills(state.skills, q).slice(0, 80);
   return (

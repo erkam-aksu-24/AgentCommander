@@ -1,0 +1,147 @@
+/**
+ * Automatic manager runs started by the dispatcher tick (settings.autoReview): review of tasks that reached `review`, and triage of
+ * `blocked` tasks. Each run takes the single manager slot; a failed manager run backs these off for a few minutes.
+ */
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { COLLAB_DIR, type Project, type Task, type Team } from "../store.js";
+import { addMessage } from "../chat.js";
+import { read, write } from "../db/tx.js";
+import { reviewPrompt, triagePrompt } from "../prompts.js";
+import { loadSkillsForManager } from "../skills.js";
+import { humanNotes, insertManagerRun, memoryNote } from "./common.js";
+import { afterManagerGit } from "./housekeeping.js";
+import { buildOrFail, executeManager } from "./manager-runner.js";
+import { managerBackingOff, reviewAttempts, withManagerSlot } from "./state.js";
+
+const TRIAGE_BATCH = 6; // blocked tasks the manager looks at in one run
+const TRIAGE_MAX = 3; // automatic diagnoses per task (each one may reopen it)
+
+/**
+ * One batch of eligible tasks from a single project: the project of the first eligible task (undefined when it has none or it no
+ * longer exists) and up to `max` eligible tasks of that same project.
+ */
+export function projectBatch(eligible: Task[], projects: Record<string, Project>, max: number): { proj: string | undefined; tasks: Task[] } {
+  const validProj = (name?: string) => (name && Object.hasOwn(projects, name) ? name : undefined);
+  const proj = validProj(eligible[0]!.project);
+  return { proj, tasks: eligible.filter(t => validProj(t.project) === proj).slice(0, max) };
+}
+
+/** Prompt scope of a batch: only its project and the teams of that project or of the batch's tasks (everything without a project). */
+export function batchScope(proj: string | undefined, tasks: Task[], projects: Record<string, Project>, teams: Record<string, Team>) {
+  return {
+    projects: proj ? { [proj]: projects[proj]! } : projects,
+    teams: proj ? Object.fromEntries(Object.entries(teams).filter(([n, t]) => t.project === proj || tasks.some(tk => tk.team === n))) : teams
+  };
+}
+
+export function maybeStartReview(): Promise<void> {
+  if (managerBackingOff()) return Promise.resolve();
+  return withManagerSlot(() => undefined, handOff => maybeStartReviewWithSlot(handOff));
+}
+
+async function maybeStartReviewWithSlot(handOff: () => () => void) {
+  const snap = await read(st => {
+    const settings = st.settings.get();
+    if (!settings.autoReview) return null;
+    const eligible = st.tasks.list({ status: "review" }).filter(t => (reviewAttempts.get(t.id) ?? 0) < 2);
+    if (!eligible.length) return null;
+    const projects = st.projects.all();
+    const { proj, tasks } = projectBatch(eligible, projects, 8);
+    return {
+      settings,
+      proj,
+      tasks,
+      projects,
+      teams: st.teams.all(),
+      skills: st.skills.all(),
+      notes: humanNotes(st, proj),
+      memory: memoryNote(st, proj)
+    };
+  });
+  if (!snap) return;
+  const { settings, proj, tasks, projects, teams, notes, memory } = snap;
+  const projDir = proj ? projects[proj]!.path : undefined;
+  let cwd = COLLAB_DIR;
+  if (projDir) { try { await fs.access(projDir); cwd = projDir; } catch { /* missing */ } }
+  const dirs = [...new Set([...(projDir && cwd === projDir ? [projDir] : []), path.join(COLLAB_DIR, "worktrees")])];
+  const run = await write("manager", "manager", st => insertManagerRun(st, { kind: "review", taskId: tasks[0]!.id, project: proj, workdir: cwd }));
+  const ids = tasks.map(t => t.id);
+  const scope = batchScope(proj, tasks, projects, teams);
+  const prompt = await buildOrFail(run.id, async () => reviewPrompt(tasks, settings, scope.projects, notes, await loadSkillsForManager(snap), scope.teams, memory));
+  void executeManager("review", prompt, run.id, cwd, [...dirs.filter(d => d !== cwd), ...(Object.keys(scope.teams).length ? [path.join(COLLAB_DIR, "bridges")] : [])], run.manager, settings.managerCommands, async () => {
+    const after = await read(st => new Map(ids.map(id => [id, st.tasks.get(id)] as const)));
+    for (const id of ids) if (after.get(id)?.status === "review") reviewAttempts.set(id, (reviewAttempts.get(id) ?? 0) + 1);
+    const stuck = ids.filter(id => (reviewAttempts.get(id) ?? 0) >= 2 && after.get(id)?.status === "review");
+    if (stuck.length) await write("manager", "manager", st => {
+      const byProj = new Map<string | null, number[]>();
+      for (const id of stuck) {
+        const tp = after.get(id)?.project;
+        const key = tp && st.projects.get(tp) ? tp : null;
+        const group = byProj.get(key) ?? [];
+        group.push(id);
+        byProj.set(key, group);
+      }
+      for (const [p, group] of byProj) {
+        addMessage(st, { from: "manager", to: "all", ...(p ? { project: p } : {}), text: `Otomatik inceleme #${group.join(", #")} için sonuç üretemedi; lütfen elle bakın.` });
+      }
+    });
+    await afterManagerGit(proj);
+  }, proj, handOff());
+}
+
+/** The manager looks at blocked tasks, finds out why they stopped and reopens them with a fix (or leaves them with a clear note). */
+export function maybeStartTriage(): Promise<void> {
+  if (managerBackingOff()) return Promise.resolve();
+  return withManagerSlot(() => undefined, handOff => maybeStartTriageWithSlot(handOff));
+}
+
+async function maybeStartTriageWithSlot(handOff: () => () => void) {
+  const snap = await read(st => {
+    const settings = st.settings.get();
+    if (!settings.autoReview) return null; // same switch as the automatic review
+    const eligible = st.tasks.list({ status: "blocked" }).filter(t => (t.triages ?? 0) < TRIAGE_MAX && (t.triagedLog ?? -1) !== t.log.length);
+    if (!eligible.length) return null;
+    const projects = st.projects.all();
+    const { proj, tasks } = projectBatch(eligible, projects, TRIAGE_BATCH);
+    const items = tasks.map(t => ({ task: t, lastOut: st.runs.lastWorkerOutput(t.id)?.output ?? "" }));
+    return {
+      settings,
+      proj,
+      tasks,
+      items,
+      projects,
+      teams: st.teams.all(),
+      memory: memoryNote(st, proj)
+    };
+  });
+  if (!snap) return;
+  const { settings, proj, tasks, items, projects, teams, memory } = snap;
+  const ids = tasks.map(t => t.id);
+  const projsAll = proj ? [projects[proj]!] : [];
+  // a deleted project folder cannot be a working directory (spawn would fail with ENOENT); keep only folders that exist
+  const projs: Project[] = [];
+  for (const p of projsAll) { try { await fs.access(p.path); projs.push(p); } catch { /* missing */ } }
+  const cwd = projs.length === 1 ? projs[0]!.path : COLLAB_DIR;
+  const dirs = [...new Set([...projs.map(p => p.path), COLLAB_DIR])].filter(d => d !== cwd);
+  const run = await write("manager", "manager", st => {
+    const r = insertManagerRun(st, { kind: "triage", taskId: ids[0]!, project: proj, workdir: cwd });
+    for (const id of ids) {
+      const t = st.tasks.get(id);
+      if (t) st.tasks.update(id, { triages: (t.triages ?? 0) + 1, triagedLog: t.log.length });
+    }
+    return r;
+  });
+  const scope = batchScope(proj, tasks, projects, teams);
+  const prompt = await buildOrFail(run.id, async () => triagePrompt(items, settings, scope.projects, scope.teams, memory));
+  void executeManager("triage", prompt, run.id, cwd, dirs, run.manager, settings.managerCommands, async () => {
+    // the manager's own notes are log entries too: remember the length AFTER this run so they do not trigger another diagnosis
+    await write("manager", "manager", st => {
+      for (const id of ids) {
+        const t = st.tasks.get(id);
+        if (t) st.tasks.update(id, { triagedLog: t.log.length });
+      }
+    }).catch(() => undefined);
+    await afterManagerGit(proj);
+  }, proj, handOff());
+}

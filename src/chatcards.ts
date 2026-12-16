@@ -3,7 +3,8 @@ import path from "node:path";
 import type { ChatCard, ChatProjectCard, ChatQuestionsCard, InterviewAnswer, InterviewQuestion } from "./store.js";
 import { MAX_BRIEF, MAX_CONVENTIONS, MAX_DOC, normalizeDraftTeams, parseQuestions } from "./interview.js";
 
-export const PROJECT_RE = /^[\w. -]{1,60}$/;
+/** 1-60 letters, digits, spaces, . _ -; not only dots and spaces ("." / ".." would point the project's inbox folder elsewhere). */
+export const PROJECT_RE = /^(?![. ]+$)[\w. -]{1,60}$/;
 
 type Result<T> = { ok: true; card: T } | { ok: false; reason: string };
 
@@ -23,7 +24,7 @@ export function projectCard(
   raw: Record<string, unknown>, skillNames: ReadonlySet<string>, isAbsolute: (p: string) => boolean = path.isAbsolute
 ): Result<ChatProjectCard> {
   const name = str(raw.name, 60);
-  if (!PROJECT_RE.test(name)) return { ok: false, reason: "name: 1-60 letters, digits, spaces, . _ -" };
+  if (!PROJECT_RE.test(name)) return { ok: false, reason: "name: 1-60 letters, digits, spaces, . _ - (not only dots)" };
   const dir = str(raw.path, 400);
   if (!dir || !isAbsolute(dir)) return { ok: false, reason: "path must be an absolute folder path" };
   const brief = str(raw.brief, MAX_BRIEF);

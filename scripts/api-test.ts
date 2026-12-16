@@ -7,12 +7,14 @@
  */
 import { strict as assert } from "node:assert";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import http, { type IncomingHttpHeaders } from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { Client } from "@modelcontextprotocol/client";
+import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { openSql } from "../src/db/sql/store.js";
 import type { ChatCard } from "../src/store.js";
 
@@ -382,6 +384,33 @@ try {
   await test("G11", async () => {
     const r = await req("GET", "/api/state", { noHost: true });
     assertPlain(r, 403, "bad host", "G11");
+  });
+
+  // Security headers (H1): no other site may frame the panel; the error handler's responses carry the same headers.
+  await test("H1", async () => {
+    for (const [method, p] of [["GET", "/"], ["GET", "/api/state"], ["GET", "/nope"], ["POST", "/api/nope"]] as const) {
+      const r = await req(method, p, method === "POST" ? { json: {} } : undefined);
+      assert.equal(r.headers["x-frame-options"], "DENY", `H1 ${method} ${p}: x-frame-options`);
+      assert.ok(String(r.headers["content-security-policy"]).includes("frame-ancestors 'none'"), `H1 ${method} ${p}: csp`);
+    }
+    const bad = await req("GET", "/api/state", { headers: { Host: "evil:1" } });
+    assert.equal(bad.headers["x-frame-options"], "DENY", "H1 guard responses carry the headers too");
+  });
+
+  // Fetch-metadata guard (H2): cross-site and same-site (another port, e.g. the preview server) requests to /api are refused.
+  await test("H2", async () => {
+    for (const site of ["cross-site", "same-site"]) {
+      const g = await req("GET", "/api/models?refresh=1", { headers: { "Sec-Fetch-Site": site } });
+      assertPlain(g, 403, "cross-site request", `H2 GET ${site}`);
+      const p = await req("POST", "/api/task", { headers: { "Sec-Fetch-Site": site }, json: { title: "x" } });
+      assertPlain(p, 403, "cross-site request", `H2 POST ${site}`);
+    }
+    for (const site of ["same-origin", "none"]) {
+      const r = await req("GET", "/api/state", { headers: { "Sec-Fetch-Site": site } });
+      assert.equal(r.status, 200, `H2 ${site} is allowed`);
+    }
+    const page = await req("GET", "/", { headers: { "Sec-Fetch-Site": "cross-site" } });
+    assert.equal(page.status, 200, "H2 only /api is guarded (a link from another site still opens the panel)");
   });
 
   // Web routes (W1–W6)
@@ -838,7 +867,12 @@ try {
   await test("J1", async () => {
     const r1 = await post("/api/project", { name: "/", path: projDir });
     assert.equal(r1.status, 400);
-    assert.deepEqual(r1.json, { error: "Proje adı: harf, rakam, boşluk, . _ -" });
+    assert.deepEqual(r1.json, { error: "Proje adı: harf, rakam, boşluk, . _ - (yalnızca noktadan oluşamaz)" });
+
+    for (const name of [".", "..", "...", ". ."]) {
+      const rd = await post("/api/project", { name, path: projDir });
+      assert.equal(rd.status, 400, `J1 project name ${JSON.stringify(name)} is refused`);
+    }
 
     const r2 = await post("/api/project", { name: "p1", path: path.join(projDir, "yok") });
     assert.equal(r2.status, 400);
@@ -1198,6 +1232,77 @@ try {
     const sFail = await post("/api/engines/fake-setup-fail/manager-setup", {});
     assert.equal(sFail.status, 500);
     assert.deepEqual(sFail.json, { error: "Üst ajan bağlantısı kurulamadı" });
+  });
+
+  // Approval gate (A1): in permission mode "full", tasks from workers and from automatic manager runs (review/triage) wait for a human.
+  await test("A1", async () => {
+    const connect = async (agent: string, role: string, extra: Record<string, string> = {}) => {
+      const c = new Client({ name: "api-" + agent, version: "1.0.0" });
+      await c.connect(new StdioClientTransport({
+        command: process.execPath, args: [path.join(ROOT, "dist", "index.js")],
+        env: { ...getDefaultEnvironment(), COLLAB_DIR: srv.dir, AGENT_NAME: agent, ROLE: role, ...extra },
+        stderr: "ignore"
+      }));
+      return c;
+    };
+    const create = async (c: Client, title: string) => {
+      const r = await c.callTool({ name: "collab_create_task", arguments: { title } });
+      return { isError: !!r.isError, text: (r.content as { text: string }[])[0]!.text };
+    };
+    const task = async (title: string) => ((await get("/api/state")).json.tasks as { id: number; title: string; needsApproval?: boolean; log: { note: string }[] }[]).find(t => t.title === title)!;
+    const before = (await get("/api/state")).json.settings.permission;
+    const worker = await connect("w-a1", "worker");
+    const review = await connect("manager", "manager", { COLLAB_RUN: "review" });
+    const plan = await connect("manager", "manager", { COLLAB_RUN: "plan" });
+    try {
+      assert.equal((await create(worker, "A1 sandbox")).isError, false);
+      assert.equal((await task("A1 sandbox")).needsApproval, undefined, "A1 outside full mode nothing is gated");
+      assert.deepEqual((await post("/api/settings", { permission: "full" })).json, { ok: true });
+      const w = await create(worker, "A1 worker");
+      assert.ok(w.text.includes("awaiting approval"), "A1 the agent is told the task waits: " + w.text);
+      assert.equal((await task("A1 worker")).needsApproval, true);
+      await create(review, "A1 review");
+      assert.equal((await task("A1 review")).needsApproval, true, "A1 an automatic review run is gated");
+      await create(plan, "A1 plan");
+      assert.equal((await task("A1 plan")).needsApproval, undefined, "A1 a user-started plan run is not gated");
+      const id = (await task("A1 worker")).id;
+      const ok = await post(`/api/task/${id}/approve`, {});
+      assert.deepEqual(ok.json, { ok: true });
+      const approved = await task("A1 worker");
+      assert.equal(approved.needsApproval, undefined);
+      assert.ok(approved.log.some(l => l.note.startsWith("Onaylandı")));
+      assert.equal((await post("/api/task/99999/approve", {})).status, 404);
+      // fan-out cap: at most 20 agent-created tasks wait for approval at once
+      let refused = "";
+      for (let i = 0; i < 25 && !refused; i++) { const r = await create(worker, "A1 fan " + i); if (r.isError) refused = r.text; }
+      assert.ok(refused.includes("wait for the user's approval"), "A1 fan-out is capped");
+    } finally {
+      await Promise.all([worker.close(), review.close(), plan.close()]);
+      await post("/api/settings", { permission: before });
+    }
+  });
+
+  // Preview files (P1): symlinks out of the folder and dot-files are never served.
+  await test("P1", async () => {
+    const { staticFile } = await import(pathToFileURL(path.join(ROOT, "dist", "changes.js")).href) as typeof import("../src/changes.js");
+    const base = mkdtempSync(path.join(os.tmpdir(), "prev-"));
+    try {
+      const site = path.join(base, "site"), outside = path.join(base, "secret");
+      mkdirSync(site); mkdirSync(outside);
+      writeFileSync(path.join(site, "index.html"), "<h1>ok</h1>");
+      writeFileSync(path.join(site, ".env"), "KEY=1");
+      writeFileSync(path.join(outside, "s.txt"), "secret");
+      // A file symlink needs symlink rights on Windows; a directory junction does not. Try each on its own.
+      let fileLinked = true, dirLinked = true;
+      try { symlinkSync(path.join(outside, "s.txt"), path.join(site, "leak.txt")); } catch { fileLinked = false; }
+      try { symlinkSync(outside, path.join(site, "dir"), "junction"); } catch { dirLinked = false; }
+      assert.equal((await staticFile(site, "/index.html")).status, 200);
+      assert.equal((await staticFile(site, "/.env")).status, 403, "P1 .env is refused");
+      assert.equal((await staticFile(site, "/%2eenv")).status, 403, "P1 encoded dot-file is refused");
+      assert.equal((await staticFile(site, "/.git/config")).status, 403);
+      if (fileLinked) assert.equal((await staticFile(site, "/leak.txt")).status, 403, "P1 file symlink escape is refused");
+      if (dirLinked) assert.equal((await staticFile(site, "/dir/s.txt")).status, 403, "P1 directory symlink escape is refused");
+    } finally { rmSync(base, { recursive: true, force: true }); }
   });
 
   // Usage (U1): per-engine summary and the daily soft limits in settings

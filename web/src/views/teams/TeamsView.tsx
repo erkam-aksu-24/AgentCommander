@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Loading } from "../../components/Loading";
 import { useApp } from "../../api/AppState";
 import type { Team } from "../../api/types";
 import { Dialog } from "../../components/Dialog";
@@ -21,7 +22,7 @@ export function TeamsView() {
     if (bridge && (!state.teams[bridge.a] || !state.teams[bridge.b])) setBridge(null);
   }, [state, editing, bridge]);
 
-  if (!state) return null;
+  if (!state) return <Loading />;
   const teams = Object.keys(state.teams).sort().map(n => state.teams[n]!); // code-unit order, like the old UI
   const bridges = teamBridges(state);
   return (

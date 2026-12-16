@@ -91,7 +91,7 @@ it("message cards round-trip and can be updated", async b => {
 it("optional fields without a value are absent", async b => {
   await w(b, st => { st.tasks.insert(newTask("A")); st.runs.insert(newRun(1)); st.messages.insert(newMsg()); });
   await b.read(st => {
-    for (const k of ["project", "priority", "level", "model", "dependsOn", "skills", "team", "attemptsSince", "triages", "triagedLog"])
+    for (const k of ["project", "priority", "level", "model", "dependsOn", "skills", "team", "attemptsSince", "triages", "triagedLog", "needsApproval"])
       assert.equal(k in st.tasks.get(1)!, false, "task." + k);
     for (const k of ["endedAt", "branch", "pid", "engine", "project", "stopped", "baseCommit"]) assert.equal(k in st.runs.get(1)!, false, "run." + k);
     for (const k of ["project", "kind"]) assert.equal(k in st.messages.query()[0]!, false, "message." + k);
@@ -106,6 +106,17 @@ it("put keeps insertion order; delete then put appends", async b => {
   await b.read(st => { assert.deepEqual(Object.keys(st.teams.all()), ["b", "a", "c"]); assert.deepEqual(st.teams.get("b")!.skills, ["x"]); });
   await w(b, st => { st.teams.delete("b"); st.teams.put("b", { name: "b", skills: [], startAfter: [], talksTo: [], createdAt: T0 }); });
   await b.read(st => assert.deepEqual(Object.keys(st.teams.all()), ["a", "c", "b"]));
+});
+
+it("needsApproval round-trips and is cleared by undefined", async b => {
+  const t = await w(b, st => st.tasks.insert(newTask("gated", { needsApproval: true })));
+  assert.equal(t.needsApproval, true);
+  assert.equal("needsApproval" in (await w(b, st => st.tasks.insert(newTask("open")))), false);
+  const cleared = await w(b, st => st.tasks.update(t.id, { needsApproval: undefined }));
+  assert.equal("needsApproval" in cleared!, false);
+  await b.read(st => { assert.equal("needsApproval" in st.tasks.get(t.id)!, false); });
+  await w(b, st => st.tasks.update(t.id, { needsApproval: true }));
+  await b.read(st => { assert.equal(st.tasks.get(t.id)!.needsApproval, true); });
 });
 
 it("task log keeps order; delete task cleans dependsOn", async b => {

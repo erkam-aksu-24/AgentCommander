@@ -25,3 +25,4 @@ logs/
 *.swp
 .DS_Store
 Thumbs.db
+coverage/

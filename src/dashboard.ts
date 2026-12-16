@@ -9,10 +9,10 @@
  */
 import http from "node:http";
 import { RequestError, getRequestListener } from "@hono/node-server";
-import { createApp } from "./http/app.js";
+import { SECURITY_HEADERS, createApp } from "./http/app.js";
 import { PORT, PREVIEW_PORT, viewer, preview } from "./http/runtime.js";
 import { COLLAB_DIR } from "./store.js";
-import { startDispatcher, activeRunCount, setHoldNewWork } from "./dispatcher.js";
+import { startDispatcher, activeRunCount, setHoldNewWork, stopAll } from "./dispatcher.js";
 import { sttStop } from "./stt.js";
 import { staticFile } from "./changes.js";
 import { hasMessages, readChatLines, restoreProjectChat } from "./chat.js";
@@ -107,13 +107,16 @@ setInterval(() => {
   if (goneAt && Date.now() - goneAt >= VIEWER_EXIT_GRACE_MS && activeRunCount() === 0) shutdownNow("panel closed, no running jobs");
 }, 3000).unref();
 
-const errorHandler = (err: unknown): Response =>
-  err instanceof RequestError
-    ? new Response("bad host", { status: 403, headers: { "Content-Type": "text/plain", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } })
-    : new Response(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }), {
-        status: 500,
-        headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
-      });
+// Responses made outside the Hono middleware chain carry the same security headers; a 500 never echoes the error text.
+const errorHandler = (err: unknown): Response => {
+  if (err instanceof RequestError)
+    return new Response("bad host", { status: 403, headers: { "Content-Type": "text/plain", "Cache-Control": "no-store", ...SECURITY_HEADERS } });
+  console.error("Request failed:", err instanceof Error ? err.stack ?? err.message : String(err));
+  return new Response(JSON.stringify({ error: "Sunucu hatası (ayrıntı sunucu günlüğünde)." }), {
+    status: 500,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...SECURITY_HEADERS }
+  });
+};
 
 const server = http.createServer({ requireHostHeader: false }, getRequestListener(createApp().fetch, { errorHandler }));
 
@@ -144,6 +147,7 @@ server.listen(PORT, "127.0.0.1", async () => {
 });
 server.on("error", e => { console.error("Dashboard server error:", (e as Error).message); process.exit(1); });
 
-// Dev servers started from the live view are child processes of this server: do not leave them running when it exits.
-process.on("exit", () => stopAllDev());
-for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => { stopAllDev(); process.exit(0); });
+// Dev servers and engine runs are child processes of this server (engines run in their own process group on POSIX, so a terminal
+// Ctrl+C does not reach them): do not leave them running when it exits. Synchronous kills: an async taskkill would never run here.
+process.on("exit", () => { stopAll(true); stopAllDev(); });
+for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => { stopAll(true); stopAllDev(); process.exit(0); });

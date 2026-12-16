@@ -18,14 +18,13 @@ export function TopDock({ view, onView, onNewProject }: Props) {
       <button type="button" className="newproj" onClick={onNewProject}>
         <img src="/assets/plus-dark.svg" alt="" width={10} height={10} />Yeni proje ekle
       </button>
-      <nav className="tabs" aria-label="Ana sekmeler">
-        <div className="tablist" role="tablist">
+      <nav className="tabs" aria-label="Ana gezinme">
+        <div className="tablist">
           {VIEWS.map(v => (
             <button
               key={v.id}
               type="button"
-              role="tab"
-              aria-selected={v.id === view}
+              aria-current={v.id === view ? "page" : undefined}
               className={"tab" + (v.id === view ? " on" : "")}
               onClick={() => onView(v.id)}
             >

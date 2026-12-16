@@ -20,12 +20,12 @@ export function ChangesPane({ changes }: { changes: LiveChanges }) {
               {files.map(f => {
                 const t = fileTag(f.status);
                 return (
-                  <div key={f.path} className={"wfile" + (f.path === file ? " sel" : "")} title={f.path} onClick={() => selectFile(f.path)}>
+                  <button key={f.path} type="button" className={"wfile" + (f.path === file ? " sel" : "")} title={f.path} aria-pressed={f.path === file} onClick={() => selectFile(f.path)}>
                     <span className={"st " + t.cls}>{t.tag}</span>
                     <span className="nm">{f.path}</span>
                     <span className="pl">{f.add ? "+" + f.add : ""}</span>
                     <span className="mi">{f.del ? "\u2212" + f.del : ""}</span>
-                  </div>
+                  </button>
                 );
               })}
             </>

@@ -1,4 +1,4 @@
-# Ajan Komuta Merkezi (collab-workspace-mcp-server)
+# Ajan Komuta Merkezi (AgentCommander)
 
 [![CI](https://github.com/erkam-aksu-24/AgentCommander/actions/workflows/ci.yml/badge.svg)](https://github.com/erkam-aksu-24/AgentCommander/actions/workflows/ci.yml)
 
@@ -24,7 +24,7 @@ Antigravity, Codex ve OpenCode model listesi aracın kendisinden çekilir; seçi
 ```
 Siz ──► Projeler: klasör + brief + PDF/MD ──► [Planla]
                                               │
-                    üst ajan (seçilen motor, MCP bağlı): okur → .collab/ROADMAP.md → görevler (seviye 1–6, bağımlılık)
+                    üst ajan (seçilen motor, MCP bağlı): okur → .agentcommander/ROADMAP.md → görevler (seviye 1–6, bağımlılık)
                                               │
               dağıtıcı: seviye → motor+model (seviye tablosu) ──► claude / agy / codex / opencode   (ayrı git worktree)
                                               │
@@ -47,7 +47,7 @@ Sunucuyu durdurmak için sol alttaki dişli simgesi. Günlükler: `%USERPROFILE%
 ## Kullanım
 1. **Modeller** sekmesi: motorları bağlayın; her zorluk seviyesi (1 çok basit … 6 en zor) için motor (Claude, Antigravity, Codex, OpenCode) ve model seçin; üst ajanın motorunu ve modelini, paralel işçi sayısını, izin modunu ayarlayın.
 2. **Projeler** sekmesi: klasörü ekleyin, ne istediğinizi yazın, PDF/MD gereksinimleri yükleyin (klasördeki `.md`/`.pdf` dosyaları da otomatik okunur) → **Planla**.
-   Yol haritası `<proje>\.collab\ROADMAP.md` olarak yazılır ve panelde açılır; görevler Pano'ya düşer.
+   Yol haritası `<proje>\.agentcommander\ROADMAP.md` olarak yazılır (eski projelerdeki `.collab\` klasörü yedek olarak okunmaya devam eder) ve panelde açılır; görevler Pano'ya düşer.
 3. **Pano**: görevler seviyeye göre otomatik çalışır; kartlara tıklayınca geçmiş ve ajan çıktısı görünür.
 4. **⏸ Duraklat** (üst çubuk): yeni iş, inceleme ve plan başlamaz. Çalışan iş varsa sorar: *bitsinler* (önerilen) ya da *şimdi durdur* (yarım işler yapılacaklara döner, başarısız deneme sayılmaz). **▶ Devam et** her şeyi kaldığı yerden sürdürür. Durum kaydedilir; pencereyi kapatmak veya sunucuyu yeniden başlatmak duraklamayı bozmaz.
 
@@ -65,10 +65,12 @@ Varsayılan eşleme (krediler tek tarafta bitmesin diye karışık): 1→`agy` H
 | Tam izin | Her şey sormadan onaylanır — tehlikeli, yalnızca güvendiğiniz projelerde |
 
 ## Güvenceler
-- Her görev **en fazla 3 kez** denenir; sonra "Engelli" olur (maliyet döngüsü olmaz). Otomatik inceleme bir görevde en fazla 2 kez sonuçsuz kalabilir.
+- Her görev **en fazla 3 kez** denenir; sonra "Engelli" olur (maliyet döngüsü olmaz). İşçi hataları otomatik olarak yeniden denenir ve görev kartında "Deneme n/3" olarak görünür; zaman aşımının kendi mesajı vardır. Otomatik inceleme bir görevde en fazla 2 kez sonuçsuz kalabilir.
+- **Onay kapısı:** "Tam izin" modunda, işçi ajanların veya otomatik inceleme/triyaj çalıştırmalarının oluşturduğu görevler bir insan onaylayana kadar bekler. Görev kartındaki **"Çalıştırmayı onayla"** düğmesi (veya `POST /api/task/:id/approve`) görevi başlatır; en fazla 20 görev beklemede tutulur. Kendi başlattığınız plan ve sohbet çalıştırmalarının görevleri beklemeden çalışır.
 - Git projelerinde her görev kendi worktree/dalında (`collab/…`) çalışır; ana klasöre dokunmaz. Üst ajan onaylayınca birleştirir.
+- Biten worktree'ler ve birleştirilmiş `collab/*` dalları otomatik temizlenir. Dalı henüz birleştirilmemiş "done" görevlere uyarı notu eklenir.
 - Üst ajan her seferinde tek çalışır; işçi sayısı sınırlıdır; her çalıştırmada 15 dk zaman aşımı vardır.
-- Panel yalnızca `127.0.0.1`'e bağlanır; host/origin denetimi vardır. Proje yolları uzun biçime çevrilir (Windows 8.3 kısa adları Claude'un izin denetimini tetikler).
+- Panel yalnızca `127.0.0.1`'e bağlanır; host/origin denetimi vardır; panel bir `iframe` içine alınamaz ve `/api`'ye yapılan siteler arası (cross-site) istekler reddedilir. Proje yolları uzun biçime çevrilir (Windows 8.3 kısa adları Claude'un izin denetimini tetikler).
 - **Maliyet:** her çalıştırma kendi motorunun hesabından harcar: `claude` Claude kullanım hakkınızdan, `agy` Antigravity kotanızdan,
   `codex` OpenAI/ChatGPT hesabınızdan, `opencode` OpenCode'da bağlı sağlayıcıdan. Üst ajan da seçtiğiniz motorun hesabını kullanır.
 
@@ -98,22 +100,45 @@ Geri dönmek gerekirse `npm run export-state -- <dosya>` veritabanını tekrar `
 
 ## Geliştirme
 ```bash
-npm run build      # panel (Vite) + sunucu (tsc)
-npm test           # birim testleri (vitest)
-npm run test:db    # durum deposu sözleşmesi, yarış ve taşıma testleri
-npm run test:api   # HTTP API uçtan uca testleri (önce build)
-npm run smoke      # çok süreçli duman testi (önce build, yalnızca Windows)
-npm run dashboard  # terminalden başlatma
+npm run build         # panel (Vite) + sunucu (tsc)
+npm run dev:web       # yalnızca panel için Vite geliştirme sunucusu
+npm run lint          # ESLint (src, web/src, scripts, test)
+npm test              # birim testleri (vitest: panel + sunucu)
+npm run test:unit:web    # yalnızca panel birim testleri
+npm run test:unit:server # yalnızca sunucu birim testleri (test/server)
+npm run coverage      # vitest kapsama özeti (v8, metin)
+npm run test:dispatcher # dağıtıcı testleri (üst ajan yuvası, yeniden deneme, worktree temizliği, süreç ağacı)
+npm run test:db       # durum deposu sözleşmesi, yarış ve taşıma testleri
+npm run test:api      # HTTP API uçtan uca testleri (önce build)
+npm run test:failover # otomatik motor yedeğine geçiş testleri
+npm run test:devserver # statik çıktı önizleme sunucusu testleri
+npm run smoke         # çok süreçli duman testi (önce build, yalnızca Windows)
+npm run dashboard     # terminalden başlatma
+npm run export-state -- <dosya>  # state.db'yi state.json olarak dışa aktarır
 ```
-**CI:** `.github/workflows/ci.yml` her push (main) ve pull request'te Node 24 ile Windows ve Ubuntu üzerinde build, vitest,
-`test:db` ve `test:api` çalıştırır; duman testi Windows yol kurallarını sınadığı için yalnızca Windows'ta çalışır.
+**CI:** `.github/workflows/ci.yml` her push (main) ve pull request'te Node 24 ile Windows ve Ubuntu üzerinde build, lint, `npm audit`,
+vitest, `test:db`, `test:api`, `test:devserver`, `test:failover` ve `test:dispatcher` çalıştırır; kapsama özeti yalnızca Ubuntu'da üretilir; duman testi Windows yol kurallarını sınadığı için yalnızca Windows'ta çalışır.
+Bağımlılıklar Dependabot ile haftalık güncellenir.
 
-Ortam değişkenleri: `PORT`, `PREVIEW_PORT`, `COLLAB_DIR`, `DISPLAY_NAME`, `HUMAN_NAME`, `CLAUDE_PATH`, `AGY_PATH`, `CODEX_PATH`, `OPENCODE_PATH`, `STT_PYTHON`.
+### Ortam değişkenleri
+Hepsi isteğe bağlıdır; örnek için `.env.example` dosyasına bakın (uygulama `.env` okumaz, değerleri kabukta/ortamda tanımlayın).
+
+| Değişken | Anlamı |
+|---|---|
+| `PORT` | Panel portu (varsayılan 4777; yalnızca 127.0.0.1) |
+| `PREVIEW_PORT` | Statik çıktı önizleme portu (varsayılan `PORT+1`) |
+| `COLLAB_DIR` | Durum klasörü (`state.db`); varsayılan `~/.collab-workspace` |
+| `DISPLAY_NAME`, `HUMAN_NAME` | Panelde görünen ad ve insan kullanıcının ajanlara görünen kimliği |
+| `CLAUDE_PATH`, `AGY_PATH`, `CODEX_PATH`, `OPENCODE_PATH` | Motor çalıştırılabilir dosyası PATH'te değilse yolu |
+| `STT_PYTHON` | Sesli komut için kullanılacak Python (varsayılan `stt/.venv`) |
+| `CONTEXT7_API_KEY` | Context7 belge araması için isteğe bağlı API anahtarı |
+| `AGENT_NAME`, `ROLE`, `COLLAB_PROJECT`, `COLLAB_CHAT` | MCP sunucusu (`dist/index.js`): ajan adı, rol (`manager`/`worker`/`peer`), varsayılan proje, sohbet modu (`1`). Uygulamanın başlattığı ajanlar için otomatik ayarlanır |
+| `COLLAB_FAKE_ENGINES` | **Yalnızca test:** `1` ise gerçek motorlar yerine sahte motorlar kullanılır |
 
 ## Bilinen sınırlar
 - Aynı makinede çalışır; sunucu kapalıyken hiçbir şey çalışmaz.
 - Windows için tasarlanmıştır (başlatıcı PowerShell/VBS); diğer sistemlerde yalnızca geliştirme ve testler denenmiştir.
 - Motorlar istemleri komut satırından alır (≈28K karakter); çok uzun görev açıklamaları kırpılır.
-- Bir motorun kotası dolduğunda (429) görev başka motora otomatik geçmez, "Engelli" olur; seviyeyi elle başka motora atayın.
+- Kota/giriş hatasında (429, kullanım limiti, giriş yok) otomatik yedek motora geçiş yalnızca seviyeye bir **yedek** (Modeller sekmesi) atanmışsa ve yedek farklı bir hesap/kota kullanıyorsa çalışır; motor 30 dk "tükenmiş" sayılır (bellekte tutulur, yeniden başlatınca sıfırlanır). Yedek yoksa ya da o da tükenmişse görev "Engelli" olur.
 - Git olmayan projelerde paralel görevler aynı klasöre yazar; bağımlılıkları doğru kurun ya da `git init` yapın.
 - Modellerin maliyet/kota farkını uygulama bilmez; varsayılan eşleme model adlarına göre bir tahmindir.

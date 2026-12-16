@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../../api/AppState";
 import { useModels } from "../../api/useModels";
+import { useConfirm } from "../../components/Confirm";
 import { useToast } from "../../components/Toast";
 import { LEVEL_NAMES, PRIORITY_LABELS, STATUSES, applyDraftBody, isTaskRunning, liveWorkerRun, priorityOf, taskCode, waitingDeps, type Priority, type TaskDraft } from "../../lib/board";
 import { who } from "../../lib/derive";
@@ -14,6 +15,7 @@ let keptDraft: TaskDraft | null = null;
 export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClose: () => void; onWatch: (taskId: number) => void }) {
   const { state: s, act } = useApp();
   const toast = useToast();
+  const confirm = useConfirm();
   const models = useModels();
   const runId = s ? liveWorkerRun(s, taskId)?.id : undefined;
   const [draft, setDraftState] = useState<TaskDraft | null>(() => {
@@ -69,7 +71,7 @@ export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClo
   };
   // Close first so the dialog never flashes "Görev bulunamadı." after the refresh.
   const remove = async () => {
-    if (!confirm(taskCode(t.id) + " silinsin mi? Bu geri alınamaz." + (live ? " Çalışan ajan durdurulur." : ""))) return;
+    if (!await confirm({ title: "Görevi sil", message: taskCode(t.id) + " silinsin mi? Bu geri alınamaz." + (live ? " Çalışan ajan durdurulur." : ""), confirmLabel: "Sil", danger: true })) return;
     onClose();
     if (await act("/api/task/delete", { id: t.id }, { quiet: true })) toast("Görev silindi");
   };
@@ -81,6 +83,12 @@ export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClo
         Durum: <b>{stName}</b> · Atanan: <b>{t.assignee || "—"}</b> · Proje: <b>{t.project || "—"}</b> · Takım: <b>{t.team || "—"}</b> · Oluşturan: <b>{who(s, t.createdBy)}</b>
         {t.dependsOn && t.dependsOn.length > 0 && <> · Bağımlı: <b>{"#" + t.dependsOn.join(", #")}</b>{waitingDeps(s, t).length ? " (bekliyor)" : " (hazır)"}</>}
       </div>
+      {t.needsApproval && t.status !== "done" && (
+        <div className="meta tdlg-live">
+          Bu görevi bir ajan Tam izin modunda oluşturdu ya da değiştirdi; siz onaylayana kadar otomatik çalışmaz. Açıklamayı okuyup onaylayın.{" "}
+          <button className="btn sm ok" onClick={() => void act("/api/task/" + t.id + "/approve", {}, { quiet: true })}>Çalıştırmayı onayla</button>
+        </div>
+      )}
       {t.description && <pre>{t.description}</pre>}
       <TaskSkills task={t} />
       <TaskDeps task={t} />

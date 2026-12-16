@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { friendlyError } from "../../lib/errors";
+import { useConfirm } from "../../components/Confirm";
 import { useApp } from "../../api/AppState";
 import type { DraftTeam, Interview, InterviewDraft as InterviewDraftData, Project } from "../../api/types";
 import { useToast } from "../../components/Toast";
@@ -27,6 +29,7 @@ export function InterviewDraft({ project, iv, onCancel, onClose, onApplied }: {
 }) {
   const { state, refresh } = useApp();
   const toast = useToast();
+  const confirm = useConfirm();
   const [, bump] = useState(0);
   const [busy, setBusy] = useState(false);
 
@@ -65,11 +68,12 @@ export function InterviewDraft({ project, iv, onCancel, onClose, onApplied }: {
       let { r, j } = await sendApply();
       if (r.status === 409) {
         const msg = typeof j.error === "string" && j.error ? j.error : "Dosyalar veya takımlar zaten var";
-        if (!confirm(msg + ". Üzerlerine yazılsın mı?")) return;
+        if (!await confirm({ title: "Üzerine yazılsın mı?", message: msg + ". Üzerlerine yazılsın mı?", confirmLabel: "Üzerine yaz", danger: true })) return;
         ({ r, j } = await sendApply(j.exists ?? [], j.existsTeams ?? []));
       }
       if (!r.ok) {
-        alert(j.error || String(r.status));
+        const f = friendlyError(typeof j.error === "string" ? j.error : "", r.status);
+        toast(f.message, { tone: "error", detail: f.detail });
         return;
       }
       clearDraftEdit(project.name);
@@ -79,7 +83,8 @@ export function InterviewDraft({ project, iv, onCancel, onClose, onApplied }: {
       toast("Proje tanımlandı; Planla'ya basabilirsiniz.");
       onClose?.();
     } catch (e) {
-      alert(e instanceof Error ? e.message : String(e));
+      const f = friendlyError(e);
+      toast(f.message, { tone: "error", detail: f.detail });
     } finally {
       setBusy(false);
     }

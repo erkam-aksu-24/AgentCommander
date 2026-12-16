@@ -1,3 +1,5 @@
+import { visibleInterval } from "../../hooks/useVisibleInterval";
+import { friendlyError } from "../../lib/errors";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export type DevDetect = { ok: boolean; reason?: string; pm?: string; framework?: string; scripts: string[]; script?: string; needsInstall?: boolean };
@@ -35,8 +37,7 @@ export function useDevServer(src: string): DevServer {
   useEffect(() => {
     setDetect(null); setStatus(null); setError("");
     void load();
-    const t = setInterval(() => void load(), POLL_MS);
-    return () => clearInterval(t);
+    return visibleInterval(() => void load(), POLL_MS);
   }, [src, load]);
 
   const post = async (path: string, body: object) => {
@@ -44,7 +45,7 @@ export function useDevServer(src: string): DevServer {
     try {
       const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) setError(j.error || "İstek başarısız");
+      if (!r.ok) setError(friendlyError(j.error || "", r.status).message);
       else if (j.status) setStatus(j.status);
       await load();
     } catch { setError("Sunucuya ulaşılamadı"); } finally { setBusy(false); }

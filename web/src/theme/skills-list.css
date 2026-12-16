@@ -5,5 +5,5 @@
 .row.targets{align-items:center;gap:6px}
 .sklist{display:flex;flex-direction:column;gap:12px}
 .skh{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}.skt{min-width:0}
-.skcard h3 .kb{font:400 10px/15px var(--mono);color:var(--mut)}
+.skcard h3 .kb{font:400 11px/15px var(--mono);color:var(--mut)}
 .skh>.row{flex:none;flex-wrap:nowrap}

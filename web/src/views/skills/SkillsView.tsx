@@ -1,4 +1,6 @@
 import { useRef, useState } from "react";
+import { friendlyError } from "../../lib/errors";
+import { useToast } from "../../components/Toast";
 import type { Skill } from "../../api/types";
 import { EMPTY_SKILL_FORM, type SkillFormValue } from "../../lib/skills";
 import { SkillForm } from "./SkillForm";
@@ -17,6 +19,7 @@ export function SkillsView() {
     setFormState(v);
   };
   const formRef = useRef<HTMLFormElement>(null);
+  const toast = useToast();
 
   async function editSkill(k: Skill) {
     const seq = ++editSeq;
@@ -24,12 +27,13 @@ export function SkillsView() {
       const r = await fetch("/api/skill?name=" + encodeURIComponent(k.name));
       const j = await r.json();
       if (seq !== editSeq) return;
-      if (!r.ok || j.error) { alert(j.error ?? "Beceri okunamadı"); return; }
+      if (!r.ok || j.error) { const f = friendlyError(j.error ?? "", r.status); toast(f.message, { tone: "error", detail: f.detail }); return; }
       setForm({ name: k.name, description: k.description ?? "", content: j.content ?? "", global: !!k.global });
       formRef.current?.scrollIntoView({ behavior: "smooth" });
     } catch (e) {
       if (seq !== editSeq) return;
-      alert(e instanceof Error ? e.message : String(e));
+      const f = friendlyError(e);
+      toast(f.message, { tone: "error", detail: f.detail });
     }
   }
 

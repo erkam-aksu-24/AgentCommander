@@ -30,6 +30,10 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Dependency audit
+        run: npm audit --audit-level=high
+      - name: Lint
+        run: npm run lint
       - name: Build (panel + server)
         run: npm run build
       - name: Unit tests (vitest)
@@ -40,6 +44,14 @@ jobs:
         run: npm run test:api
       - name: Dev server tests (preview)
         run: npm run test:devserver
+      - name: Failover tests
+        run: npm run test:failover
+      # The process-group kill checks inside this test are skipped on Windows (POSIX-only); the rest runs on both.
+      - name: Dispatcher tests
+        run: npm run test:dispatcher
+      - name: Coverage summary (vitest, v8)
+        if: runner.os == 'Linux'
+        run: npm run coverage
       # The smoke test checks Windows path rules (e.g. "..\x.js" must be rejected), so it only runs on Windows.
       - name: Smoke test
         if: runner.os == 'Windows'

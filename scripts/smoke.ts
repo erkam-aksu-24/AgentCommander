@@ -857,7 +857,7 @@ await scoped.close();
     assert.equal(reqSbx.permission, "sandbox");
     assert.deepEqual(reqSbx.addDirs, []);
     assert.ok(reqSbx.prompt.includes(path.resolve(dispProj)) && reqSbx.prompt.includes("git -C"), "sandbox agy manager prompt includes managerSandboxNote");
-    assert.deepEqual(reqSbx.env, collabEnv({ role: "manager", agent: "manager", project: "disp" }));
+    assert.deepEqual(reqSbx.env, collabEnv({ role: "manager", agent: "manager", project: "disp", run: "plan" }));
     assert.deepEqual(reqSbx.mcp?.servers.collab?.env, reqSbx.env, "writeManagerMcpConfig env matches collabEnv");
     assert.ok(reqSbx.agySettings, "agy manager must pass agySettings");
     const sbxMgrJson = JSON.parse(readFileSync(reqSbx.agySettings!, "utf8")) as { permissions: { allow?: string[]; deny?: string[] } };
@@ -900,7 +900,7 @@ await scoped.close();
     assert.equal(reqFull.permission, "full");
     assert.deepEqual(reqFull.addDirs, [COLLAB_DIR]);
     assert.ok(!reqFull.prompt.includes("neutral read-only folder"));
-    assert.deepEqual(reqFull.env, collabEnv({ role: "manager", agent: "manager", project: "disp" }));
+    assert.deepEqual(reqFull.env, collabEnv({ role: "manager", agent: "manager", project: "disp", run: "plan" }));
     assert.deepEqual(JSON.parse(readFileSync(reqFull.agySettings!, "utf8")), { permissions: { allow: ["mcp(collab/*)"] } });
 
     // 4. non-agy manager (codex) under permission=full keeps permission="edits" and only adds env
@@ -925,7 +925,7 @@ await scoped.close();
     assert.equal(reqCodex.permission, "edits");
     assert.deepEqual(reqCodex.addDirs, [COLLAB_DIR]);
     assert.equal(reqCodex.agySettings, undefined);
-    assert.deepEqual(reqCodex.env, collabEnv({ role: "manager", agent: "manager", project: "disp" }));
+    assert.deepEqual(reqCodex.env, collabEnv({ role: "manager", agent: "manager", project: "disp", run: "plan" }));
 
     // 5. agy interview: never checks managerSetup, passes interview agySettings + collabEnv
     let ivSetupCalls = 0;

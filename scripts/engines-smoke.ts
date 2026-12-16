@@ -1406,6 +1406,10 @@ if (!process.argv.includes("--capture")) {
     collabEnv({ role: "manager", agent: "manager", project: "", chat: false }),
     { COLLAB_DIR, AGENT_NAME: "manager", ROLE: "manager" }
   );
+  assert.deepEqual(
+    collabEnv({ role: "manager", agent: "manager", project: "p", run: "review" }),
+    { COLLAB_DIR, AGENT_NAME: "manager", ROLE: "manager", COLLAB_PROJECT: "p", COLLAB_RUN: "review" }
+  );
 
   const expectedIndexJs = fileURLToPath(new URL("../dist/index.js", import.meta.url));
   const seenIndexPaths: string[] = [];
