@@ -5,12 +5,12 @@ import { postJson } from "../../api/client";
 import { refreshEngine, reloadEngines, setupManager, useEngines } from "../../api/useEngines";
 import { stateBadge } from "../../lib/models";
 import { CopyButton } from "../../components/CopyButton";
+import { t } from "../../i18n";
 
 const POLL_MS = 4000;
 const POLL_MAX = 45; // about three minutes for the user to finish the tool's own login
-const SETUP_STATE = { ok: "Bağlı", missing: "Bağlı değil", stale: "Eski yol" } as const;
-const SETUP_CONFIRM =
-  "Antigravity'nin genel MCP listesine panelin collab sunucusu eklenecek. agy'yi panel dışında açtığınızda da bu araçlar görünür. Devam edilsin mi?";
+const SETUP_STATE = { ok: t("models.engines.setup.ok"), missing: t("models.engines.setup.missing"), stale: t("models.engines.setup.stale") } as const;
+const SETUP_CONFIRM = t("models.engines.setupConfirm");
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 export function EnginesBox() {
@@ -38,11 +38,11 @@ export function EnginesBox() {
   }
 
   async function linkManager(id: string) {
-    if (!await confirm({ title: "Antigravity bağlantısı", message: SETUP_CONFIRM, confirmLabel: "Bağla" })) return;
+    if (!await confirm({ title: t("models.engines.setupTitle"), message: SETUP_CONFIRM, confirmLabel: t("models.engines.setupConfirmLabel") })) return;
     mark(id, "setup");
     const r = await setupManager(id);
     mark(id);
-    if (!r.engine) toast(r.error ?? "Üst ajan bağlantısı kurulamadı", { tone: "error" });
+    if (!r.engine) toast(r.error ?? t("models.engines.setupFailed"), { tone: "error" });
   }
 
   // The server opens the tool's own login in a visible window; the panel only re-checks the status until it is ready.
@@ -61,14 +61,14 @@ export function EnginesBox() {
   return (
     <div className="box">
       <div className="boxh">
-        <h3>Motorlar ve durum rozetleri</h3>
-        <span className="sub">Görevleri çalıştıran araçlar. Bağlan, aracın kendi giriş penceresini açar; bilgilerinizi orada girersiniz, panel görmez.</span>
+        <h3>{t("models.engines.title")}</h3>
+        <span className="sub">{t("models.engines.sub")}</span>
       </div>
-      {!loaded ? <div className="empty">Motorlar denetleniyor…</div>
+      {!loaded ? <div className="empty">{t("models.engines.checking")}</div>
         : !engines.length ? (
           <div className="empty">
-            Motor listesi alınamadı.
-            <button type="button" className="btn sm eng-retry" disabled={retrying} onClick={() => void retry()}>{retrying ? "Deneniyor…" : "Yeniden dene"}</button>
+            {t("models.engines.listFailed")}
+            <button type="button" className="btn sm eng-retry" disabled={retrying} onClick={() => void retry()}>{retrying ? t("models.engines.retrying") : t("models.engines.retry")}</button>
           </div>
         )
         : (
@@ -81,20 +81,20 @@ export function EnginesBox() {
                   <div className="eng-info">
                     {e.detail ? <div className="hint">{e.detail}</div> : null}
                     {e.state === "missing" ? <div className="eng-install"><code>{e.installHint}</code><CopyButton text={e.installHint} /></div> : null}
-                    {e.managerSetup ? <div className="hint">{"Üst ajan bağlantısı: " + SETUP_STATE[e.managerSetup.state]}</div> : null}
+                    {e.managerSetup ? <div className="hint">{t("models.engines.managerLink", { state: SETUP_STATE[e.managerSetup.state] })}</div> : null}
                     {e.managerSetup?.legacy.length ? (
-                      <div className="hint">{`Eski collab kaydı (${e.managerSetup.legacy.join(", ")}) silinmiş bir klasörü gösteriyor olabilir; agy'de "agy mcp remove <ad>" ile kaldırabilirsiniz.`}</div>
+                      <div className="hint">{t("models.engines.legacy", { names: e.managerSetup.legacy.join(", ") })}</div>
                     ) : null}
-                    {wait === "login" ? <div className="hint">Giriş penceresi açıldı; giriş bitince durum kendiliğinden yenilenir.</div> : null}
+                    {wait === "login" ? <div className="hint">{t("models.engines.loginOpened")}</div> : null}
                   </div>
                   <div className="eng-acts">
-                    {e.state !== "missing" ? <button type="button" className="btn sm" disabled={!!wait} onClick={() => void connect(e.id)}>Bağlan</button> : null}
+                    {e.state !== "missing" ? <button type="button" className="btn sm" disabled={!!wait} onClick={() => void connect(e.id)}>{t("models.engines.connect")}</button> : null}
                     {e.state !== "missing" && e.managerSetup && e.managerSetup.state !== "ok" ? (
                       <button type="button" className="btn sm" disabled={!!wait} onClick={() => void linkManager(e.id)}>
-                        {wait === "setup" ? "Bağlanıyor…" : "Üst ajan için bağla"}
+                        {wait === "setup" ? t("models.engines.linking") : t("models.engines.linkManager")}
                       </button>
                     ) : null}
-                    <button type="button" className="btn sm" disabled={!!wait} onClick={() => void check(e.id)}>{wait === "check" ? "Denetleniyor…" : "Yeniden denetle"}</button>
+                    <button type="button" className="btn sm" disabled={!!wait} onClick={() => void check(e.id)}>{wait === "check" ? t("models.engines.rechecking") : t("models.engines.recheck")}</button>
                   </div>
                 </div>
               );

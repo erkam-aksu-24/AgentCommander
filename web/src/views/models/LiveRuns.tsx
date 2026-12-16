@@ -4,6 +4,7 @@ import { Loading } from "../../components/Loading";
 import { useApp } from "../../api/AppState";
 import { runsActive } from "../../lib/derive";
 import { fmtDur } from "../../lib/format";
+import { t } from "../../i18n";
 import { runKindTag, runLabel } from "../../lib/models";
 
 export function LiveRuns() {
@@ -16,17 +17,17 @@ export function LiveRuns() {
   return (
     <div className="box">
       <div className="boxh">
-        <h3>Canlı çalışmalar ve geçmiş</h3>
-        <span className="sub">{live.length ? live.length + " çalışma sürüyor" : "Şu an çalışan yok"}</span>
+        <h3>{t("models.live.title")}</h3>
+        <span className="sub">{live.length ? t("models.live.running", { n: live.length }) : t("models.live.none")}</span>
       </div>
       <div>
-        {live.length === 0 && <div className="empty">Görev gelince dağıtıcı otomatik başlatır; burada canlı görünür.</div>}
+        {live.length === 0 && <div className="empty">{t("models.live.empty")}</div>}
         {live.map(r => (
           <div key={r.id} className="runrow">
             <span className={"kind " + (r.kind || "worker")}>{runKindTag(r.kind)}</span>
             <div className="tx"><b>{r.model}</b>{" · " + runLabel(state, r)}</div>
             <span className="el">{fmtDur(now - Date.parse(r.startedAt))}</span>
-            <button className="btn sm bad" onClick={() => act("/api/run/stop", { id: r.id }, { quiet: true })}>Durdur</button>
+            <button className="btn sm bad" onClick={() => act("/api/run/stop", { id: r.id }, { quiet: true })}>{t("models.live.stop")}</button>
           </div>
         ))}
       </div>

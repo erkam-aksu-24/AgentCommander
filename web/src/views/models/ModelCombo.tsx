@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { ModelOption } from "../../api/useModels";
+import { t } from "../../i18n";
 import { filterModelOptions, groupModelOptions, isFreeModel, modelOptionText, stepIndex } from "../../lib/models";
 
 /** Searchable model combobox: trigger button plus an anchored panel with a top search input and grouped listbox. */
-export function ModelCombo({ options, value, onChange, label = "Model" }: {
+export function ModelCombo({ options, value, onChange, label = t("models.picker.model") }: {
   options: ModelOption[]; value: string; onChange(id: string): void; label?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -155,8 +156,8 @@ export function ModelCombo({ options, value, onChange, label = "Model" }: {
             ref={inputRef}
             className="inp mc-search"
             type="text"
-            placeholder="Model ara…"
-            aria-label="Model ara"
+            placeholder={t("models.combo.searchPlaceholder")}
+            aria-label={t("models.combo.search")}
             role="combobox"
             aria-expanded={true}
             aria-controls={listId}
@@ -170,7 +171,7 @@ export function ModelCombo({ options, value, onChange, label = "Model" }: {
           />
           <div className="mc-list" id={listId} role="listbox">
             {sections.length === 0 ? (
-              <div className="mc-empty">Eşleşen model yok</div>
+              <div className="mc-empty">{t("models.combo.empty")}</div>
             ) : (
               sections.map((sec, si) => (
                 <GroupWrap key={sec.group} group={sec.group} headId={uid + "-grp-" + si}>
@@ -195,7 +196,7 @@ export function ModelCombo({ options, value, onChange, label = "Model" }: {
                       >
                         <span className="mc-name">{text.label}</span>
                         {text.id && <span className="mc-id">{text.id}</span>}
-                        {free && <span className="mc-badge">Ücretsiz</span>}
+                        {free && <span className="mc-badge">{t("models.combo.free")}</span>}
                       </div>
                     );
                   })}

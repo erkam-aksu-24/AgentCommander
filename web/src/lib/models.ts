@@ -1,6 +1,7 @@
 import type { ApiState, EngineView, Run, Settings } from "../api/types";
 import type { ModelOption } from "../api/useModels";
 import { MODEL_ID_RE, quotaKey } from "../../../src/engines/types";
+import { t } from "../i18n";
 
 const EFFORT_LABEL: Record<string, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "XHigh", max: "Max" };
 
@@ -86,7 +87,7 @@ export function stepIndex(count: number, index: number, delta: number): number {
 /** Effort choices of an engine; "" = the model's default effort. Empty when the engine has no effort setting. */
 export function effortOptions(eng: EngineView): { id: string; label: string }[] {
   if (!eng.effortSep || !eng.efforts.length) return [];
-  return [{ id: "", label: "Varsayılan efor" }, ...eng.efforts.map(e => ({ id: e, label: (EFFORT_LABEL[e] ?? e) + " efor" }))];
+  return [{ id: "", label: t("models.effort.default") }, ...eng.efforts.map(e => ({ id: e, label: t("models.effort.named", { label: EFFORT_LABEL[e] ?? e }) }))];
 }
 
 /** `want` when its base model is listed (or the list is empty and the id is well formed), else the engine's first model. */
@@ -119,9 +120,9 @@ export function engineLabel(list: EngineView[], id: string | undefined): string 
 }
 
 const BADGES = {
-  missing: { text: "Kurulu değil", cls: "bad" },
-  "logged-out": { text: "Giriş gerekli", cls: "warn" },
-  ready: { text: "Hazır", cls: "ok" },
+  missing: { text: t("models.badge.missing"), cls: "bad" },
+  "logged-out": { text: t("models.badge.loggedOut"), cls: "warn" },
+  ready: { text: t("models.badge.ready"), cls: "ok" },
 } as const;
 
 /** Badge text and its `.bd` modifier class for an engine state. */
@@ -130,12 +131,12 @@ export function stateBadge(state: EngineView["state"]): (typeof BADGES)[EngineVi
 }
 
 export const LEVEL_DESCRIPTIONS: Record<number, string> = {
-  1: "Yeniden adlandırma, tek satır, metin",
-  2: "Küçük bir fonksiyon veya dosya",
-  3: "Birkaç dosyalık normal özellik / hata",
-  4: "Zor mantık, entegrasyon, hata ayıklama",
-  5: "Mimari, eşzamanlılık, güvenlik, performans",
-  6: "Açık uçlu tasarım, derin yeniden yapılandırma",
+  1: t("models.levelDesc.l1"),
+  2: t("models.levelDesc.l2"),
+  3: t("models.levelDesc.l3"),
+  4: t("models.levelDesc.l4"),
+  5: t("models.levelDesc.l5"),
+  6: t("models.levelDesc.l6"),
 };
 
 export function levelUsage(s: ApiState, level: number): { open: number; total: number; skills: number } {
@@ -162,16 +163,16 @@ export function nextLevels(levels: number[] | undefined, level: number, on: bool
 }
 
 export function runLabel(s: ApiState, run: Run): string {
-  if (run.kind === "plan") return "Plan: " + (run.project ?? "");
-  if (run.kind === "interview") return "Tanımlama: " + (run.project ?? "");
-  if (run.kind === "chat") return "Mesaja yanıt";
-  if (run.kind === "review") return "İnceleme";
-  const t = s.tasks.find(x => x.id === run.taskId);
-  return t ? "#" + t.id + " " + t.title : "Görev";
+  if (run.kind === "plan") return t("models.run.plan", { project: run.project ?? "" });
+  if (run.kind === "interview") return t("models.run.interview", { project: run.project ?? "" });
+  if (run.kind === "chat") return t("models.run.chat");
+  if (run.kind === "review") return t("models.run.review");
+  const task = s.tasks.find(x => x.id === run.taskId);
+  return task ? t("models.run.task", { id: task.id, title: task.title }) : t("models.run.taskFallback");
 }
 
 export function runKindTag(kind: Run["kind"]): string {
-  return kind === "plan" ? "PLAN" : kind === "review" ? "İNCELEME" : kind === "chat" ? "SOHBET" : kind === "triage" ? "TRİYAJ" : kind === "interview" ? "TANIMLAMA" : "İŞÇİ";
+  return kind === "plan" ? t("models.kindTag.plan") : kind === "review" ? t("models.kindTag.review") : kind === "chat" ? t("models.kindTag.chat") : kind === "triage" ? t("models.kindTag.triage") : kind === "interview" ? t("models.kindTag.interview") : t("models.kindTag.worker");
 }
 
 export function splitList(text: string, by: "lines" | "commas"): string[] {
@@ -185,7 +186,7 @@ export function splitList(text: string, by: "lines" | "commas"): string[] {
 export function permFallbackNote(engines: EngineView[], perm: Settings["permission"]): string {
   const labels = engines.filter(e => !e.permissions.includes(perm)).map(e => e.label);
   if (!labels.length) return "";
-  return `${labels.join(" ve ")} bu kipi desteklemez; bu kipte "Yalnız düzenleme" gibi davranır: dosya düzenler, komut çalıştıramaz.`;
+  return t("models.permNote", { labels: labels.join(t("models.permNoteJoiner")) });
 }
 
 /** Quota key of a stored slot as the panel sees it (an unknown engine counts as its own key). */
@@ -206,9 +207,9 @@ export function fallbackDefaultModel(eng: EngineView, primary: Slot, engines: En
 
 /** Why the fallback button of `eng` is disabled (or its state note), or undefined when it is a plain choice. */
 export function fallbackButtonTitle(eng: EngineView, primary: Slot, engines: EngineView[], level: number): string | undefined {
-  if (!eng.models.length) return eng.label + ": Model listesi alınamadı.";
+  if (!eng.models.length) return t("models.modelListFailed", { label: eng.label });
   if (fallbackDefaultModel(eng, primary, engines, level) === undefined) {
-    return eng.quotaScope === "provider" ? "Yedek, birincilden farklı bir sağlayıcının modeli olmalı" : "Yedek, birincil motordan farklı bir sağlayıcı olmalı";
+    return eng.quotaScope === "provider" ? t("models.fallback.needProviderModel") : t("models.fallback.needProviderEngine");
   }
-  return eng.state !== "ready" ? eng.label + ": " + stateBadge(eng.state).text : undefined;
+  return eng.state !== "ready" ? t("models.stateTitle", { label: eng.label, state: stateBadge(eng.state).text }) : undefined;
 }

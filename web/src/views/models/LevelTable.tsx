@@ -7,6 +7,7 @@ import { Dialog } from "../../components/Dialog";
 import { LEVEL_NAMES } from "../../lib/board";
 import { LEVEL_DESCRIPTIONS, fallbackButtonTitle, fallbackDefaultModel, levelDefaultModel, slotQuotaKey, levelSkillInfo, levelUsage, nextLevels, stateBadge } from "../../lib/models";
 import { matchSkills, skillKb } from "../../lib/teams";
+import { t } from "../../i18n";
 import { ModelPicker } from "./ModelPicker";
 
 const LEVELS = [1, 2, 3, 4, 5, 6];
@@ -31,11 +32,11 @@ export function LevelTable() {
   return (
     <div className="box">
       <div className="boxh">
-        <h3>Zorluk → ajan eşleşmesi</h3>
-        <span className="sub">Üst ajan her göreve 1–6 arası zorluk yazar; o seviyedeki işi burada seçtiğiniz model yapar. Motorun kotası/limiti dolarsa ya da girişi düşerse görev "Yedek" satırındaki motorla yeniden çalışır. Değişiklikler anında kaydedilir.</span>
+        <h3>{t("models.levels.title")}</h3>
+        <span className="sub">{t("models.levels.sub")}</span>
       </div>
       {engines.filter(e => e.state === "ready" && !e.models.length).map(e => (
-        <div className="hint lv-warn" key={e.id}>{e.label + ": Model listesi alınamadı."}</div>
+        <div className="hint lv-warn" key={e.id}>{t("models.modelListFailed", { label: e.label })}</div>
       ))}
       <div>
         {LEVELS.map(lv => {
@@ -50,16 +51,16 @@ export function LevelTable() {
               <div className={"lvbadge lv-" + lv}>{lv}</div>
               <div className="nm">
                 <b>{LEVEL_NAMES[lv]}</b><span>{LEVEL_DESCRIPTIONS[lv]}</span>
-                <div className="use lv-meta" title="Bu seviyedeki görevler">
-                  {use.open + " açık / " + use.total + " toplam"}
-                  <button type="button" className="btn sm" title="Bu seviyedeki işçilerin her görevde okuyacağı beceriler"
-                    onClick={() => setSkillsLevel(lv)}>{"Beceri (" + use.skills + ")"}</button>
+                <div className="use lv-meta" title={t("models.levels.tasksTitle")}>
+                  {t("models.levels.openTotal", { open: use.open, total: use.total })}
+                  <button type="button" className="btn sm" title={t("models.levels.skillsTitle")}
+                    onClick={() => setSkillsLevel(lv)}>{t("models.levels.skillsBtn", { n: use.skills })}</button>
                 </div>
               </div>
               <div className="seg">
                 {engines.map(e => (
                   <button key={e.id} type="button" className={slot.engine === e.id ? "on" : ""} disabled={!e.models.length}
-                    title={e.state !== "ready" ? e.label + ": " + stateBadge(e.state).text : !e.models.length ? e.label + ": Model listesi alınamadı." : undefined}
+                    title={e.state !== "ready" ? t("models.stateTitle", { label: e.label, state: stateBadge(e.state).text }) : !e.models.length ? t("models.modelListFailed", { label: e.label }) : undefined}
                     onClick={() => { const m = levelDefaultModel(e, lv); if (slot.engine !== e.id && m) void save(lv, e.id, m); }}>
                     {e.label}
                   </button>
@@ -67,16 +68,16 @@ export function LevelTable() {
                 {!curEng && <button type="button" className="on" disabled>{slot.engine}</button>}
               </div>
               <ModelPicker eng={curEng} value={slot.model} className="lv-model"
-                effortTitle="Bu seviyedeki işçinin eforu" onChange={m => void save(lv, slot.engine, m)} />
+                effortTitle={t("models.levels.effortTitle")} onChange={m => void save(lv, slot.engine, m)} />
             </div>
-            <div className="tm-fb" title="Kota/limit veya giriş hatasında bu seviyenin görevlerini devralır">
+            <div className="tm-fb" title={t("models.levels.fallbackTitle")}>
               <div />
               <div className="nm">
-                <span>Yedek</span>
-                {fb && slotQuotaKey(engines, fb) === slotQuotaKey(engines, slot) && <div className="use lv-warn">birincille aynı sağlayıcı: devre dışı</div>}
+                <span>{t("models.levels.fallback")}</span>
+                {fb && slotQuotaKey(engines, fb) === slotQuotaKey(engines, slot) && <div className="use lv-warn">{t("models.levels.fallbackSame")}</div>}
               </div>
               <div className="seg">
-                <button type="button" className={fb ? "" : "on"} onClick={() => { if (fb) void saveFallback(lv, null); }}>Yok</button>
+                <button type="button" className={fb ? "" : "on"} onClick={() => { if (fb) void saveFallback(lv, null); }}>{t("models.levels.none")}</button>
                 {engines.map(e => {
                   const m = fallbackDefaultModel(e, slot, engines, lv);
                   return (
@@ -90,7 +91,7 @@ export function LevelTable() {
                 {fb && !fbEng && <button type="button" className="on" disabled>{fb.engine}</button>}
               </div>
               {fb ? <ModelPicker eng={fbEng} value={fb.model} className="lv-model"
-                effortTitle="Yedek işçinin eforu" onChange={m => void saveFallback(lv, { engine: fb.engine, model: m })} /> : <div />}
+                effortTitle={t("models.levels.fallbackEffortTitle")} onChange={m => void saveFallback(lv, { engine: fb.engine, model: m })} /> : <div />}
             </div>
             </Fragment>
           );
@@ -111,11 +112,11 @@ function LevelSkillsDialog({ level, onClose }: { level: number; onClose: () => v
   const shown = matchSkills(state.skills, q).slice(0, 80);
   return (
     <div className="lvskills">
-      <h2>{"Seviye " + level + " becerileri"}</h2>
+      <h2>{t("models.levelSkills.title", { level })}</h2>
       <div className="meta info">
-        {"Seviye " + level + " (" + LEVEL_NAMES[level] + ") işçileri her görevde şunları okur: " + info.applied + " bu seviyeye atanmış + " + info.globals + " tüm ajanlara uygulanan = " + info.kb + " KB. Görev becerileriyle birlikte istem sınırı yaklaşık 14 KB." + (info.over ? " ⚠ Sınırı aşıyor; fazlası kırpılır." : "")}
+        {t("models.levelSkills.info", { level, name: LEVEL_NAMES[level], applied: info.applied, globals: info.globals, kb: info.kb }) + (info.over ? t("models.levelSkills.over") : "")}
       </div>
-      <input className="inp search" placeholder="Becerilerde ara…" value={q} onChange={e => setQ(e.target.value)} />
+      <input className="inp search" placeholder={t("models.levelSkills.search")} value={q} onChange={e => setQ(e.target.value)} />
       <div className="skills">
         {shown.length
           ? shown.map(k => (
@@ -129,9 +130,9 @@ function LevelSkillsDialog({ level, onClose }: { level: number; onClose: () => v
                 </span>
               </label>
             ))
-          : <div className="empty">Eşleşen beceri yok.</div>}
+          : <div className="empty">{t("models.levelSkills.empty")}</div>}
       </div>
-      <div className="acts"><button className="btn" onClick={onClose}>Kapat</button></div>
+      <div className="acts"><button className="btn" onClick={onClose}>{t("models.levelSkills.close")}</button></div>
     </div>
   );
 }
