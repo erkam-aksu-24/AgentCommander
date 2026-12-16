@@ -7,11 +7,19 @@ import path from "node:path";
  * (outside comments) is reported. Turkish *language data* that is not UI text is allowed below, with a reason.
  */
 const TURKISH = /[çğıöşüÇĞİÖŞÜ]/;
-const ROOTS = ["web/src"];
+const ROOTS = ["web/src", "src"];
 const ALLOW: Record<string, string> = {
   "web/src/features/mic/textfix.ts": "speech-to-text correction data for Turkish dictation, not UI text",
   "web/src/lib/projects.ts": "TR_ASCII transliteration table for folder names",
+  "src/prompts.ts": "instructions sent to LLM agents (the agent working language is a separate setting), not UI text",
+  "src/index.ts": "MCP tool descriptions read by agents, not UI text",
+  "src/store.ts": "LEVEL_LABELS used only inside agent prompts",
 };
+/** Single lines allowed in otherwise checked files: file -> substring of the line, with the reason. */
+const ALLOW_LINES: [string, string, string][] = [
+  ["src/http/routes/system.ts", "const fold = ", "folds Turkish letters when parsing typed slash commands"],
+  ["src/http/routes/system.ts", "toManager: `[/compact]", "instruction sent to the manager agent, not UI text"],
+];
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap(n => {
@@ -29,8 +37,10 @@ describe("no hardcoded UI text", () => {
     const hits: string[] = [];
     for (const f of ROOTS.flatMap(r => files(r)).map(f => f.split(path.sep).join("/"))) {
       if (ALLOW[f]) continue;
-      stripComments(readFileSync(f, "utf8")).split("\n").forEach((line, i) => { if (TURKISH.test(line)) hits.push(`${f}:${i + 1}: ${line.trim()}`); });
+      stripComments(readFileSync(f, "utf8")).split("\n").forEach((line, i) => {
+        if (ALLOW_LINES.some(([file, part]) => file === f && line.includes(part))) return;
+        if (TURKISH.test(line)) hits.push(`${f}:${i + 1}: ${line.trim()}`); });
     }
-    expect(hits, "Move these strings to web/src/i18n/locales/tr/*.ts and use t():\n" + hits.join("\n")).toEqual([]);
+    expect(hits, "Move these strings to web/src/i18n or src/i18n locales and use t():\n" + hits.join("\n")).toEqual([]);
   });
 });

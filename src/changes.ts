@@ -199,5 +199,5 @@ export async function staticFile(dir: string, pathname: string): Promise<{ statu
     const fst = await fs.stat(file);
     if (!fst.isFile() || fst.size > 25 * 1024 * 1024) return miss(404, t("changes.fileMissing"));
     return { status: 200, type: TYPES[path.extname(file).toLowerCase()] ?? "application/octet-stream", body: await fs.readFile(file) };
-  } catch { return miss(404, segs.length ? "Dosya yok: /" + segs.join("/") : "Bu klasörde statik bir index.html yok. Uygulamayı çalıştırıp adresini (örn. http://127.0.0.1:5080) panelin üstündeki adres kutusuna yazın."); }
+  } catch { return miss(404, segs.length ? t("changes.previewFileMissing", { path: "/" + segs.join("/") }) : t("changes.previewNoIndex")); }
 }
