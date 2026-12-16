@@ -11,15 +11,24 @@ export type Leaf = string | Plural;
 export interface Tree { [key: string]: Leaf | Tree }
 export type Params = Record<string, string | number>;
 
+/** True only for an object whose keys are all plural forms (a group may also contain an `other` key). */
+type IsPlural<V> = V extends Plural ? (Exclude<keyof V, keyof Plural> extends never ? true : false) : false;
+
 /** Every dotted path to a leaf message in T. */
 export type Paths<T, P extends string = ""> = {
-  [K in keyof T & string]: T[K] extends string | Plural ? `${P}${K}` : T[K] extends Tree ? Paths<T[K], `${P}${K}.`> : never;
+  [K in keyof T & string]: T[K] extends string ? `${P}${K}`
+    : IsPlural<T[K]> extends true ? `${P}${K}`
+    : T[K] extends Tree ? Paths<T[K], `${P}${K}.`> : never;
 }[keyof T & string];
 
 /** Same shape as T with every message as a plain string/plural: the type another language's catalog must satisfy. */
-export type Shape<T> = { [K in keyof T]: T[K] extends string ? string : T[K] extends Plural ? Plural : Shape<T[K]> };
+export type Shape<T> = { [K in keyof T]: T[K] extends string ? string : IsPlural<T[K]> extends true ? Plural : Shape<T[K]> };
 
-const isPlural = (v: unknown): v is Plural => typeof v === "object" && v !== null && typeof (v as Plural).other === "string";
+const PLURAL_KEYS = new Set(["zero", "one", "other"]);
+/** A plural is an object with a string `other` and no keys besides zero/one/other (so a group may still have an `other` key). */
+const isPlural = (v: unknown): v is Plural =>
+  typeof v === "object" && v !== null && typeof (v as Plural).other === "string" &&
+  Object.entries(v).every(([k, x]) => PLURAL_KEYS.has(k) && typeof x === "string");
 
 export function lookup(tree: Tree, key: string): Leaf | undefined {
   let cur: Leaf | Tree | undefined = tree;

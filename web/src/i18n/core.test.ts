@@ -31,3 +31,11 @@ describe("i18n core", () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("i18n plural detection", () => {
+  it("treats a group with an `other` key plus other keys as a group, not a plural", () => {
+    const c = { g: { other: "Diğer", more: "Daha" } } satisfies Tree;
+    expect(lookup(c, "g.other")).toBe("Diğer");
+    expect(lookup(c, "g")).toBeUndefined();
+  });
+});
