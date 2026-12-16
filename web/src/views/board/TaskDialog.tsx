@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useApp } from "../../api/AppState";
 import { useModels } from "../../api/useModels";
 import { useConfirm } from "../../components/Confirm";
@@ -18,24 +18,23 @@ export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClo
   const confirm = useConfirm();
   const models = useModels();
   const runId = s ? liveWorkerRun(s, taskId)?.id : undefined;
-  const [draft, setDraftState] = useState<TaskDraft | null>(() => {
+  const [draft, setDraft] = useState<TaskDraft | null>(() => {
     // Opening another task, or this task on a newer run, drops the kept draft.
     if (keptDraft && (keptDraft.id !== taskId || keptDraft.runId !== runId)) keptDraft = null;
     return keptDraft;
   });
-  const setDraft = (d: TaskDraft | null) => { keptDraft = d; setDraftState(d); };
+  useEffect(() => { keptDraft = draft; }, [draft]);
   const [note, setNote] = useState("");
   // A draft belongs to one task.
-  const shownId = useRef(taskId);
-  useEffect(() => {
-    if (shownId.current === taskId) return;
-    shownId.current = taskId;
+  const [shownId, setShownId] = useState(taskId);
+  if (shownId !== taskId) {
+    setShownId(taskId);
     setDraft(null);
-  }, [taskId]);
+  }
   // A draft only means something while the run it was made for lives; applying it later would re-run finished work.
   const live = !!s && isTaskRunning(s, taskId);
   const stale = !live || (draft !== null && draft.runId !== runId);
-  useEffect(() => { if (stale) setDraft(null); }, [stale]);
+  if (stale && draft !== null) setDraft(null);
   if (!s) return null;
   const t = s.tasks.find(x => x.id === taskId);
   if (!t) {

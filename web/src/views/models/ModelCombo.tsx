@@ -106,10 +106,11 @@ export function ModelCombo({ options, value, onChange, label = "Model" }: {
     if (open) inputRef.current?.focus();
   }, [open]);
 
+  const activeId = activeOpt?.id;
   useEffect(() => {
-    if (!open || !activeOpt) return;
-    optRefs.current.get(activeOpt.id)?.scrollIntoView?.({ block: "nearest" });
-  }, [open, activeOpt?.id, query]);
+    if (!open || activeId === undefined) return;
+    optRefs.current.get(activeId)?.scrollIntoView?.({ block: "nearest" });
+  }, [open, activeId, query]);
 
   useEffect(() => {
     if (!open) return;

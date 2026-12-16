@@ -16,10 +16,8 @@ export function Composer({ project }: { project: string }) {
   const active = activeRaw < hints.length ? activeRaw : -1;
   const optId = (i: number) => listId + "-" + i;
   const toast = useToast();
-  const textRef = useRef(text);
-  textRef.current = text;
   // Hints derive from `text`, so onChange only has to give the input focus back after a recording ends.
-  const mic = useMic({ getText: () => textRef.current, setText, onChange: () => inputRef.current?.focus(), toast });
+  const mic = useMic({ getText: () => text, setText, onChange: () => inputRef.current?.focus(), toast });
 
   // The box grows with the text (up to the CSS max-height), so a longer idea stays readable while it is written.
   useLayoutEffect(() => {

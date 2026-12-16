@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { EngineUsage } from "../../../../src/usage";
 import { useApp } from "../../api/AppState";
 import { useEngines } from "../../api/useEngines";
@@ -23,7 +23,12 @@ function Spark({ daily }: { daily: EngineUsage["daily"] }) {
 function LimitEditor({ u, onSaved }: { u: EngineUsage; onSaved: () => void }) {
   const { act } = useApp();
   const [val, setVal] = useState(u.limit ? String(u.limit) : "");
-  useEffect(() => setVal(u.limit ? String(u.limit) : ""), [u.limit]);
+  // A limit changed elsewhere (or by this save) replaces what is typed.
+  const [shownLimit, setShownLimit] = useState(u.limit);
+  if (shownLimit !== u.limit) {
+    setShownLimit(u.limit);
+    setVal(u.limit ? String(u.limit) : "");
+  }
   const save = async () => {
     const n = val.trim() === "" ? 0 : Number(val);
     const ok = await act("/api/settings", { usageLimits: { [u.engine]: n } });

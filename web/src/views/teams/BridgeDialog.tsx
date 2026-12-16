@@ -13,22 +13,28 @@ export function BridgeDialog({ a, b, onClose }: { a: string; b: string; onClose:
   const sending = useRef(false);
 
   // Later loads win: a slow earlier response must not overwrite a newer one.
-  const load = useCallback(async () => {
+  // State is only set once the request settles.
+  const load = useCallback((): Promise<void> => {
     const id = ++reqId.current;
-    let out: Loaded;
-    try {
-      const j = await (await fetch("/api/bridge?a=" + encodeURIComponent(a) + "&b=" + encodeURIComponent(b))).json();
-      out = j.error ? { error: String(j.error) } : { data: j as Bridge };
-    } catch {
-      out = { error: "okunamadı" };
-    }
-    if (id === reqId.current) setRes(out);
+    return fetch("/api/bridge?a=" + encodeURIComponent(a) + "&b=" + encodeURIComponent(b))
+      .then(r => r.json())
+      .then((j): Loaded => (j.error ? { error: String(j.error) } : { data: j as Bridge }), (): Loaded => ({ error: "okunamadı" }))
+      .then(out => { if (id === reqId.current) setRes(out); });
   }, [a, b]);
 
-  useEffect(() => {
+  // Another pair starts from "Yükleniyor…".
+  const pair = a + "\n" + b;
+  const [shownPair, setShownPair] = useState(pair);
+  if (shownPair !== pair) {
+    setShownPair(pair);
     setRes(null);
-    load();
-    return () => { reqId.current++; };
+  }
+
+  useEffect(() => {
+    void load();
+    // reqId is a request counter, not a DOM node: bumping the current value drops the answer still in flight.
+    const ids = reqId;
+    return () => { ids.current++; };
   }, [load]);
 
   async function send() {

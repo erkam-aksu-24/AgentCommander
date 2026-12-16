@@ -45,9 +45,10 @@ export default tseslint.config(
   {
     files: ["web/src/**/*.{ts,tsx}"],
     rules: {
-      "react-hooks/set-state-in-effect": "warn",
-      "react-hooks/refs": "warn",
-      "react-hooks/purity": "warn",
+      "react-hooks/set-state-in-effect": "error",
+      "react-hooks/refs": "error",
+      "react-hooks/purity": "error",
+      "react-hooks/exhaustive-deps": "error",
     },
   },
 );

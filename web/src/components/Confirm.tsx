@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Dialog } from "./Dialog";
 
 export type ConfirmOpts = { title?: string; message: string; confirmLabel?: string; cancelLabel?: string; danger?: boolean };
@@ -22,30 +22,34 @@ export const usePrompt = () => useContext(Ctx).prompt;
 
 export function ConfirmProvider({ children }: { children: ReactNode }) {
   const [req, setReq] = useState<Req | null>(null);
+  // The open request, kept in step with `req` by the only two places that change it.
   const reqRef = useRef<Req | null>(null);
-  reqRef.current = req;
 
-  // A second request cancels the one still open instead of leaving its promise hanging.
-  const open = useCallback((r: Req) => {
-    const prev = reqRef.current;
-    if (prev) (prev.done as (v: false | null) => void)(prev.kind === "confirm" ? false : null);
-    setReq(r);
-  }, []);
-  const api = useRef<Api>({
-    confirm: o => new Promise<boolean>(done => open({ kind: "confirm", opts: typeof o === "string" ? { message: o } : o, done })),
-    prompt: o => new Promise<string | null>(done => open({ kind: "prompt", opts: o, done })),
+  // Created once so the context value never changes. A second request cancels the one still open instead of leaving its promise hanging.
+  const [api] = useState<Api>(() => {
+    const open = (r: Req) => {
+      const prev = reqRef.current;
+      if (prev) (prev.done as (v: false | null) => void)(prev.kind === "confirm" ? false : null);
+      reqRef.current = r;
+      setReq(r);
+    };
+    return {
+      confirm: o => new Promise<boolean>(done => open({ kind: "confirm", opts: typeof o === "string" ? { message: o } : o, done })),
+      prompt: o => new Promise<string | null>(done => open({ kind: "prompt", opts: o, done })),
+    };
   });
 
   const finish = (value: boolean | string | null) => {
     const r = reqRef.current;
     if (!r) return;
+    reqRef.current = null;
     setReq(null);
     if (r.kind === "confirm") r.done(value === true);
     else r.done(typeof value === "string" && value.trim() ? value.trim() : null);
   };
 
   return (
-    <Ctx.Provider value={api.current}>
+    <Ctx.Provider value={api}>
       {children}
       <Dialog open={!!req} onClose={() => finish(req?.kind === "confirm" ? false : null)} className="small" label={req?.opts.title}>
         {req?.kind === "confirm" && <ConfirmBody opts={req.opts} onDone={finish} />}

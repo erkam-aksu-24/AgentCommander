@@ -1,6 +1,6 @@
 import { visibleInterval } from "../../hooks/useVisibleInterval";
 import { friendlyError } from "../../lib/errors";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export type DevDetect = { ok: boolean; reason?: string; pm?: string; framework?: string; scripts: string[]; script?: string; needsInstall?: boolean };
 export type DevStatus = {
@@ -20,22 +20,30 @@ export function useDevServer(src: string): DevServer {
   const [status, setStatus] = useState<DevStatus | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // Another source starts from an empty view.
+  const [shownSrc, setShownSrc] = useState(src);
+  if (shownSrc !== src) {
+    setShownSrc(src);
+    setDetect(null); setStatus(null); setError("");
+  }
+  // Updated in the same commit as the reset above, so an answer for the previous source is dropped.
   const srcRef = useRef(src);
-  srcRef.current = src;
+  useLayoutEffect(() => { srcRef.current = src; }, [src]);
 
-  const load = useCallback(async () => {
+  // State is only set once the request settles (an empty source has nothing to load: the reset above cleared it).
+  const load = useCallback((): Promise<void> => {
     const s = srcRef.current;
-    if (!s) { setDetect(null); setStatus(null); return; }
-    try {
-      const j = await (await fetch("/api/devserver?src=" + encodeURIComponent(s))).json();
-      if (s !== srcRef.current) return;
-      setDetect(j.detect ?? null);
-      setStatus(j.status ?? null);
-    } catch { /* server unreachable: keep the last view */ }
+    if (!s) return Promise.resolve();
+    return fetch("/api/devserver?src=" + encodeURIComponent(s))
+      .then(r => r.json())
+      .then(j => {
+        if (s !== srcRef.current) return;
+        setDetect(j.detect ?? null);
+        setStatus(j.status ?? null);
+      }, () => { /* server unreachable: keep the last view */ });
   }, []);
 
   useEffect(() => {
-    setDetect(null); setStatus(null); setError("");
     void load();
     return visibleInterval(() => void load(), POLL_MS);
   }, [src, load]);

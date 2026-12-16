@@ -7,6 +7,7 @@ const remarkPlugins = [remarkGfm];
 const components: Components = {
   img: ({ alt }) => <>{alt ?? ""}</>,
   // Only external links leave the app window; hash links (GFM footnotes) and relative links stay in place.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- `node` (the hast node) is pulled out so it is not spread onto <a>.
   a: ({ node: _node, ...p }) => /^(https?:|mailto:)/i.test(p.href ?? "") ? <a {...p} target="_blank" rel="noopener noreferrer" /> : <a {...p} />,
 };
 

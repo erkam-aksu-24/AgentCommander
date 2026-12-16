@@ -9,16 +9,14 @@ const REFRESH_MS = 15_000;
 export function useUsage(days: number) {
   const [report, setReport] = useState<UsageReport | null>(null);
   const [error, setError] = useState("");
-  const load = useCallback(async () => {
-    try {
-      const r = await fetch("/api/usage?days=" + days);
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      setReport(await r.json() as UsageReport);
-      setError("");
-    } catch (e) {
-      setError(friendlyError(e).message);
-    }
-  }, [days]);
+  // State is only set once the request settles, so the effect below never sets it synchronously.
+  const load = useCallback((): Promise<void> =>
+    fetch("/api/usage?days=" + days)
+      .then(r => {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json() as Promise<UsageReport>;
+      })
+      .then(rep => { setReport(rep); setError(""); }, e => setError(friendlyError(e).message)), [days]);
   useEffect(() => { void load(); }, [load]);
   useVisibleInterval(() => void load(), REFRESH_MS);
   return { report, error, reload: load };
