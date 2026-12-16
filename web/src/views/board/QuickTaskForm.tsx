@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useApp } from "../../api/AppState";
 import { LEVEL_NAMES } from "../../lib/board";
+import { t as tr } from "../../i18n";
 
 // The fields live outside the component because the board unmounts on every view switch;
 // the old UI only hid it, so a half-typed task survived the same way.
@@ -27,25 +28,25 @@ export function QuickTaskForm({ projFilter }: { projFilter: string }) {
   return (
     <div className="quick">
       <form onSubmit={submit}>
-        <label className="fld t"><span>Hızlı görev başlığı</span>
-          <input className="inp" name="title" placeholder="Örn: İzin modu rozetini üst çubuğa ekle" required maxLength={200} value={title} onChange={e => set({ title: e.target.value })} />
+        <label className="fld t"><span>{tr("board.quickForm.titleLabel")}</span>
+          <input className="inp" name="title" placeholder={tr("board.quickForm.titlePlaceholder")} required maxLength={200} value={title} onChange={e => set({ title: e.target.value })} />
         </label>
-        <label className="fld d"><span>Kısa açıklama</span>
-          <input className="inp" name="description" placeholder="İsteğe bağlı" value={description} onChange={e => set({ description: e.target.value })} />
+        <label className="fld d"><span>{tr("board.quickForm.descLabel")}</span>
+          <input className="inp" name="description" placeholder={tr("board.quickForm.descPlaceholder")} value={description} onChange={e => set({ description: e.target.value })} />
         </label>
-        <label className="fld lvf"><span>Seviye</span>
+        <label className="fld lvf"><span>{tr("board.quickForm.levelLabel")}</span>
           <select className="sel" name="level" value={level} onChange={e => set({ level: e.target.value })}>
-            <option value="">Otomatik</option>
-            {[1, 2, 3, 4, 5, 6].map(n => <option key={n} value={String(n)}>{n + " " + LEVEL_NAMES[n]}</option>)}
+            <option value="">{tr("board.quickForm.levelAuto")}</option>
+            {[1, 2, 3, 4, 5, 6].map(n => <option key={n} value={String(n)}>{tr("board.quickForm.levelOption", { n, name: LEVEL_NAMES[n]! })}</option>)}
           </select>
         </label>
-        <label className="fld pj"><span>Proje</span>
+        <label className="fld pj"><span>{tr("board.quickForm.projectLabel")}</span>
           <select className="sel" name="project" value={shownProject} onChange={e => set({ project: e.target.value })}>
             <option value="">—</option>
             {projects.map(n => <option key={n} value={n}>{n}</option>)}
           </select>
         </label>
-        <button className="btn pri">Görev ekle</button>
+        <button className="btn pri">{tr("board.quickForm.submit")}</button>
       </form>
     </div>
   );

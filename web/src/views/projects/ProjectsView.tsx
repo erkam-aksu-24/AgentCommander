@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Loading } from "../../components/Loading";
 import { useApp } from "../../api/AppState";
 import { addedProject, shownProject } from "../../lib/projects";
+import { t as tr } from "../../i18n";
 import { DocDialog } from "./DocDialog";
 import { NewProjectForm } from "./NewProjectForm";
 import { ProjectCard } from "./ProjectCard";
@@ -41,9 +42,9 @@ export function ProjectsView({ projFilter, onShowOnBoard, onOpenChat }: { projFi
       <section className="view on">
         <div className="box newproj-box">
           <div className="boxh">
-            <h3>Yeni proje oluştur</h3>
-            <button type="button" className="btn" title="Üst ajanla sohbette fikrinizi anlatın; klasörü ve proje kaydını o önerir" onClick={onOpenChat}>
-              <img src="/assets/chat.svg" alt="" width={14} height={14} />Konuşarak tanımla
+            <h3>{tr("projects.view.newTitle")}</h3>
+            <button type="button" className="btn" title={tr("projects.view.defineByChatTitle")} onClick={onOpenChat}>
+              <img src="/assets/chat.svg" alt="" width={14} height={14} />{tr("projects.view.defineByChat")}
             </button>
           </div>
           <NewProjectForm />
@@ -54,7 +55,7 @@ export function ProjectsView({ projFilter, onShowOnBoard, onOpenChat }: { projFi
               <ProjectSummary key={n} project={state.projects[n]!} selected={n === shown} onSelect={setSelected} onShowOnBoard={onShowOnBoard} />
             ))}
           </div>
-        ) : <div className="empty">Henüz proje yok. Yukarıdan bir klasör ekleyin.</div>}
+        ) : <div className="empty">{tr("projects.view.empty")}</div>}
         {current && (
           <div className="projlist">
             <ProjectCard key={shown} project={current} onShowOnBoard={onShowOnBoard} onOpenDoc={(name, which) => setDoc({ name, which })} />

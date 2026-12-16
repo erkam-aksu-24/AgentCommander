@@ -3,6 +3,7 @@ import { useToast } from "../../components/Toast";
 import { useApp } from "../../api/AppState";
 import { postJson } from "../../api/client";
 import { suggestProjectName } from "../../lib/projects";
+import { t as tr } from "../../i18n";
 
 // The fields live outside the component because the projects view unmounts on every view switch;
 // the old UI only hid it, so a half-typed project survived the same way.
@@ -39,14 +40,14 @@ export function NewProjectForm() {
 
   return (
     <form className="projform" onSubmit={e => void submit(e)}>
-      <label className="fld name"><span>Proje adı</span>
-        <input id="newProjectName" className="inp" name="name" placeholder="Örn: MusteriDestek" required maxLength={60} value={name} onChange={e => set({ name: e.target.value })} />
+      <label className="fld name"><span>{tr("projects.newForm.nameLabel")}</span>
+        <input id="newProjectName" className="inp" name="name" placeholder={tr("projects.newForm.namePlaceholder")} required maxLength={60} value={name} onChange={e => set({ name: e.target.value })} />
       </label>
-      <label className="fld grow"><span>Proje klasörü</span>
-        <input className="inp" name="path" placeholder="C:/Users/siz/projem" required maxLength={500} value={path} onChange={e => set({ path: e.target.value })} />
+      <label className="fld grow"><span>{tr("projects.newForm.pathLabel")}</span>
+        <input className="inp" name="path" placeholder={tr("projects.newForm.pathPlaceholder")} required maxLength={500} value={path} onChange={e => set({ path: e.target.value })} />
       </label>
-      <button type="button" className="btn" disabled={picking} onClick={() => void pick()}>{picking ? "Seçiliyor…" : "Klasör seç…"}</button>
-      <button className="btn pri">Proje oluştur</button>
+      <button type="button" className="btn" disabled={picking} onClick={() => void pick()}>{picking ? tr("projects.newForm.picking") : tr("projects.newForm.pick")}</button>
+      <button className="btn pri">{tr("projects.newForm.submit")}</button>
     </form>
   );
 }
