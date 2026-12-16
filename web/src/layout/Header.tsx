@@ -5,6 +5,7 @@ import { useToast } from "../components/Toast";
 import { openQuestionCount } from "../lib/cards";
 import { headerMetrics, pageCount, runsActive } from "../lib/derive";
 import { VIEWS, type ViewId } from "../lib/views";
+import { t } from "../i18n";
 
 type Props = { view: ViewId; projFilter: string; rightOpen: boolean; onToggleRight: () => void; slotRef: Ref<HTMLDivElement> };
 
@@ -27,9 +28,9 @@ export function Header({ view, projFilter, rightOpen, onToggleRight, slotRef }: 
   };
   const onPauseClick = async () => {
     if (paused) {
-      if (await act("/api/resume", {}, { quiet: true })) toast("Devam edildi");
+      if (await act("/api/resume", {}, { quiet: true })) toast(t("shell.header.resumed"));
     } else if (!active) {
-      await pause("finish", "Duraklatıldı");
+      await pause("finish", t("shell.header.paused"));
     } else {
       setDlg(true);
     }
@@ -44,29 +45,29 @@ export function Header({ view, projFilter, rightOpen, onToggleRight, slotRef }: 
       <div className="hacts">
         <div className="pageacts" ref={slotRef} />
         {s && m && !NO_METRICS.includes(view) && (
-          <div className="metrics" title="İş kuyruğu, işçi yükü ve CPU, onay bekleyen ve kilitli dosya sayısı">
-            <span>Kuyruk: <b>{m.todo}</b></span>
-            <span>Yük: <b className="s">{paused || s.settings.parallel === 0 ? "durdu" : m.busy + "/" + s.settings.parallel}</b> · <b className="s">{"%" + Math.round(s.cpu)}</b></span>
-            <span>Onay: <b className="a">{m.review}</b></span>
-            <span>Kilit: <b className="r">{m.locks}</b></span>
+          <div className="metrics" title={t("shell.header.metricsTitle")}>
+            <span>{t("shell.header.queue")} <b>{m.todo}</b></span>
+            <span>{t("shell.header.load")} <b className="s">{paused || s.settings.parallel === 0 ? t("shell.header.stopped") : m.busy + "/" + s.settings.parallel}</b> · <b className="s">{"%" + Math.round(s.cpu)}</b></span>
+            <span>{t("shell.header.approval")} <b className="a">{m.review}</b></span>
+            <span>{t("shell.header.lock")} <b className="r">{m.locks}</b></span>
           </div>
         )}
-        <button type="button" className={"btn pausebtn" + (paused ? " on" : "")} title="Tüm otomatik işleri duraklat / devam ettir" onClick={onPauseClick}>
+        <button type="button" className={"btn pausebtn" + (paused ? " on" : "")} title={t("shell.header.pauseTitle")} onClick={onPauseClick}>
           <img src={paused ? "/assets/play.svg" : "/assets/pause.svg"} alt="" width={10} height={12} />
-          {paused ? "Devam et" : "Duraklat"}
+          {paused ? t("shell.header.resume") : t("shell.header.pause")}
         </button>
-        <button type="button" className="btn msgtoggle" title="Mesaj akışını aç/kapat" aria-pressed={rightOpen} onClick={onToggleRight}>
-          <img src="/assets/chat.svg" alt="" width={14} height={14} /><span>Mesajlar</span>
-          {questions ? <span className="qn" title="Yanıt bekleyen soru">{questions}</span> : null}
+        <button type="button" className="btn msgtoggle" title={t("shell.header.messagesTitle")} aria-pressed={rightOpen} onClick={onToggleRight}>
+          <img src="/assets/chat.svg" alt="" width={14} height={14} /><span>{t("shell.header.messages")}</span>
+          {questions ? <span className="qn" title={t("shell.header.questionsTitle")}>{questions}</span> : null}
         </button>
       </div>
       <Dialog open={dlg} onClose={() => setDlg(false)}>
-        <h2>Duraklat</h2>
-        <p className="meta">{active + " iş şu an çalışıyor. Ne yapılsın? Duraklatınca yeni iş, inceleme veya plan başlamaz; Devam et dediğinizde kaldığı yerden sürer."}</p>
+        <h2>{t("shell.header.pause")}</h2>
+        <p className="meta">{t("shell.header.dialogBody", { count: active })}</p>
         <div className="acts">
-          <button type="button" className="btn pri" onClick={() => pause("finish", "Duraklatıldı")}>Çalışanlar bitsin, yenisi başlamasın (önerilen)</button>
-          <button type="button" className="btn bad" onClick={() => pause("now", "Duraklatıldı, çalışanlar durduruldu")}>Şimdi durdur (çalışanlar yapılacaklara döner)</button>
-          <button type="button" className="btn" onClick={() => setDlg(false)}>Vazgeç</button>
+          <button type="button" className="btn pri" onClick={() => pause("finish", t("shell.header.paused"))}>{t("shell.header.finish")}</button>
+          <button type="button" className="btn bad" onClick={() => pause("now", t("shell.header.pausedStopped"))}>{t("shell.header.stopNow")}</button>
+          <button type="button" className="btn" onClick={() => setDlg(false)}>{t("common.dismiss")}</button>
         </div>
       </Dialog>
     </div>

@@ -3,6 +3,7 @@ import { useApp } from "../api/AppState";
 import type { ChatProjectCard, ChatQuestionsCard } from "../api/types";
 import { proposalSummary } from "../lib/cards";
 import { allAnswered, answersBody, answerSummary, pickOption, setOther, type AnswerDraft } from "../lib/interview";
+import { t } from "../i18n";
 
 // Unsaved choices per message id, so they survive re-renders of the live feed and panel switches.
 const drafts = new Map<number, AnswerDraft>();
@@ -52,7 +53,7 @@ export function QuestionsCard({ id, card, open }: { id: number; card: ChatQuesti
                           onChange={() => update(pickOption(draft, q, opt.label))}
                         />
                         <span className="iv-opt-body">
-                          <span className="iv-opt-lbl">{opt.label}{opt.recommended ? <span className="iv-rec"> (Önerilen)</span> : null}</span>
+                          <span className="iv-opt-lbl">{opt.label}{opt.recommended ? <span className="iv-rec">{t("chat.questions.recommended")}</span> : null}</span>
                           {opt.description ? <span className="hint iv-opt-desc">{opt.description}</span> : null}
                         </span>
                       </label>
@@ -62,7 +63,7 @@ export function QuestionsCard({ id, card, open }: { id: number; card: ChatQuesti
                 <input
                   type="text"
                   className="inp ccard-other"
-                  placeholder="Ya da kendi cevabını yaz…"
+                  placeholder={t("chat.questions.otherPlaceholder")}
                   maxLength={500}
                   value={entry.other}
                   disabled={busy}
@@ -77,11 +78,11 @@ export function QuestionsCard({ id, card, open }: { id: number; card: ChatQuesti
       })}
       {open ? (
         <div className="ccard-acts">
-          <button type="button" className="btn pri sm" disabled={busy || !allAnswered(card.questions, draft)} onClick={() => void send()}>Gönder</button>
-          <span className="hint">Ya da aşağıya serbestçe yaz.</span>
+          <button type="button" className="btn pri sm" disabled={busy || !allAnswered(card.questions, draft)} onClick={() => void send()}>{t("common.send")}</button>
+          <span className="hint">{t("chat.questions.freeText")}</span>
         </div>
       ) : (
-        !card.answers && <div className="hint">Cevaplanmadı: sonraki mesajın üst ajana iletildi.</div>
+        !card.answers && <div className="hint">{t("chat.questions.unanswered")}</div>
       )}
     </div>
   );
@@ -99,22 +100,22 @@ export function ProjectProposalCard({ id, card }: { id: number; card: ChatProjec
 
   return (
     <div className="ccard">
-      <div className="ccard-title">{"Proje önerisi: " + card.name}</div>
+      <div className="ccard-title">{t("chat.proposal.title", { name: card.name })}</div>
       <div className="ccard-path">{card.path}</div>
-      <details className="ccard-brief"><summary>Özet</summary><div>{card.brief}</div></details>
+      <details className="ccard-brief"><summary>{t("chat.proposal.brief")}</summary><div>{card.brief}</div></details>
       <div className="hint">{proposalSummary(card)}</div>
       {card.status === "created" ? (
         <div className="ccard-acts">
-          <span className="ccard-ok">Oluşturuldu</span>
-          <button type="button" className="btn sm" onClick={() => { location.hash = "projects"; }}>Projelere git</button>
-          {card.draft ? <span className="hint">Taslağı projede "Konuşmaya dön" ile inceleyip uygula.</span> : null}
+          <span className="ccard-ok">{t("chat.proposal.created")}</span>
+          <button type="button" className="btn sm" onClick={() => { location.hash = "projects"; }}>{t("chat.proposal.goToProjects")}</button>
+          {card.draft ? <span className="hint">{t("chat.proposal.draftHint")}</span> : null}
         </div>
       ) : card.status === "dismissed" ? (
-        <div className="hint">Vazgeçildi.</div>
+        <div className="hint">{t("chat.proposal.dismissed")}</div>
       ) : (
         <div className="ccard-acts">
-          <button type="button" className="btn pri sm" disabled={busy} onClick={() => void decide(true)}>Oluştur</button>
-          <button type="button" className="btn sm" disabled={busy} onClick={() => void decide(false)}>Vazgeç</button>
+          <button type="button" className="btn pri sm" disabled={busy} onClick={() => void decide(true)}>{t("common.create")}</button>
+          <button type="button" className="btn sm" disabled={busy} onClick={() => void decide(false)}>{t("common.dismiss")}</button>
         </div>
       )}
     </div>

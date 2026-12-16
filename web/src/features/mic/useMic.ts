@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { t } from "../../i18n";
 import { friendlyError } from "../../lib/errors";
 import { micFix } from "./textfix";
 
@@ -78,7 +79,7 @@ export function useMic(opts: MicOptions) {
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
     } catch {
-      optsRef.current.toast("Mikrofon izni verilmedi");
+      optsRef.current.toast(t("shell.mic.denied"));
       return;
     }
     if (!alive.current) { stream.getTracks().forEach(t => t.stop()); return; }
@@ -106,7 +107,7 @@ export function useMic(opts: MicOptions) {
       if (failed) return;
       failed = true;
       setWhisper(false);
-      optsRef.current.toast("Whisper çalışmadı (" + err.message + "). Tarayıcı tanımasına geçildi, tekrar deneyin.");
+      optsRef.current.toast(t("shell.mic.whisperFailed", { error: err.message }));
       end();
     };
     const checkDone = () => {
@@ -175,9 +176,10 @@ export function useMic(opts: MicOptions) {
   }
 
   const startBrowser = () => {
-    if (!Rec) { optsRef.current.toast("Ses tanıma kullanılamıyor"); return; }
+    if (!Rec) { optsRef.current.toast(t("shell.mic.unavailable")); return; }
     startBase();
     const rec = new Rec();
+    // TODO: should follow the UI language (see i18n localeTag) once more than one language exists.
     rec.lang = "tr-TR";
     rec.interimResults = true;
     rec.continuous = true;
@@ -192,12 +194,12 @@ export function useMic(opts: MicOptions) {
     };
     rec.onerror = ev => {
       if (ev.error === "no-speech" || ev.error === "aborted") return;
-      if (ev.error === "not-allowed" || ev.error === "service-not-allowed") optsRef.current.toast("Mikrofon izni verilmedi");
-      else optsRef.current.toast("Ses tanınamadı: " + ev.error);
+      if (ev.error === "not-allowed" || ev.error === "service-not-allowed") optsRef.current.toast(t("shell.mic.denied"));
+      else optsRef.current.toast(t("shell.mic.unrecognized", { error: ev.error }));
     };
     rec.onend = () => { recRef.current = null; setListening(false); optsRef.current.onChange(); };
     recRef.current = rec;
-    try { rec.start(); setListening(true); } catch { recRef.current = null; optsRef.current.toast("Ses tanıma başlatılamadı"); }
+    try { rec.start(); setListening(true); } catch { recRef.current = null; optsRef.current.toast(t("shell.mic.startFailed")); }
   };
 
   const toggle = () => {

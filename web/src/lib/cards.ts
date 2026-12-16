@@ -1,4 +1,5 @@
 import type { ChatProjectCard, Message } from "../api/types";
+import { t } from "../i18n";
 
 /**
  * A question card is open until it is answered or the user writes anything else in the same conversation afterwards
@@ -17,7 +18,7 @@ export const openQuestionCount = (messages: Message[], me: string): number =>
 
 /** Short Turkish summary of what a project proposal will create. */
 export function proposalSummary(card: ChatProjectCard): string {
-  if (!card.draft) return "Klasör ve proje kaydı";
+  if (!card.draft) return t("chat.proposal.summary");
   const teams = card.draft.teams?.length ?? 0;
-  return "Klasör, proje kaydı ve taslak: GEREKSINIMLER.md, AGENTS.md" + (teams ? ` ve ${teams} takım` : "");
+  return t("chat.proposal.summaryDraft") + (teams ? t("chat.proposal.summaryTeams", { count: teams }) : "");
 }
