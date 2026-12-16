@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { HttpError, json, text, type Env } from "./body.js";
 import { ALLOWED_HOSTS } from "./runtime.js";
+import { MUTATING, TOKEN_ERROR, TOKEN_EXEMPT, TOKEN_HEADER, tokenMatches } from "./apitoken.js";
 import { systemRoutes } from "./routes/system.js";
 import { tasksRoutes } from "./routes/tasks.js";
 import { teamsRoutes } from "./routes/teams.js";
@@ -24,7 +25,7 @@ export function createApp(): Hono<Env> {
   const app = new Hono<Env>();
 
   // Post-response security and cache headers on every Hono-generated response.
-  // Runs after next(), so the request-guard order below stays Host -> POST Origin -> Content-Type.
+  // Runs after next(), so the request-guard order below stays Host -> POST Origin -> token -> Content-Type.
   app.use("*", async (c, next) => {
     await next();
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) c.res.headers.set(k, v);
@@ -47,6 +48,8 @@ export function createApp(): Hono<Env> {
   });
 
   // (2) POST guard: Origin check, then application/json (except raw audio and pagehide beacon).
+  // (2b) Every state-changing request also needs this process's secret token (see apitoken.ts): Host/Origin can be forged by a
+  // worker with a shell, the token is only handed to the panel page.
   app.use("*", async (c, next) => {
     if (c.req.method === "POST") {
       const origin = c.req.header("origin");
@@ -55,6 +58,11 @@ export function createApp(): Hono<Env> {
         try { host = new URL(origin).host; } catch { return text(c, 403, "bad origin"); }
         if (!ALLOWED_HOSTS.has(host)) return text(c, 403, "bad origin");
       }
+    }
+    if (MUTATING.has(c.req.method) && !TOKEN_EXEMPT.has(c.req.path) && !tokenMatches(c.req.header(TOKEN_HEADER))) {
+      return json(c, 403, { error: TOKEN_ERROR });
+    }
+    if (c.req.method === "POST") {
       if (c.req.path !== "/api/transcribe" && c.req.path !== "/api/viewer/bye") {
         if (!(c.req.header("content-type") ?? "").startsWith("application/json")) {
           return text(c, 415, "json only");

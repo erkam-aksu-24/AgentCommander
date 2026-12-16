@@ -35,6 +35,8 @@ interface ReqOpts {
   body?: string | Buffer;
   json?: unknown;
   noHost?: boolean;
+  /** Send no X-AC-Token even on a state-changing request. */
+  noToken?: boolean;
 }
 
 interface Resp {
@@ -78,6 +80,7 @@ function reqOnce(port: number, method: string, rawPath: string, opts: ReqOpts | 
   return new Promise((resolve, reject) => {
     const headers: Record<string, string> = { ...(opts?.headers ?? {}) };
     if (!opts?.noHost && !hasHeader(headers, "host")) headers.Host = `127.0.0.1:${port}`;
+    if (apiToken && !opts?.noToken && MUTATING.has(method) && !hasHeader(headers, "x-ac-token")) headers["X-AC-Token"] = apiToken;
 
     let buf: Buffer | undefined;
     if (opts?.json !== undefined) {
@@ -185,6 +188,12 @@ function reqOnce(port: number, method: string, rawPath: string, opts: ReqOpts | 
 }
 
 let activePort = 0;
+/** The dashboard's per-process API token, read from the page the way the browser gets it (startServer). */
+let apiToken = "";
+const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+/** Headers a browser sends when the user opens the panel (a top-level page load). */
+const NAVIGATE = { "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document", "Sec-Fetch-Site": "none" };
+const tokenFromPage = (html: string) => /<meta name="ac-token" content="([0-9a-f]{64})">/.exec(html)?.[1] ?? "";
 
 async function req(method: string, rawPath: string, opts?: ReqOpts): Promise<Resp> {
   const bodyLen = opts?.json !== undefined
@@ -275,6 +284,8 @@ async function startServer(): Promise<ServerHandle> {
       if (stateReady) {
         const pv = await reqOnce(port, "GET", "/api/preview", undefined, 0);
         if (pv.status === 200 && pv.json?.up === true) {
+          apiToken = tokenFromPage((await reqOnce(port, "GET", "/", { headers: NAVIGATE }, 0)).text);
+          if (!apiToken) throw new Error("the panel page carried no API token");
           return { port, previewPort, dir, proc, stderr: () => errBuf };
         }
       }
@@ -412,6 +423,37 @@ try {
     }
     const page = await req("GET", "/", { headers: { "Sec-Fetch-Site": "cross-site" } });
     assert.equal(page.status, 200, "H2 only /api is guarded (a link from another site still opens the panel)");
+  });
+
+  // API token (X1): every state-changing request needs the per-process token that only the panel page carries.
+  await test("X1", async () => {
+    for (const [method, p] of [["POST", "/api/pause"], ["POST", "/api/shutdown"], ["POST", "/api/task/1/approve"], ["PUT", "/api/state"], ["DELETE", "/api/task/1"], ["PATCH", "/api/settings"]] as const) {
+      const r = await req(method, p, { json: {}, noToken: true });
+      assert.equal(r.status, 403, `X1 ${method} ${p} without token`);
+      assertJsonHeaders(r, `X1 ${method} ${p}`);
+      assert.ok(String(r.json?.error).includes("Oturum anahtarı"), `X1 ${method} ${p}: ${r.text}`);
+      const bad = await req(method, p, { json: {}, headers: { "X-AC-Token": "0".repeat(64) } });
+      assert.equal(bad.status, 403, `X1 ${method} ${p} with a wrong token`);
+    }
+    // With the token the request reaches its route (here: a validation error, not the guard).
+    const ok = await req("POST", "/api/task", { json: {} });
+    assert.equal(ok.status, 400, "X1 with token the route answers");
+    // Reads need no token.
+    assert.equal((await req("GET", "/api/state", { noToken: true })).status, 200, "X1 GET works without token");
+    // The pagehide beacon cannot carry a header; it is the one exempt path.
+    assert.equal((await req("POST", "/api/viewer/bye", { body: "{}", headers: { "Content-Type": "application/json" }, noToken: true })).status, 204);
+    await get("/api/state?panel=1"); // the "panel" is back
+    // The page carries the token only for a top-level page load; a script's fetch, an iframe or a plain GET gets none.
+    const html = readFileSync(path.join(WEB_DIR, "index.html"), "utf8");
+    for (const headers of [{}, { "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty" }, { "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "iframe" }] as Record<string, string>[]) {
+      const r = await req("GET", "/", { headers });
+      assert.equal(r.text, html, `X1 no token for ${JSON.stringify(headers)}`);
+      assert.ok(!r.text.includes("ac-token"));
+    }
+    const nav = await req("GET", "/", { headers: NAVIGATE });
+    assert.equal(tokenFromPage(nav.text), apiToken, "X1 a navigation gets the token");
+    assert.equal(nav.headers["cache-control"], "no-store");
+    assert.equal(nav.headers["set-cookie"], undefined, "X1 no cookie: cookies are not port-scoped");
   });
 
   // Web routes (W1–W6)
@@ -1267,6 +1309,17 @@ try {
       await create(plan, "A1 plan");
       assert.equal((await task("A1 plan")).needsApproval, undefined, "A1 a user-started plan run is not gated");
       const id = (await task("A1 worker")).id;
+      // What a worker with a shell would try: forge Host/Origin and call the API itself. Without the panel's token it is refused.
+      const forged = { headers: { Host: `127.0.0.1:${srv.port}`, Origin: `http://127.0.0.1:${srv.port}`, "Sec-Fetch-Site": "same-origin" }, noToken: true };
+      assert.equal((await req("POST", `/api/task/${id}/approve`, { ...forged, json: {} })).status, 403, "A1 approve without the token");
+      assert.equal((await req("POST", "/api/settings", { ...forged, json: { permission: "sandbox" } })).status, 403, "A1 settings without the token");
+      assert.equal((await task("A1 worker")).needsApproval, true, "A1 the forged approve changed nothing");
+      assert.equal((await get("/api/state")).json.settings.permission, "full");
+      // ...nor through its own MCP server: no tool approves or changes settings, and a status change keeps the gate.
+      const tools = (await worker.listTools()).tools.map(t => t.name);
+      assert.ok(!tools.some(n => /approv|setting|permission/i.test(n)), "A1 MCP tools: " + tools.join(","));
+      await worker.callTool({ name: "collab_update_task", arguments: { id, status: "todo", note: "please run" } });
+      assert.equal((await task("A1 worker")).needsApproval, true, "A1 an MCP update keeps needsApproval");
       const ok = await post(`/api/task/${id}/approve`, {});
       assert.deepEqual(ok.json, { ok: true });
       const approved = await task("A1 worker");
@@ -1333,6 +1386,19 @@ try {
     assert.deepEqual((await get("/api/state")).json.settings.usageLimits, { codex: 10 });
     await post("/api/settings", { usageLimits: { codex: null } });
     assert.equal((await get("/api/state")).json.settings.usageLimits, undefined);
+  });
+
+  // X2: the token never leaves the server's memory: not in its environment (engine processes inherit that) nor in any file it wrote
+  // (state.db, MCP config files, agy settings...).
+  await test("X2", async () => {
+    if (process.platform === "linux") {
+      assert.ok(!readFileSync(`/proc/${srv.proc.pid}/environ`, "latin1").includes(apiToken), "X2 server environment");
+    }
+    const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : e.isFile() ? [path.join(d, e.name)] : []);
+    const files = walk(srv.dir);
+    assert.ok(files.length > 0);
+    for (const f of files) assert.ok(!readFileSync(f).includes(apiToken), `X2 token found in ${f}`);
+    assert.ok(!srv.stderr().includes(apiToken), "X2 server log");
   });
 
   // Z: MUST be last — shuts down the temporary server cleanly.
