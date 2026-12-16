@@ -12,7 +12,7 @@ import http, { type IncomingHttpHeaders } from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { openSql } from "../src/db/sql/store.js";
@@ -1284,7 +1284,7 @@ try {
 
   // Preview files (P1): symlinks out of the folder and dot-files are never served.
   await test("P1", async () => {
-    const { staticFile } = await import(path.join(ROOT, "dist", "changes.js")) as typeof import("../src/changes.js");
+    const { staticFile } = await import(pathToFileURL(path.join(ROOT, "dist", "changes.js")).href) as typeof import("../src/changes.js");
     const base = mkdtempSync(path.join(os.tmpdir(), "prev-"));
     try {
       const site = path.join(base, "site"), outside = path.join(base, "secret");
@@ -1292,19 +1292,16 @@ try {
       writeFileSync(path.join(site, "index.html"), "<h1>ok</h1>");
       writeFileSync(path.join(site, ".env"), "KEY=1");
       writeFileSync(path.join(outside, "s.txt"), "secret");
-      let linked = true;
-      try {
-        symlinkSync(path.join(outside, "s.txt"), path.join(site, "leak.txt"));
-        symlinkSync(outside, path.join(site, "dir"), "junction");
-      } catch { linked = false; } // Windows without symlink rights
+      // A file symlink needs symlink rights on Windows; a directory junction does not. Try each on its own.
+      let fileLinked = true, dirLinked = true;
+      try { symlinkSync(path.join(outside, "s.txt"), path.join(site, "leak.txt")); } catch { fileLinked = false; }
+      try { symlinkSync(outside, path.join(site, "dir"), "junction"); } catch { dirLinked = false; }
       assert.equal((await staticFile(site, "/index.html")).status, 200);
       assert.equal((await staticFile(site, "/.env")).status, 403, "P1 .env is refused");
       assert.equal((await staticFile(site, "/%2eenv")).status, 403, "P1 encoded dot-file is refused");
       assert.equal((await staticFile(site, "/.git/config")).status, 403);
-      if (linked) {
-        assert.equal((await staticFile(site, "/leak.txt")).status, 403, "P1 file symlink escape is refused");
-        assert.equal((await staticFile(site, "/dir/s.txt")).status, 403, "P1 directory symlink escape is refused");
-      }
+      if (fileLinked) assert.equal((await staticFile(site, "/leak.txt")).status, 403, "P1 file symlink escape is refused");
+      if (dirLinked) assert.equal((await staticFile(site, "/dir/s.txt")).status, 403, "P1 directory symlink escape is refused");
     } finally { rmSync(base, { recursive: true, force: true }); }
   });
 
