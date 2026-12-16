@@ -41,7 +41,7 @@ interface Resp {
   status: number;
   headers: IncomingHttpHeaders;
   text: string;
-  json: any;
+  json: unknown;
 }
 
 function normPath(p: string): string {
@@ -111,7 +111,7 @@ function reqOnce(port: number, method: string, rawPath: string, opts: ReqOpts | 
       const chunks: Buffer[] = [];
       const complete = () => {
         const text = Buffer.concat(chunks).toString("utf8");
-        let parsed: any = undefined;
+        let parsed: unknown = undefined;
         if (text) { try { parsed = JSON.parse(text); } catch { /* non-JSON body */ } }
         finish({ status: res.statusCode ?? 0, headers: res.headers, text, json: parsed });
       };
@@ -1126,7 +1126,7 @@ try {
   await test("E1", async () => {
     const r = await get("/api/engines");
     assert.equal(r.status, 200);
-    const byId = new Map<string, any>(r.json.engines.map((e: { id: string }) => [e.id, e]));
+    const byId = new Map<string, { id: string; [k: string]: unknown }>(r.json.engines.map((e: { id: string }) => [e.id, e]));
     assert.equal(byId.get("fake-ready")?.state, "ready");
     assert.equal(byId.get("fake-missing")?.state, "missing");
     assert.equal(byId.get("fake-fail")?.state, "logged-out", "E1 a failed status check is a status, not a failed list");
@@ -1190,7 +1190,7 @@ try {
   await test("E7", async () => {
     const g1 = await get("/api/engines");
     assert.equal(g1.status, 200);
-    const byId1 = new Map<string, any>(g1.json.engines.map((e: { id: string }) => [e.id, e]));
+    const byId1 = new Map<string, { id: string; [k: string]: unknown }>(g1.json.engines.map((e: { id: string }) => [e.id, e]));
     assert.deepEqual(byId1.get("fake-setup")?.managerSetup, { state: "missing", legacy: [] });
     assert.equal("managerSetup" in byId1.get("fake-ready"), false, "E7 engines without managerSetup must omit the field");
     assert.equal("managerSetup" in byId1.get("claude"), false, "E7 claude must omit managerSetup");
@@ -1210,7 +1210,7 @@ try {
 
     const g2 = await get("/api/engines");
     assert.equal(g2.status, 200);
-    const byId2 = new Map<string, any>(g2.json.engines.map((e: { id: string }) => [e.id, e]));
+    const byId2 = new Map<string, { id: string; [k: string]: unknown }>(g2.json.engines.map((e: { id: string }) => [e.id, e]));
     assert.deepEqual(byId2.get("fake-setup")?.managerSetup, { state: "ok", legacy: [] });
 
     const sNoSetup = await post("/api/engines/fake-ready/manager-setup", {});

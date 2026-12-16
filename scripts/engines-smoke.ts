@@ -1534,8 +1534,8 @@ if (!process.argv.includes("--capture")) {
     const q = (t: string) => `"${t}"`;
     const head = ["/d", "/c", "start", '"AgentCommander giriş"', "/wait"];
     // an .exe with spaces in its path runs as is
-    assert.deepEqual(consoleCommand("C:\p q\claude.exe", ["auth", "login"]), {
-      cmd: "cmd.exe", args: [...head, '"C:\p q\claude.exe"', "auth", "login"]
+    assert.deepEqual(consoleCommand("C:\\p q\\claude.exe", ["auth", "login"]), {
+      cmd: "cmd.exe", args: [...head, '"C:\\p q\\claude.exe"', "auth", "login"]
     });
     // a .cmd shim with a package entry runs as node + that entry, so the window closes when the login ends
     const shimDir = path.join(os.tmpdir(), `shim dir-${process.pid}`);
@@ -1550,8 +1550,8 @@ if (!process.argv.includes("--capture")) {
       rmSync(shimDir, { recursive: true, force: true });
     }
     // a shim without an entry stays as it is
-    assert.deepEqual(consoleCommand("C:\p q\codex.cmd", ["login"]), {
-      cmd: "cmd.exe", args: [...head, '"C:\p q\codex.cmd"', "login"]
+    assert.deepEqual(consoleCommand("C:\\p q\\codex.cmd", ["login"]), {
+      cmd: "cmd.exe", args: [...head, '"C:\\p q\\codex.cmd"', "login"]
     });
   }
 
