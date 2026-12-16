@@ -1,8 +1,11 @@
-/**
- * TODO: replaced by the controller with the real English namespaces. Temporary placeholder: the Turkish catalog typed
- * as `Messages`, so language switching compiles and can be tested before the English files land.
- */
-import type { Messages } from "../../index.js";
-import { tr } from "../tr/index.js";
+/** English server catalog. Each namespace satisfies Shape<typeof tr>, so a missing or extra key fails the build. */
+import http from "./http.js";
+import dispatch from "./dispatch.js";
+import worktrees from "./worktrees.js";
+import devserver from "./devserver.js";
+import chat from "./chat.js";
+import interview from "./interview.js";
+import changes from "./changes.js";
+import db from "./db.js";
 
-export const en: Messages = tr;
+export const en = { http, dispatch, worktrees, devserver, chat, interview, changes, db };

@@ -109,6 +109,10 @@ export default {
     listeningTitle: "Listening… click to finish",
     dictateWhisper: "Dictate (Whisper)",
   },
+  uiLanguage: {
+    title: "Interface language",
+    hint: "Language of the panel and server messages; the page reloads when you change it. Text the agents write follows the “Agent working language” setting.",
+  },
   mic: {
     denied: "Microphone permission denied",
     whisperFailed: "Whisper failed ({error}). Switched to browser recognition, try again.",
