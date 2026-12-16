@@ -7,6 +7,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { COLLAB_DIR, type State, type Task, type Team } from "./store.js";
+import { t } from "./i18n/index.js";
 
 export const TEAM_NAME_RE = /^[\p{L}\p{N}_. -]{1,40}$/u; // Unicode letters so Turkish names like "güvenlik kontrol" work
 const safe = (n: string) => n.replace(/[^\w.-]/g, "_");
@@ -92,13 +93,13 @@ export function startCycle(teams: Record<string, Team>, name: string, startAfter
 export function checkTeam(
   teams: Record<string, Team>,
   skills: Record<string, unknown>,
-  t: { name: string; startAfter: string[]; skills: string[] }
+  tk: { name: string; startAfter: string[]; skills: string[] }
 ): string | null {
-  if (!TEAM_NAME_RE.test(t.name)) return "Takım adı: en fazla 40 karakter (harf, rakam, boşluk, . _ -).";
-  const unknownSkill = t.skills.filter(n => !Object.hasOwn(skills, n) || skills[n] === undefined);
-  if (unknownSkill.length) return "Bilinmeyen beceri: " + unknownSkill.slice(0, 5).join(", ");
-  const unknownTeam = t.startAfter.filter(n => !Object.hasOwn(teams, n) || teams[n] === undefined);
-  if (unknownTeam.length) return "Bilinmeyen takım: " + unknownTeam.join(", ");
-  if (startCycle(teams, t.name, t.startAfter)) return "Başlama sırası döngü oluşturuyor (A, B'yi; B de A'yı bekliyor).";
+  if (!TEAM_NAME_RE.test(tk.name)) return t("http.teams.nameRule");
+  const unknownSkill = tk.skills.filter(n => !Object.hasOwn(skills, n) || skills[n] === undefined);
+  if (unknownSkill.length) return t("http.unknownSkill", { names: unknownSkill.slice(0, 5).join(", ") });
+  const unknownTeam = tk.startAfter.filter(n => !Object.hasOwn(teams, n) || teams[n] === undefined);
+  if (unknownTeam.length) return t("http.unknownTeam", { names: unknownTeam.join(", ") });
+  if (startCycle(teams, tk.name, tk.startAfter)) return t("http.teams.startCycle");
   return null;
 }

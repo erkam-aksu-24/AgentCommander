@@ -9,6 +9,7 @@ import { promises as fs } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { killTree } from "./proctree.js";
+import { t } from "./i18n/index.js";
 
 export type PackageManager = "npm" | "pnpm" | "yarn" | "bun";
 export type Framework = "vite" | "next" | "nuxt" | "astro" | "sveltekit" | "cra" | "angular" | "remix" | "unknown";
@@ -88,10 +89,10 @@ export async function detectDev(dir: string): Promise<DevDetect> {
   const pm = await detectPm(dir);
   const pkg = await readPkg(dir);
   const none = (reason: string): DevDetect => ({ ok: false, reason, pm, framework: "unknown", scripts: [], script: "", needsInstall: false });
-  if (!pkg) return none("Bu klasörde package.json yok; dev sunucusu yalnızca Node projelerinde başlatılabilir.");
+  if (!pkg) return none(t("devserver.noPackageJson"));
   const all = Object.keys(pkg.scripts ?? {}).filter(n => /^[\w:.-]{1,60}$/.test(n));
   const scripts = [...PREFERRED.filter(n => all.includes(n)), ...all.filter(n => !PREFERRED.includes(n) && /dev|serve|start/i.test(n))];
-  if (!scripts.length) return none("package.json içinde dev/start/serve betiği yok.");
+  if (!scripts.length) return none(t("devserver.noScript"));
   const script = scripts[0]!;
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
   return {
@@ -153,7 +154,7 @@ function portOpen(port: number): Promise<boolean> {
 async function freePort(prefer: number, taken: Set<number>): Promise<number> {
   const order = [prefer, ...Array.from({ length: PORT_TO - PORT_FROM + 1 }, (_, i) => PORT_FROM + i)];
   for (const p of order) if (!taken.has(p) && (await portFree(p))) return p;
-  throw new Error("Boş port bulunamadı.");
+  throw new Error(t("devserver.noFreePort"));
 }
 
 interface Proc { child: ChildProcess; status: DevStatus; dir: string; timer?: NodeJS.Timeout }
@@ -180,7 +181,7 @@ export async function startDev(src: string, dir: string, script?: string): Promi
   const det = await detectDev(dir);
   if (!det.ok) throw new Error(det.reason);
   const name = script && det.scripts.includes(script) ? script : det.script;
-  if (script && name !== script) throw new Error(`"${script}" betiği package.json içinde yok.`);
+  if (script && name !== script) throw new Error(t("devserver.scriptMissing", { script }));
   const pkg = await readPkg(dir);
   const deps = { ...pkg?.dependencies, ...pkg?.devDependencies };
   const fw = detectFramework(pkg?.scripts?.[name] ?? "", deps);
@@ -190,7 +191,7 @@ export async function startDev(src: string, dir: string, script?: string): Promi
   const env: NodeJS.ProcessEnv = { ...process.env, PORT: String(port), HOST: "127.0.0.1", BROWSER: "none", FORCE_COLOR: "0", NO_COLOR: "1" };
   const status: DevStatus = {
     state: "starting", script: name, command: [det.pm, ...args].join(" "), port, url: "", startedAt: Date.now(), exitCode: null,
-    log: det.needsInstall ? `Uyarı: node_modules yok. Komut başarısız olursa önce "${det.pm} install" çalıştırın.\n` : ""
+    log: det.needsInstall ? t("devserver.needsInstall", { pm: det.pm }) : ""
   };
   const child = spawnPm(det.pm, args, dir, env);
   const proc: Proc = { child, status, dir };
@@ -215,7 +216,7 @@ export async function startDev(src: string, dir: string, script?: string): Promi
     if (status.state !== "starting") { clearInterval(proc.timer); return; }
     if (await portOpen(port)) { status.url = `http://127.0.0.1:${port}/`; status.state = "running"; clearInterval(proc.timer); return; }
     if (Date.now() - status.startedAt > START_TIMEOUT_MS) {
-      status.log += `\n${START_TIMEOUT_MS / 1000} sn içinde bir adres bulunamadı. Çıktıyı kontrol edin.\n`;
+      status.log += t("devserver.noAddress", { seconds: START_TIMEOUT_MS / 1000 });
       clearInterval(proc.timer);
     }
   }, 1500);

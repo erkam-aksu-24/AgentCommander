@@ -4,6 +4,7 @@ import path from "node:path";
 import { longPath, type Project } from "../store.js";
 import { readChatLines, restoreProjectChat } from "../chat.js";
 import { act } from "./runtime.js";
+import { t } from "../i18n/index.js";
 
 async function isGitRepo(dir: string): Promise<boolean> {
   try { await fs.stat(path.join(dir, ".git")); return true; } catch { return false; }
@@ -14,8 +15,8 @@ export async function addProject(
   name: string, dir: string, extra: Pick<Project, "brief" | "conventions" | "interview"> = {}
 ): Promise<{ ok: true; git: boolean } | { ok: false; error: string }> {
   let st;
-  try { st = await fs.stat(dir); } catch { return { ok: false, error: "Klasör bulunamadı: " + dir }; }
-  if (!st.isDirectory()) return { ok: false, error: "Bu bir klasör değil." };
+  try { st = await fs.stat(dir); } catch { return { ok: false, error: t("http.folderNotFound", { dir }) }; }
+  if (!st.isDirectory()) return { ok: false, error: t("http.notAFolder") };
   const git = await isGitRepo(dir);
   const fullPath = longPath(path.resolve(dir));
   const lines = await readChatLines(fullPath);

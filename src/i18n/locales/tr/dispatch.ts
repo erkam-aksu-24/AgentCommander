@@ -1,5 +1,61 @@
 import type { Tree } from "../../core.js";
 
-/** Server messages for dispatch. */
+/**
+ * Server messages for dispatch: task log notes, run outputs and feed messages the dispatcher writes. These are persisted
+ * (task log, run output, chat), so they are rendered once in the language active when written.
+ */
 export default {
+  timeout: "Zaman aşımı: çalıştırma {minutes} dakika içinde bitmedi ve durduruldu.",
+  /** chat-runner also recognises this prefix in a failed manager run's output (see chatReplyText). */
+  prepError: "Hazırlık hatası: {error}",
+  startFailed: "{engine} başlatılamadı: {error}",
+  exitCode: "Çıkış kodu {code}.",
+  stoppedByUser: "Durduruldu (kullanıcı).",
+  managerNotConnected: "{engine} üst ajan olarak bağlı değil: Modeller › Motorlar › Üst ajan için bağla.",
+  managerEngineUnavailable: "Üst ajan motoru kullanılamıyor: {engine}",
+  unknownEngine: "Bilinmeyen motor: {engine}",
+  mergeAborted: "Üst ajanın yarım kalan birleştirmesi geri alındı (git merge --abort): {branch}. Çakışma çözülmeden görev bitti sayılmamalı.",
+  route: {
+    taskModel: "görevde belirtilen model",
+    level: "seviye {level}",
+    levelViaDefault: "seviye {level} (yedek: seviye 3)",
+    builtIn: "yerleşik varsayılan",
+    fallback: "seviye {level} yedeği ({key}: {kind})"
+  },
+  failKind: {
+    quota: "kota/limit doldu",
+    auth: "giriş yapılmamış"
+  },
+  recovery: {
+    runOutput: "\n[panel yeniden başlatıldı]",
+    taskNote: "Panel yeniden başlatıldığı için görev geri alındı.",
+    planNote: "Panel yeniden başlatıldı; planı tekrar başlatın.",
+    interview: "Panel yeniden başlatıldı; Tekrar dene."
+  },
+  worker: {
+    taskDeleted: "Görev silindi; çalıştırma başlatılmadı.",
+    gaveUp: "{max} deneme sonuçsuz kaldı; otomatik çalıştırma durdu. Görevi/açıklamayı elle gözden geçirin.",
+    attempt: "Deneme {n}/{max}; görev yeniden denenecek.",
+    branch: "(git dalı: {branch})",
+    failover: "{engine} ({model}): {kind}. Seviye {level} yedeğine geçiliyor → {nextEngine}: {nextModel}. Bu çalışma deneme sayılmaz.\n{summary}",
+    stopped: "Durduruldu (kullanıcı); kaldığı yerden yeniden denenecek.",
+    noOutput: "(çıktı yok)",
+    permissionPrompt: "Bu gorev komut calistirma izni istedi ama izin modu buna izin vermiyor ({permission}). Takim > Izin modu'nu \"Korumali alan\" yapin ya da gorevi dosya duzenlemeye indirgeyin.\n{summary}",
+    emptyOutput: "Uyarı: ajan çıktı vermedi; izin reddedilmiş olabilir. Sonucu inceleyin.",
+    committed: "Değişiklikler dala commit edildi ({sha}).",
+    commitFailed: "Uyarı: değişiklikler otomatik commit edilemedi: {error}",
+    done: "Tamamlandı ({engine}: {model}, {why}) — inceleme bekliyor.",
+    loginHint: "İpucu: {engine} girişi veya kotası sorunlu olabilir; Modeller > Zorluk → ajan'da bu seviyeye başka sağlayıcıdan bir yedek seçin.",
+    exitCode: "Çıkış kodu {code} ({engine}: {model}).",
+    started: "Başladı (seviye {level} → {engine}: {model} — {why})"
+  },
+  plan: {
+    managerBusy: "Üst ajan şu an başka bir işte; bitmesini bekleyin.",
+    paused: "Duraklatıldı. Önce üstteki \"Devam et\"e basın.",
+    projectNotFound: "Proje bulunamadı.",
+    created: { other: "{count} görev oluşturuldu." },
+    noRoadmap: "Yol haritası dosyası oluşmadı. {out}",
+    ready: { other: "\"{name}\" için plan hazır: {count} görev oluşturuldu. Yol haritası: {path}" },
+    failed: "\"{name}\" planı tamamlanamadı: {note}"
+  }
 } satisfies Tree;

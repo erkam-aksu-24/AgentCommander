@@ -5,6 +5,7 @@ import { HUMAN, act } from "../runtime.js";
 import { saveSkill, deleteSkill, readSkillContent, SKILL_NAME_RE } from "../../skills.js";
 import { syncClaudeSkills } from "../../skillsync.js";
 import { read } from "../../db/tx.js";
+import { t } from "../../i18n/index.js";
 
 const SkillBody = z.object({
   name: f.text(60),
@@ -45,8 +46,8 @@ skillsRoutes.get("/api/skill", async c => {
 
 skillsRoutes.post("/api/skill", async c => {
   const b = await readJson(c, SkillBody);
-  if (!SKILL_NAME_RE.test(b.name)) return json(c, 400, { error: "Beceri adı: harf, rakam, boşluk, . _ -" });
-  if (!b.content.trim()) return json(c, 400, { error: "İçerik boş." });
+  if (!SKILL_NAME_RE.test(b.name)) return json(c, 400, { error: t("http.skills.nameRule") });
+  if (!b.content.trim()) return json(c, 400, { error: t("http.skills.contentEmpty") });
   await saveSkill(HUMAN, { name: b.name, content: b.content, description: b.description || undefined, source: b.source || undefined, global: b.global });
   return json(c, 200, { ok: true });
 });

@@ -16,6 +16,7 @@ import path from "node:path";
 import { COLLAB_DIR, type Project, type Run, type Task } from "./store.js";
 import { addMessage } from "./chat.js";
 import { read, write } from "./db/tx.js";
+import { t } from "./i18n/index.js";
 
 /** Runs git without a shell; resolves with exit code and output, never rejects. */
 function gitRun(cwd: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
@@ -59,7 +60,7 @@ async function isDirty(dir: string): Promise<boolean | null> {
 /** Commits everything left in the worktree onto its own branch, so removing the folder loses nothing. */
 async function snapshot(dir: string, runId: number): Promise<boolean> {
   if ((await gitRun(dir, ["add", "-A"])).code !== 0) return false;
-  const c = await gitRun(dir, ["-c", "user.name=AgentCommander", "-c", "user.email=agentcommander@localhost", "commit", "--no-verify", "-q", "-m", `AgentCommander: çalıştırma #${runId} kalan değişiklikleri (worktree kaldırılmadan önce)`]);
+  const c = await gitRun(dir, ["-c", "user.name=AgentCommander", "-c", "user.email=agentcommander@localhost", "commit", "--no-verify", "-q", "-m", t("worktrees.snapshotCommit", { run: runId })]);
   return c.code === 0;
 }
 
@@ -71,15 +72,15 @@ async function snapshot(dir: string, runId: number): Promise<boolean> {
  */
 export async function commitWorkerChanges(dir: string, message: string): Promise<{ sha: string } | { error: string } | null> {
   const dirty = await isDirty(dir);
-  if (dirty === null) return { error: "git durumu okunamadı" };
+  if (dirty === null) return { error: t("worktrees.statusFailed") };
   if (!dirty) return null;
   const add = await gitRun(dir, ["add", "-A"]);
-  if (add.code !== 0) return { error: (add.stderr || "git add başarısız").trim().slice(0, 300) };
+  if (add.code !== 0) return { error: (add.stderr || t("worktrees.addFailed")).trim().slice(0, 300) };
   const ident: string[] = [];
   if ((await gitRun(dir, ["config", "user.name"])).code !== 0) ident.push("-c", "user.name=AgentCommander");
   if ((await gitRun(dir, ["config", "user.email"])).code !== 0) ident.push("-c", "user.email=agentcommander@localhost");
   const c = await gitRun(dir, [...ident, "commit", "--no-verify", "-q", "-m", message]);
-  if (c.code !== 0) return { error: (c.stderr || c.stdout || "git commit başarısız").trim().slice(0, 300) };
+  if (c.code !== 0) return { error: (c.stderr || c.stdout || t("worktrees.commitFailed")).trim().slice(0, 300) };
   const sha = await gitRun(dir, ["rev-parse", "--short", "HEAD"]);
   return { sha: sha.stdout.trim() };
 }
@@ -126,7 +127,8 @@ export function worktreeAction(run: Pick<Run, "id">, task: Pick<Task, "status"> 
   return task.status === "done" ? "verify" : "keep";
 }
 
-const MARK = "Birleştirme denetimi";
+/** Merge-check note prefix; matched against existing (persisted) notes, so a note written in another language is not seen. */
+const mark = () => t("worktrees.mergeCheck.mark");
 
 /**
  * Cleans up worktrees of finished runs and verifies merges of done tasks (see the file comment). `isLive(runId)` = the run's process
@@ -170,15 +172,15 @@ export async function sweepWorktrees(isLive: (runId: number) => boolean, project
       continue;
     }
     const why = dirty
-      ? `çalışma klasöründe commit edilmemiş değişiklikler var (${run.workdir})`
-      : `"${run.branch}" dalı projenin şu anki dalına birleştirilmemiş`;
+      ? t("worktrees.mergeCheck.dirty", { workdir: run.workdir })
+      : t("worktrees.mergeCheck.notMerged", { branch: run.branch });
     await write("dispatcher", "system", st => {
-      const t = st.tasks.get(run.taskId);
-      if (!t || t.status !== "done" || t.log.some(e => e.note.startsWith(MARK) && e.note.includes(run.branch!))) return;
+      const tk = st.tasks.get(run.taskId);
+      if (!tk || tk.status !== "done" || tk.log.some(e => e.note.startsWith(mark()) && e.note.includes(run.branch!))) return;
       const now = new Date().toISOString();
-      const note = `${MARK}: görev "bitti" ama ${why}. İş ana dala geçmemiş olabilir; dalı elle birleştirin (git merge --no-ff ${run.branch}) ya da görevi yeniden açın. Worktree silinmedi.`;
-      st.tasks.addLog(t.id, { by: "dispatcher", at: now, note });
-      addMessage(st, { from: "dispatcher", to: "all", text: `#${t.id} "${t.title}": ${note}`, ...(t.project ? { project: t.project } : {}) });
+      const note = t("worktrees.mergeCheck.note", { mark: mark(), why, branch: run.branch! });
+      st.tasks.addLog(tk.id, { by: "dispatcher", at: now, note });
+      addMessage(st, { from: "dispatcher", to: "all", text: `#${tk.id} "${tk.title}": ${note}`, ...(tk.project ? { project: tk.project } : {}) });
     }).catch(() => undefined);
   }
 }

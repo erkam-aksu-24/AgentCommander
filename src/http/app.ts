@@ -12,6 +12,7 @@ import { liveRoutes } from "./routes/live.js";
 import { enginesRoutes } from "./routes/engines.js";
 import { usageRoutes } from "./routes/usage.js";
 import { notFound, webRoutes } from "./routes/web.js";
+import { t } from "../i18n/index.js";
 
 /** Security headers every dashboard response carries: no MIME sniffing, and no other site may frame the panel (clickjacking). */
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
@@ -60,7 +61,7 @@ export function createApp(): Hono<Env> {
       }
     }
     if (MUTATING.has(c.req.method) && !TOKEN_EXEMPT.has(c.req.path) && !tokenMatches(c.req.header(TOKEN_HEADER))) {
-      return json(c, 403, { error: TOKEN_ERROR });
+      return json(c, 403, { error: TOKEN_ERROR() });
     }
     if (c.req.method === "POST") {
       if (c.req.path !== "/api/transcribe" && c.req.path !== "/api/viewer/bye") {
@@ -88,7 +89,7 @@ export function createApp(): Hono<Env> {
   app.onError((err, c) => {
     if (err instanceof HttpError) return json(c, err.status, { error: err.message });
     console.error(`${c.req.method} ${c.req.path} failed:`, err instanceof Error ? err.stack ?? err.message : String(err));
-    return json(c, 500, { error: "Sunucu hatası (ayrıntı sunucu günlüğünde)." });
+    return json(c, 500, { error: t("http.serverError") });
   });
 
   return app;

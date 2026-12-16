@@ -5,9 +5,9 @@ import path from "node:path";
 import { resolveCodexJs } from "./codex.js";
 import { getEngine } from "./index.js";
 import type { EngineStatus } from "./types.js";
+import { t } from "../i18n/index.js";
 
 const STATUS_TTL_MS = 60_000;
-const LOGIN_TITLE = "AgentCommander giriş";
 
 /** Opens `exe args` for the user to sign in and calls `onEnd` (possibly more than once) when that process is gone. */
 type LoginLauncher = (exe: string, args: string[], onEnd: () => void) => void;
@@ -25,7 +25,7 @@ export function consoleCommand(exe: string, args: string[]): { cmd: string; args
   if (process.platform !== "win32") return { cmd: exe, args };
   const js = resolveCodexJs(exe);
   const target = js ? [process.execPath, js] : [exe];
-  return { cmd: "cmd.exe", args: ["/d", "/c", "start", `"${LOGIN_TITLE}"`, "/wait", ...target.map(t => `"${t}"`), ...args] };
+  return { cmd: "cmd.exe", args: ["/d", "/c", "start", `"${t("http.engines.loginTitle")}"`, "/wait", ...target.map(t => `"${t}"`), ...args] };
 }
 
 /** Runs the login command in its own console. The panel never reads its input or output; it only waits for it to end. */

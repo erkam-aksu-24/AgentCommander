@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { DraftTeam, Interview, InterviewAnswer, InterviewDraft, InterviewOption, InterviewQuestion } from "./store.js";
 import { TEAM_NAME_RE } from "./teams.js";
+import { t } from "./i18n/index.js";
 
 export const MAX_TURNS = 8;
 // Same limits as Claude Code's AskUserQuestion: 1-4 questions per turn, 2-4 options per question (free text is always offered).
@@ -26,8 +27,6 @@ const MAX_TEAM_SKILLS = 12;
 const MAX_TEAM_INSTRUCTIONS = 4000;
 const MAX_SKILL_WHY = 200;
 const MAX_CATALOG_DESC = 100;
-const ERR_INCOMPLETE = "Bütün soruları cevaplayın.";
-const ERR_INVALID = "Geçersiz cevap.";
 
 export const INTERVIEW_SCHEMA: object = {
   type: "object",
@@ -131,20 +130,20 @@ export function draftCycle(teams: DraftTeam[]): boolean {
 function parseDraftTeams(
   raw: unknown, skillNames: ReadonlySet<string>, strict: boolean
 ): { ok: true; teams: DraftTeam[] } | { ok: false; msg: string } {
-  if (!Array.isArray(raw)) return { ok: false, msg: strict ? "Geçersiz takım listesi." : "teams must be an array" };
+  if (!Array.isArray(raw)) return { ok: false, msg: strict ? t("interview.draft.invalidTeams") : "teams must be an array" };
   if (strict ? raw.length > MAX_TEAMS : raw.length < 1 || raw.length > MAX_TEAMS) {
-    return { ok: false, msg: strict ? `En çok ${MAX_TEAMS} takım.` : `teams must contain 1 to ${MAX_TEAMS} items` };
+    return { ok: false, msg: strict ? t("interview.draft.tooManyTeams", { max: MAX_TEAMS }) : `teams must contain 1 to ${MAX_TEAMS} items` };
   }
   const seenNames = new Set<string>();
   const teams: DraftTeam[] = [];
   for (const rawT of raw) {
-    if (!isRecord(rawT)) return { ok: false, msg: strict ? "Geçersiz takım." : "each team must be an object" };
+    if (!isRecord(rawT)) return { ok: false, msg: strict ? t("interview.draft.invalidTeam") : "each team must be an object" };
     const name = typeof rawT.name === "string" ? rawT.name.trim() : "";
     if (!TEAM_NAME_RE.test(name)) {
-      return { ok: false, msg: strict ? `Takım adı geçersiz: ${name}` : `invalid team name: ${name}` };
+      return { ok: false, msg: strict ? t("interview.draft.invalidTeamName", { name }) : `invalid team name: ${name}` };
     }
     if (seenNames.has(name)) {
-      return { ok: false, msg: strict ? `Aynı adda iki takım: ${name}` : `duplicate team name: ${name}` };
+      return { ok: false, msg: strict ? t("interview.draft.duplicateTeam", { name }) : `duplicate team name: ${name}` };
     }
     seenNames.add(name);
     const description = typeof rawT.description === "string" ? rawT.description.trim().slice(0, MAX_DESC) : "";
@@ -155,18 +154,18 @@ function parseDraftTeams(
     if (Array.isArray(rawT.skills)) {
       for (const rawS of rawT.skills) {
         if (!isRecord(rawS) || typeof rawS.name !== "string" || !rawS.name.trim()) {
-          if (strict) return { ok: false, msg: "Geçersiz beceri." };
+          if (strict) return { ok: false, msg: t("interview.draft.invalidSkill") };
           continue;
         }
         const sName = rawS.name.trim();
         if (!skillNames.has(sName)) {
-          if (strict) return { ok: false, msg: `Bilinmeyen beceri: ${sName}` };
+          if (strict) return { ok: false, msg: t("interview.draft.unknownSkill", { name: sName }) };
           continue;
         }
         if (seenSkills.has(sName)) continue;
         seenSkills.add(sName);
         if (skills.length >= MAX_TEAM_SKILLS) {
-          if (strict) return { ok: false, msg: `Bir takımda en çok ${MAX_TEAM_SKILLS} beceri.` };
+          if (strict) return { ok: false, msg: t("interview.draft.tooManySkills", { max: MAX_TEAM_SKILLS }) };
           break;
         }
         const why = typeof rawS.why === "string" ? rawS.why.trim().slice(0, MAX_SKILL_WHY) : "";
@@ -189,7 +188,7 @@ function parseDraftTeams(
     t.talksTo = [...new Set(t.talksTo.filter(n => n !== t.name && allNames.has(n)))];
   }
   if (draftCycle(teams)) {
-    return { ok: false, msg: strict ? "Başlama sırası döngü oluşturuyor." : "startAfter cycle" };
+    return { ok: false, msg: strict ? t("interview.draft.startCycle") : "startAfter cycle" };
   }
   return { ok: true, teams };
 }
@@ -386,29 +385,29 @@ export function validateTurn(
 export function validateAnswers(
   q: InterviewQuestion[], a: unknown, finish: boolean
 ): { ok: true; value: InterviewAnswer[] } | { ok: false; error: string } {
-  if (!Array.isArray(a)) return { ok: false, error: ERR_INVALID };
+  if (!Array.isArray(a)) return { ok: false, error: t("interview.invalidAnswer") };
   const byId = new Map(q.map(item => [item.id, item]));
   const seen = new Set<string>();
   const byAnswer = new Map<string, InterviewAnswer>();
   const value: InterviewAnswer[] = [];
   for (const raw of a) {
-    if (!isRecord(raw) || typeof raw.questionId !== "string") return { ok: false, error: ERR_INVALID };
+    if (!isRecord(raw) || typeof raw.questionId !== "string") return { ok: false, error: t("interview.invalidAnswer") };
     const question = byId.get(raw.questionId);
-    if (!question || seen.has(raw.questionId)) return { ok: false, error: ERR_INVALID };
+    if (!question || seen.has(raw.questionId)) return { ok: false, error: t("interview.invalidAnswer") };
     seen.add(raw.questionId);
-    if (!Array.isArray(raw.selected)) return { ok: false, error: ERR_INVALID };
+    if (!Array.isArray(raw.selected)) return { ok: false, error: t("interview.invalidAnswer") };
     const allowed = new Set(question.options.map(o => o.label));
     const picked = new Set<string>();
     const selected: string[] = [];
     for (const s of raw.selected) {
-      if (typeof s !== "string" || !allowed.has(s) || picked.has(s)) return { ok: false, error: ERR_INVALID };
+      if (typeof s !== "string" || !allowed.has(s) || picked.has(s)) return { ok: false, error: t("interview.invalidAnswer") };
       picked.add(s);
       selected.push(s);
     }
-    if (!question.multi && selected.length > 1) return { ok: false, error: ERR_INVALID };
+    if (!question.multi && selected.length > 1) return { ok: false, error: t("interview.invalidAnswer") };
     let other: string | undefined;
     if (raw.other !== undefined) {
-      if (typeof raw.other !== "string") return { ok: false, error: ERR_INVALID };
+      if (typeof raw.other !== "string") return { ok: false, error: t("interview.invalidAnswer") };
       const trimmed = raw.other.trim().slice(0, MAX_OTHER);
       if (trimmed) other = trimmed;
     }
@@ -420,7 +419,7 @@ export function validateAnswers(
   if (!finish) {
     for (const item of q) {
       const ans = byAnswer.get(item.id);
-      if (!ans || (ans.selected.length === 0 && !ans.other)) return { ok: false, error: ERR_INCOMPLETE };
+      if (!ans || (ans.selected.length === 0 && !ans.other)) return { ok: false, error: t("interview.answerAll") };
     }
   }
   return { ok: true, value };

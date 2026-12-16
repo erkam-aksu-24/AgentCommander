@@ -11,6 +11,7 @@ import { insertManagerRun, memoryNote } from "./common.js";
 import { afterManagerGit } from "./housekeeping.js";
 import { buildOrFail, executeManager } from "./manager-runner.js";
 import { chatAttempts, managerBackingOff, withManagerSlot } from "./state.js";
+import { t } from "../i18n/index.js";
 
 // Chat context: enough earlier messages for a longer conversation (an idea, the manager's questions, the answers, a project proposal).
 const CHAT_RECENT = 30;
@@ -21,10 +22,10 @@ const CHAT_PENDING_CHARS = 8000;
 export function chatReplyText(ok: boolean, out: string, tries: number): string {
   const trimmed = out.trim();
   if (ok && trimmed.length > 0) return trimmed.slice(-1500);
-  if (!ok && trimmed.startsWith("Hazırlık hatası:")) {
+  if (!ok && trimmed.startsWith(t("dispatch.prepError", { error: "" }).trimEnd())) {
     return trimmed.split(/\r?\n/, 1)[0]!.trim().slice(0, 300);
   }
-  return "Mesajınıza yanıt üretemedim" + (tries + 1 >= 2 ? "." : "; bir kez daha deneyeceğim.");
+  return tries + 1 >= 2 ? t("chat.noReply") : t("chat.noReplyRetry");
 }
 
 /** The user wrote to the manager and nobody answered yet: run the manager once to reply (and act). */

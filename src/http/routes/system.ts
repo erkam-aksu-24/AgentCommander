@@ -12,6 +12,7 @@ import { ensureAgyContext7 } from "../../context7.js";
 import { syncClaudeSkills } from "../../skillsync.js";
 import { addMessage, memoryKey, setChatFrom } from "../../chat.js";
 import { read } from "../../db/tx.js";
+import { t } from "../../i18n/index.js";
 
 const PauseBody = z.object({
   mode: f.any()
@@ -56,30 +57,13 @@ const PickFolderBody = z.object({
   start: f.text(500)
 });
 
-const COMMAND_HELP = [
-  "Komutlar (üst ajana gitmez, panel anında işler):",
-  "/durum — panonun özeti",
-  "/duraklat [simdi] — yeni iş başlatmayı durdurur; 'simdi' çalışanları da durdurur",
-  "/devam — devam ettirir",
-  "/planla <proje> — projeyi üst ajana planlatır",
-  "/triyaj — engelli görevleri üst ajana yeniden inceletir",
-  "/yeniden <görev no> — görevi yeniden açar (deneme sayacı sıfırlanır)",
-  "/not <görev no> <metin> — göreve not ekler",
-  "/model [<motor>:]<model> — üst ajanın motoru, modeli ve eforu (ör. opus-high, claude:opus); motor yazılmazsa aynı kalır",
-  "/dil <tr|en> — çıktı dili",
-  "/temizle — üst ajanın konuşma bağlamını sıfırlar (hafıza notu korunur)",
-  "/compact — üst ajan durumu özetleyip hafıza notuna yazar, sonra bağlam temizlenir",
-  "/senkronla [liste] — Claude Code'daki becerileri (Figma gibi eklentiler dahil) kütüphaneye ekler; 'liste' yalnızca eklenecekleri gösterir",
-  "/<beceri adı> <istek> — kütüphanedeki bir beceriyi üst ajana uygulatır (örn. /awwwards portfolyo sitesi yap). / yazınca beceriler listelenir."
-].join("\n");
-
 /** Why `engine` / `model` cannot run the manager, or null when it can. */
 async function managerChoiceError(engine: string, model: string): Promise<string | null> {
   const e = getEngine(engine);
-  if (!e) return "Bilinmeyen motor";
-  if (!e.canManage) return `${e.label} üst ajan olamaz.`;
+  if (!e) return t("http.unknownEngine");
+  if (!e.canManage) return t("http.system.managerCannot", { engine: e.label });
   const known = await e.models().catch(() => []);
-  return validModel(engine, model, { [engine]: known }) ? null : `Üst ajan: bilinmeyen model "${model}"`;
+  return validModel(engine, model, { [engine]: known }) ? null : t("http.system.managerUnknownModel", { model });
 }
 
 const engineLabel = (id: string) => getEngine(id)?.label ?? id;
@@ -98,16 +82,19 @@ async function runCommand(cmdText: string, project?: string): Promise<{ text: st
     skills: Object.keys(st.skills.all())
   }));
   switch (cmd) {
-    case "yardim": case "help": case "?": return { text: COMMAND_HELP };
+    case "yardim": case "help": case "?": return { text: t("chat.commands.help") };
     case "durum": case "status": {
       const by = (st: string) => s.tasks.filter(t => t.status === st).length;
       const running = s.runs.filter(r => r.kind === "worker" && isRunning(r.id));
       const blocked = s.tasks.filter(t => t.status === "blocked").slice(0, 6).map(t => `#${t.id} ${t.title.slice(0, 50)}`);
       return { text: [
-        `Durum: ${s.settings.paused ? "DURAKLATILMIŞ" : "çalışıyor"} · üst ajan ${engineLabel(s.settings.manager.engine)} ${s.settings.manager.model} · paralel ${s.settings.parallel}`,
-        `Görevler: yapılacak ${by("todo")}, devam ${by("in_progress")}, inceleme ${by("review")}, engelli ${by("blocked")}, bitti ${by("done")}`,
-        `Çalışan işçi: ${running.length}${running.length ? " (" + running.map(r => "#" + r.taskId).join(", ") + ")" : ""}`,
-        ...(blocked.length ? ["Engelli: " + blocked.join(" · ")] : [])
+        t("chat.commands.status.line", {
+          state: s.settings.paused ? t("chat.commands.status.paused") : t("chat.commands.status.running"),
+          engine: engineLabel(s.settings.manager.engine), model: s.settings.manager.model, parallel: s.settings.parallel
+        }),
+        t("chat.commands.status.tasks", { todo: by("todo"), inProgress: by("in_progress"), review: by("review"), blocked: by("blocked"), done: by("done") }),
+        t("chat.commands.status.workers", { count: running.length, ids: running.length ? " (" + running.map(r => "#" + r.taskId).join(", ") + ")" : "" }),
+        ...(blocked.length ? [t("chat.commands.status.blocked", { list: blocked.join(" · ") })] : [])
       ].join("\n") };
     }
     case "duraklat": case "pause": {
@@ -123,7 +110,7 @@ async function runCommand(cmdText: string, project?: string): Promise<{ text: st
         const running = await read(st => st.runs.list({ status: "running" }));
         for (const r of running) if (isRunning(r.id)) { stopRun(r.id); stopped++; }
       }
-      return { text: now ? `Duraklatıldı; ${stopped} çalışma durduruldu, görevler yapılacaklara döndü.` : "Duraklatıldı: yeni iş başlamayacak; çalışanlar bitince duracak." };
+      return { text: now ? t("chat.commands.pausedNow", { count: stopped }) : t("chat.paused") };
     }
     case "devam": case "resume": {
       await act(st => {
@@ -132,12 +119,12 @@ async function runCommand(cmdText: string, project?: string): Promise<{ text: st
         delete settings.pausedAt;
         st.settings.set(settings);
       });
-      return { text: "Devam edildi: kaldığı yerden sürüyor." };
+      return { text: t("chat.resumed") };
     }
     case "planla": case "plan": {
-      if (!arg) return { text: "Kullanım: /planla <proje>. Projeler: " + (s.projects.join(", ") || "yok") };
+      if (!arg) return { text: t("chat.commands.planUsage", { projects: s.projects.join(", ") || t("chat.commands.none") }) };
       const r = await startPlan(arg);
-      return { text: r.ok ? `"${arg}" için plan başlatıldı.` : "Plan başlatılamadı: " + r.error };
+      return { text: r.ok ? t("chat.commands.planStarted", { name: arg }) : t("chat.commands.planFailed", { error: String(r.error) }) };
     }
     case "triyaj": case "triage": {
       const n = await act(st => {
@@ -145,71 +132,73 @@ async function runCommand(cmdText: string, project?: string): Promise<{ text: st
         for (const t of blocked) st.tasks.update(t.id, { triages: 0, triagedLog: undefined });
         return blocked.length;
       });
-      return { text: n ? `${n} engelli görev üst ajana yeniden inceletilecek (duraklatılmış değilse birkaç saniye içinde).` : "Engelli görev yok." };
+      return { text: n ? t("chat.commands.triaged", { count: n }) : t("chat.commands.noBlocked") };
     }
     case "yeniden": case "reopen": {
       const id = Number(arg);
-      if (!Number.isInteger(id) || !s.tasks.some(t => t.id === id)) return { text: "Kullanım: /yeniden <görev no>" };
+      if (!Number.isInteger(id) || !s.tasks.some(t => t.id === id)) return { text: t("chat.commands.reopenUsage") };
       abandonTaskRuns(id);
       await act(st => {
         const now = new Date().toISOString();
         st.tasks.update(id, { status: "todo", assignee: null, attemptsSince: st.runs.nextId(), updatedAt: now });
-        st.tasks.addLog(id, { by: HUMAN, at: now, note: "Komutla yeniden açıldı." });
+        st.tasks.addLog(id, { by: HUMAN, at: now, note: t("chat.commands.reopenedNote") });
       });
-      return { text: `#${id} yeniden açıldı.` };
+      return { text: t("chat.commands.reopened", { id }) };
     }
     case "not": case "note": {
       const nm = /^(\d+)\s+([\s\S]+)$/.exec(arg);
-      if (!nm || !s.tasks.some(t => t.id === Number(nm[1]))) return { text: "Kullanım: /not <görev no> <metin>" };
+      if (!nm || !s.tasks.some(t => t.id === Number(nm[1]))) return { text: t("chat.commands.noteUsage") };
       const id = Number(nm[1]), note = nm[2]!.slice(0, 2000);
       await act(st => {
         const now = new Date().toISOString();
         st.tasks.addLog(id, { by: HUMAN, at: now, note });
         st.tasks.update(id, { updatedAt: now });
       });
-      return { text: `#${id} görevine not eklendi.` };
+      return { text: t("chat.commands.noteAdded", { id }) };
     }
     case "model": {
       const a = fold(arg), cur = s.settings.manager;
       const next = a.includes(":") ? parseQualified(a) : { engine: cur.engine, model: a };
-      if (!next || await managerChoiceError(next.engine, next.model)) return { text: `Kullanım: /model [<motor>:]<model> (ör. opus-high, claude:opus). Şu an: ${cur.engine}:${cur.model}` };
+      if (!next || await managerChoiceError(next.engine, next.model)) return { text: t("chat.commands.modelUsage", { current: `${cur.engine}:${cur.model}` }) };
       await act(st => {
         const settings = st.settings.get();
         settings.manager = next;
         st.settings.set(settings);
       });
       const setupWarn = await managerSetupError(next.engine).catch(() => null);
-      return { text: `Üst ajan: ${engineLabel(next.engine)} ${next.model}${setupWarn ? `\n${setupWarn}` : ""}` };
+      return { text: t("chat.commands.modelSet", { engine: engineLabel(next.engine), model: next.model }) + (setupWarn ? `\n${setupWarn}` : "") };
     }
     case "dil": case "lang": {
       const a = fold(arg);
-      if (a !== "tr" && a !== "en") return { text: "Kullanım: /dil <tr|en>. Şu an: " + s.settings.language };
+      if (a !== "tr" && a !== "en") return { text: t("chat.commands.langUsage", { current: s.settings.language }) };
       await act(st => {
         const settings = st.settings.get();
         settings.language = a as "tr" | "en";
         st.settings.set(settings);
       });
-      return { text: a === "tr" ? "Çıktı dili: Türkçe" : "Output language: English" };
+      return { text: a === "tr" ? t("chat.commands.langTr") : "Output language: English" /* deliberately English: confirms the switch in the chosen language */ };
     }
     case "senkronla": case "sync": case "esitle": {
       const dry = ["liste", "list", "dry"].includes(fold(arg));
       const r = await syncClaudeSkills(HUMAN, { dry });
       const names = r.added.slice(0, 12).join(", ") + (r.added.length > 12 ? ` … (+${r.added.length - 12})` : "");
       return { text: r.added.length
-        ? `${dry ? "Eklenecek" : "Eklendi"}: ${r.added.length} beceri${!dry && r.refs ? " ve " + r.refs + " referans dosyası" : ""}. Kütüphanede zaten olan: ${r.present}.\n${names}`
-        : `Yeni beceri yok: Claude Code'daki ${r.present} becerinin hepsi kütüphanede.` };
+        ? (dry
+          ? t("chat.commands.syncWouldAdd", { count: r.added.length, present: r.present, names })
+          : t("chat.commands.syncAdded", { count: r.added.length, refs: r.refs ? t("chat.commands.syncRefs", { count: r.refs }) : "", present: r.present, names }))
+        : t("chat.commands.syncNone", { count: r.present }) };
     }
     case "temizle": case "clear":
-      return { text: "Üst ajanın konuşma bağlamı sıfırlandı: eski mesajlar ona bir daha gösterilmez. Hafıza notu (varsa) korunur.", clear: true };
+      return { text: t("chat.commands.cleared"), clear: true };
     case "compact": case "ozet": case "ozetle": {
       const memKey = memoryKey(project ?? null);
-      return { text: "Üst ajan durumu ve kararları özetleyip hafıza notuna yazacak; bitince konuşma bağlamı temizlenir.",
+      return { text: t("chat.commands.compacting"),
         toManager: `[/compact] Şu ana kadarki konuşmamızı, projenin durumunu, aldığımız kararları ve açık işleri özetle. Özeti collab_write_note ile key="${memKey}" (append=false) olarak yaz: kısa, maddeli, en fazla 3000 karakter. Sonra bana tek cümlelik bir yanıt ver.` };
     }
     default: {
       const real = s.skills.find(n => n.toLowerCase() === (m?.[1] ?? "").toLowerCase());
       if (real) return { text: "", skill: real, toManager: cmdText.trim() }; // a library skill: the message goes to the manager
-      return { text: `Bilinmeyen komut: /${cmd || "?"}. Komutlar için /yardim yazın; beceriler için / yazınca listelenir.` };
+      return { text: t("chat.commands.unknown", { cmd: cmd || "?" }) };
     }
   }
 }
@@ -242,13 +231,13 @@ systemRoutes.post("/api/transcribe", async c => { // raw recorded audio from the
   const ct = c.req.header("content-type") ?? "";
   if (!/^audio\/(webm|ogg|wav|mp4)/.test(ct)) return text(c, 415, "audio only");
   const cl = Number(c.req.header("content-length"));
-  if (Number.isFinite(cl) && cl > 25_000_000) return json(c, 413, { error: "kayıt çok uzun" });
+  if (Number.isFinite(cl) && cl > 25_000_000) return json(c, 413, { error: t("http.system.recordingTooLong") });
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of c.env.incoming.iterator({ destroyOnReturn: false })) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     size += buf.length;
-    if (size > 25_000_000) return json(c, 413, { error: "kayıt çok uzun" });
+    if (size > 25_000_000) return json(c, 413, { error: t("http.system.recordingTooLong") });
     chunks.push(buf);
   }
   try {
@@ -269,7 +258,7 @@ systemRoutes.post("/api/pause", async c => {
     addMessage(st, {
       from: "dispatcher",
       to: "all",
-      text: now ? "Duraklatıldı: çalışan işler durduruldu, yapılacaklara döndü." : "Duraklatıldı: yeni iş başlamayacak; çalışanlar bitince duracak."
+      text: now ? t("chat.pausedNow") : t("chat.paused")
     });
   });
   if (now) {
@@ -286,16 +275,16 @@ systemRoutes.post("/api/resume", async c => {
     settings.paused = false;
     delete settings.pausedAt;
     st.settings.set(settings);
-    addMessage(st, { from: "dispatcher", to: "all", text: "Devam edildi: kaldığı yerden sürüyor." });
+    addMessage(st, { from: "dispatcher", to: "all", text: t("chat.resumed") });
   });
   return json(c, 200, { ok: true });
 });
 
 systemRoutes.post("/api/command", async c => {
   const b = await readJson(c, CommandBody);
-  if (!b.text.startsWith("/")) return bad(c, "Komut / ile başlamalı.");
+  if (!b.text.startsWith("/")) return bad(c, t("http.system.commandSlash"));
   const project = b.project || undefined;
-  if (project && !(await read(st => !!st.projects.get(project)))) return bad(c, `Bilinmeyen proje: ${project}`);
+  if (project && !(await read(st => !!st.projects.get(project)))) return bad(c, t("http.unknownProject", { name: project }));
   const reply = await runCommand(b.text, project);
   const scope = project ? { project } : {};
   if (reply.skill) { // /<skill-name> ...: the user's own message goes to the manager, which applies the skill
@@ -322,7 +311,7 @@ systemRoutes.post("/api/message", async c => {
   const to = b.to || "all";
   if (!b.text) return bad(c, "text required");
   const project = b.project || undefined;
-  if (project && !(await read(st => !!st.projects.get(project)))) return bad(c, `Bilinmeyen proje: ${project}`);
+  if (project && !(await read(st => !!st.projects.get(project)))) return bad(c, t("http.unknownProject", { name: project }));
   const id = await act(st => addMessage(st, { from: HUMAN, to, text: b.text, ...(project ? { project } : {}) }).id);
   return json(c, 200, { ok: true, id });
 });
@@ -331,9 +320,9 @@ systemRoutes.post("/api/settings", async c => {
   const b = await readJson(c, SettingsBody);
   const sbxAllow = b.sandboxAllow;
   if (sbxAllow) { // extra Antigravity sandbox rules: read_url(host), read_file(path), write_file(path), command(...)
-    if (sbxAllow.length > 60) return bad(c, "En fazla 60 kural.");
+    if (sbxAllow.length > 60) return bad(c, t("http.system.maxRules"));
     const badRule = sbxAllow.find(x => x.length > 300 || !/^(read_url|read_file|write_file|command|mcp)\(.+\)$/.test(x));
-    if (badRule) return bad(c, "Geçersiz kural: " + badRule.slice(0, 80) + " — biçim: read_url(adres), read_file(yol), write_file(yol), command(komut)");
+    if (badRule) return bad(c, t("http.system.badRule", { rule: badRule.slice(0, 80) }));
   }
   const team = (typeof b.team === "object" && b.team !== null ? b.team : {}) as Record<string, { engine?: unknown; model?: unknown }>;
   const fb = (typeof b.fallback === "object" && b.fallback !== null ? b.fallback : {}) as Record<string, { engine?: unknown; model?: unknown } | null>;
@@ -343,9 +332,9 @@ systemRoutes.post("/api/settings", async c => {
     const slot = team[String(l)];
     if (!slot) continue;
     const engine = typeof slot.engine === "string" && getEngine(slot.engine) ? slot.engine : null;
-    if (!engine) return bad(c, "Bilinmeyen motor");
+    if (!engine) return bad(c, t("http.unknownEngine"));
     const model = trimText(slot.model, 200);
-    if (!validModel(engine, model, known)) return bad(c, `Seviye ${l}: bilinmeyen model "${model}"`);
+    if (!validModel(engine, model, known)) return bad(c, t("http.system.levelUnknownModel", { level: l, model }));
     nextTeam[String(l)] = { engine, model };
   }
   const nextFallback: Record<string, { engine: Engine; model: string } | null> = {};
@@ -354,9 +343,9 @@ systemRoutes.post("/api/settings", async c => {
     const slot = fb[String(l)];
     if (!slot || slot.engine === "" || slot.engine === null) { nextFallback[String(l)] = null; continue; }
     const engine = typeof slot.engine === "string" && getEngine(slot.engine) ? slot.engine : null;
-    if (!engine) return bad(c, `Seviye ${l} yedeği: bilinmeyen motor`);
+    if (!engine) return bad(c, t("http.system.fallbackUnknownEngine", { level: l }));
     const model = trimText(slot.model, 200);
-    if (!validModel(engine, model, known)) return bad(c, `Seviye ${l} yedeği: bilinmeyen model "${model}"`);
+    if (!validModel(engine, model, known)) return bad(c, t("http.system.fallbackUnknownModel", { level: l, model }));
     nextFallback[String(l)] = { engine, model };
   }
   const mgr = b.manager as { engine?: unknown; model?: unknown } | undefined;
@@ -364,29 +353,29 @@ systemRoutes.post("/api/settings", async c => {
   let nextManager: { engine: Engine; model: string } | undefined;
   if (mgrEngine || mgrModel) { // a missing engine keeps the current one; a missing model too, unless the engine changes
     const cur = await read(st => st.settings.get().manager);
-    if (mgrEngine && mgrEngine !== cur.engine && !mgrModel) return bad(c, "Üst ajan motoru değişirken model de seçilmeli.");
+    if (mgrEngine && mgrEngine !== cur.engine && !mgrModel) return bad(c, t("http.system.managerModelRequired"));
     nextManager = { engine: mgrEngine || cur.engine, model: mgrModel || cur.model };
     const err = await managerChoiceError(nextManager.engine, nextManager.model);
     if (err) return bad(c, err);
   }
   const par = Number(b.parallel);
-  if (b.parallel !== undefined && !(Number.isInteger(par) && par >= 0 && par <= 6)) return bad(c, "Paralel işçi sayısı 0–6 olmalı (0 = duraklat).");
+  if (b.parallel !== undefined && !(Number.isInteger(par) && par >= 0 && par <= 6)) return bad(c, t("http.system.parallelRange"));
   const lang = b.language === "en" ? "en" : b.language === "tr" ? "tr" : undefined;
   let cmds: string[] | undefined;
   if (Array.isArray(b.managerCommands)) {
     cmds = (b.managerCommands as unknown[]).filter((x): x is string => typeof x === "string").map(x => x.trim()).filter(Boolean);
-    if (cmds.length > 20 || cmds.some(x => !/^[\w.-]{1,20}$/.test(x))) return bad(c, "Komutlar: en fazla 20 adet, yalnızca harf/rakam/. _ - (örn. dotnet, npm).");
+    if (cmds.length > 20 || cmds.some(x => !/^[\w.-]{1,20}$/.test(x))) return bad(c, t("http.system.commandsRule"));
   }
   const permRaw = b.permission, perm = (permRaw === "edits" || permRaw === "sandbox" || permRaw === "full") ? permRaw : undefined;
-  if (permRaw && !perm) return bad(c, "İzin modu: edits, sandbox veya full.");
+  if (permRaw && !perm) return bad(c, t("http.system.permissionMode"));
   let limits: Record<string, number> | undefined;
   if (b.usageLimits !== undefined) { // { engineId: runs per day }, 0 or null removes the cap
-    if (typeof b.usageLimits !== "object" || b.usageLimits === null || Array.isArray(b.usageLimits)) return bad(c, "Günlük sınırlar geçersiz.");
+    if (typeof b.usageLimits !== "object" || b.usageLimits === null || Array.isArray(b.usageLimits)) return bad(c, t("http.system.limitsInvalid"));
     limits = {};
     for (const [id, v] of Object.entries(b.usageLimits as Record<string, unknown>)) {
-      if (!getEngine(id)) return bad(c, "Bilinmeyen motor");
+      if (!getEngine(id)) return bad(c, t("http.unknownEngine"));
       const n = v === null || v === "" ? 0 : Number(v);
-      if (!(Number.isInteger(n) && n >= 0 && n <= 10000)) return bad(c, "Günlük sınır 0–10000 arası tam sayı olmalı (0 = sınır yok).");
+      if (!(Number.isInteger(n) && n >= 0 && n <= 10000)) return bad(c, t("http.system.limitRange"));
       limits[id] = n;
     }
   }
@@ -413,7 +402,7 @@ systemRoutes.post("/api/settings", async c => {
   });
   if (b.context7 !== undefined) { // keep the Antigravity CLI's own MCP list in step with the switch
     const r = await ensureAgyContext7(b.context7);
-    if (!r.ok) return json(c, 200, { ok: true, warning: "Context7 Claude ajanlarında etkin; Antigravity tarafı: " + r.error });
+    if (!r.ok) return json(c, 200, { ok: true, warning: t("http.system.context7Warning", { error: String(r.error) }) });
   }
   return json(c, 200, { ok: true });
 });
@@ -427,6 +416,6 @@ systemRoutes.post("/api/pick-folder", async c => {
   const b = await readJson(c, PickFolderBody);
   let r: string | null | "busy";
   try { r = await pickFolder(b.start); } catch (e) { return bad(c, (e as Error).message); }
-  if (r === "busy") return json(c, 409, { error: "Klasör seçici zaten açık." });
+  if (r === "busy") return json(c, 409, { error: t("http.system.pickFolderBusy") });
   return json(c, 200, { path: r });
 });
