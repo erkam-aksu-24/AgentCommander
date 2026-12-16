@@ -13,8 +13,8 @@ export default {
     heading: "Changes",
     empty: "No changes yet. They appear here as agents write files.",
     truncated: "… diff truncated",
-    summary: "{count} files · +{add} −{del}",
-    summaryLive: "{count} files · +{add} −{del} · live",
+    summary: { one: "{count} file · +{add} −{del}", other: "{count} files · +{add} −{del}" },
+    summaryLive: { one: "{count} file · +{add} −{del} · live", other: "{count} files · +{add} −{del} · live" },
   },
   preview: {
     heading: "Preview",

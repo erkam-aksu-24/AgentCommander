@@ -40,7 +40,7 @@ export default {
     failover: "{engine} ({model}): {kind}. Seviye {level} yedeğine geçiliyor → {nextEngine}: {nextModel}. Bu çalışma deneme sayılmaz.\n{summary}",
     stopped: "Durduruldu (kullanıcı); kaldığı yerden yeniden denenecek.",
     noOutput: "(çıktı yok)",
-    permissionPrompt: "Bu gorev komut calistirma izni istedi ama izin modu buna izin vermiyor ({permission}). Takim > Izin modu'nu \"Korumali alan\" yapin ya da gorevi dosya duzenlemeye indirgeyin.\n{summary}",
+    permissionPrompt: "Bu görev komut çalıştırma izni istedi ama izin modu buna izin vermiyor ({permission}). Modeller > İzin modu'nu \"Korumalı alan\" yapın ya da görevi dosya düzenlemeye indirgeyin.\n{summary}",
     emptyOutput: "Uyarı: ajan çıktı vermedi; izin reddedilmiş olabilir. Sonucu inceleyin.",
     committed: "Değişiklikler dala commit edildi ({sha}).",
     commitFailed: "Uyarı: değişiklikler otomatik commit edilemedi: {error}",

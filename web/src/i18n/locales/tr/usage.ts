@@ -11,7 +11,7 @@ export default {
     placeholder: "Boş = sınır yok",
     save: "Kaydet",
   },
-  runsCount: "{n} çalışma",
+  runsCount: { other: "{count} çalışma" },
   stat: { today: "Bugün", day: "Gün", period: "Dönem", total: "Toplam", avg: "Ort.", errors: "Hata", quotaHits: "Kota hatası" },
   todayOfLimit: "Bugün {runs}/{limit}",
   meta: {
@@ -24,7 +24,7 @@ export default {
   lastError: "Son hata {when}: {text}",
   noOutput: "(çıktı yok)",
   periodLabel: "Dönem",
-  days: "{n} gün",
+  days: { other: "{count} gün" },
   info: "Buradaki günlük sınır alanı sizin kendi koyduğunuz yerel bir uyarı eşiğidir; sağlayıcının gerçek fatura veya API kotası değildir. Sayılar kayıtlı çalışmalardan hesaplanır, token veya kredi bilgisi yoktur. Kota uyarısı, çıktısında 429, \"rate limit\", \"quota\" gibi ifadeler geçen başarısız çalışmalardan gelir.",
   oldest: " En eski kayıt: {when}.",
   loadFailed: "Kullanım verisi alınamadı: {error}",

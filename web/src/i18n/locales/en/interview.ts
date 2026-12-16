@@ -24,7 +24,7 @@ export default {
     cancelMessage: "Delete the conversation? Any answers you wrote will be lost.",
     delete: "Delete",
     idea: "Your idea",
-    history: "History ({count} rounds)",
+    history: { one: "History ({count} round)", other: "History ({count} rounds)" },
     turn: "Round {n}",
     thinking: "Thinking…",
     cancel: "Cancel",

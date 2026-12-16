@@ -77,7 +77,7 @@ export default {
   },
   live: {
     title: "Live runs and history",
-    running: "{n} runs in progress",
+    running: { one: "{count} run in progress", other: "{count} runs in progress" },
     none: "Nothing running right now",
     empty: "When a task arrives, the dispatcher starts it automatically; it shows up here live.",
     stop: "Stop",
