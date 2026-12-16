@@ -1,7 +1,7 @@
 /* Top dock: new project button, the seven tabs, permission badge and brand */
 .dock{flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;padding:10px 16px 11px;background:var(--side);border-bottom:1px solid var(--line)}
-.newproj{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 14px;border:0;border-radius:var(--pill);background:var(--fg);color:#151312;font:500 13px/18.25px var(--sans);cursor:pointer;white-space:nowrap}
-.newproj:hover{background:#fff}.newproj:focus-visible{outline:2px solid var(--ind2);outline-offset:2px}
+.newproj{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 14px;border:0;border-radius:var(--pill);background:var(--fg);color:var(--on-fg);font:500 13px/18.25px var(--sans);cursor:pointer;white-space:nowrap}
+.newproj:hover{background:var(--fg-h)}.newproj:focus-visible{outline:2px solid var(--ind2);outline-offset:2px}
 .tabs{min-width:0;max-width:100%}
 .tablist{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:4px 8px;background:var(--card);border:1px solid var(--line);border-radius:var(--pill)}
 .tab{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border:0;border-radius:var(--pill);background:none;color:var(--mut2);font:500 13px/18.25px var(--sans);cursor:pointer;white-space:nowrap}

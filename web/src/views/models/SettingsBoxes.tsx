@@ -7,6 +7,7 @@ import { useEngines } from "../../api/useEngines";
 import { managerDefaultModel, managerEngines, permFallbackNote, splitList, stateBadge } from "../../lib/models";
 import type { Settings } from "../../api/types";
 import { ModelPicker } from "./ModelPicker";
+import { ThemeToggle } from "../../components/ThemeToggle";
 
 /** Saves a settings patch; a server warning (e.g. Context7 without agy) is shown like the old UI did. */
 function useSave() {
@@ -164,6 +165,8 @@ export function WorkBox() {
             </div>
             <div className="hint set-hint-top6">Yol haritası, görev metinleri, notlar ve raporlar bu dilde yazılır. Dosya/sınıf adları için ayrıca proje kurallarına yazın (örn. İngilizce adlandırma).</div>
           </Field>
+
+          <ThemeToggle />
 
           <Field title="Üst ajanın çalıştırabileceği komutlar">
             <div className="set-below6">

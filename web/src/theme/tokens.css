@@ -5,5 +5,27 @@
  --ind:#c94318;--ind2:#ffb5a0;--btn:#c94318;--btn-h:#d9531f;--on-pri:#fff5f2;
  --grn:#45dfa4;--sky:#7bd0ff;--amb:#f9bd22;--rose:#ffb2b9;--vio:#d0bcff;
  --info-bg:#004c69;--info-fg:#c4e7ff;--warn-bg:#5c4300;--warn-fg:#ffdf9f;--ok-bg:#00513a;--ok-fg:#6ffbbe;--bad-bg:#891933;--bad-fg:#ffdadc;
+ --on-fg:#151312;--fg-h:#fff;--frame-bg:#fff;--scrim:rgba(0,0,0,.65);--sh-btn:0 4px 12px rgba(0,0,0,.35);--sh-toast:0 8px 24px rgba(0,0,0,.4);--sh-pri:rgba(0,0,0,.05);
+ --ico-soft:none;--ico-acc:none;--ico-inv:none;color-scheme:dark;
  --pill:9999px;--r-card:12px;--r-in:8px;
  --sans:Inter,"Segoe UI",system-ui,-apple-system,sans-serif;--mono:"JetBrains Mono",ui-monospace,Consolas,"Cascadia Mono",monospace}
+:root[data-theme="light"]{
+ --bg:#fbf7f5;--side:#f3ece9;--bar:#f7f1ee;--card:#fff;--card2:#f1e9e6;--inner:#f7f1ee;--chip:#ebe1dd;
+ --line:#d9cac4;--line2:#e6dbd6;--line3:#8a7168;
+ --fg:#211a18;--fg2:#2b2220;--mut:#6b564f;--mut2:#5a443d;--ph:#7a655e;
+ --ind:#c94318;--ind2:#a8330d;--btn:#b93d14;--btn-h:#a3340f;--on-pri:#fff;
+ --grn:#0b7a52;--sky:#0a6a9a;--amb:#8a5a00;--rose:#b0243a;--vio:#6a45c9;
+ --info-bg:#cfeaff;--info-fg:#003a55;--warn-bg:#ffe7b0;--warn-fg:#4a3500;--ok-bg:#bff5dc;--ok-fg:#00402c;--bad-bg:#ffd6da;--bad-fg:#7a0f27;
+ --on-fg:#fff;--fg-h:#3a2f2c;--scrim:rgba(33,26,24,.45);--sh-btn:0 4px 12px rgba(33,26,24,.14);--sh-toast:0 8px 24px rgba(33,26,24,.2);--sh-pri:rgba(33,26,24,.12);
+ --ico-soft:brightness(.3);--ico-acc:brightness(.5) saturate(1.3);--ico-inv:invert(1);color-scheme:light;
+}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){
+ --bg:#fbf7f5;--side:#f3ece9;--bar:#f7f1ee;--card:#fff;--card2:#f1e9e6;--inner:#f7f1ee;--chip:#ebe1dd;
+ --line:#d9cac4;--line2:#e6dbd6;--line3:#8a7168;
+ --fg:#211a18;--fg2:#2b2220;--mut:#6b564f;--mut2:#5a443d;--ph:#7a655e;
+ --ind:#c94318;--ind2:#a8330d;--btn:#b93d14;--btn-h:#a3340f;--on-pri:#fff;
+ --grn:#0b7a52;--sky:#0a6a9a;--amb:#8a5a00;--rose:#b0243a;--vio:#6a45c9;
+ --info-bg:#cfeaff;--info-fg:#003a55;--warn-bg:#ffe7b0;--warn-fg:#4a3500;--ok-bg:#bff5dc;--ok-fg:#00402c;--bad-bg:#ffd6da;--bad-fg:#7a0f27;
+ --on-fg:#fff;--fg-h:#3a2f2c;--scrim:rgba(33,26,24,.45);--sh-btn:0 4px 12px rgba(33,26,24,.14);--sh-toast:0 8px 24px rgba(33,26,24,.2);--sh-pri:rgba(33,26,24,.12);
+ --ico-soft:brightness(.3);--ico-acc:brightness(.5) saturate(1.3);--ico-inv:invert(1);color-scheme:light;
+}}
