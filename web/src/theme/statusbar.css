@@ -1,6 +1,6 @@
 .stack{display:flex;gap:2px;height:8px;border-radius:var(--pill);overflow:hidden;background:var(--side)}
 .stack i{display:block;height:100%;width:calc(var(--v) * 1%)}
-.legend{margin-top:6px;font:400 11px/16px var(--mono);color:var(--mut2)}
+.legend{margin-top:6px;font:400 12px/16px var(--mono);color:var(--mut2)}
 .stack .s-todo{background:var(--mut)}
 .stack .s-in_progress{background:var(--sky)}
 .stack .s-review{background:var(--amb)}

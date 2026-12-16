@@ -3,8 +3,8 @@ import type { ModelOption } from "../../api/useModels";
 import { filterModelOptions, groupModelOptions, isFreeModel, modelOptionText, stepIndex } from "../../lib/models";
 
 /** Searchable model combobox: trigger button plus an anchored panel with a top search input and grouped listbox. */
-export function ModelCombo({ options, value, onChange }: {
-  options: ModelOption[]; value: string; onChange(id: string): void;
+export function ModelCombo({ options, value, onChange, label = "Model" }: {
+  options: ModelOption[]; value: string; onChange(id: string): void; label?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -130,6 +130,7 @@ export function ModelCombo({ options, value, onChange }: {
         type="button"
         className="mc-trigger"
         title={triggerLabel === value ? value : triggerLabel + " (" + value + ")"}
+        aria-label={label + ": " + triggerLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}

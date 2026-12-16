@@ -1,10 +1,13 @@
 import { useApp } from "../../api/AppState";
+import { Loading } from "../../components/Loading";
+import { useConfirm } from "../../components/Confirm";
 import type { Team } from "../../api/types";
 import { teamOrder, teamRunState, teamState, teamTasks } from "../../lib/teams";
 
 export function TeamCard({ team, onEdit }: { team: Team; onEdit: (team: Team) => void }) {
   const { state, act } = useApp();
-  if (!state) return null;
+  const confirm = useConfirm();
+  if (!state) return <Loading />;
   const tasks = teamTasks(state, team.name);
   const done = tasks.filter(t => t.status === "done").length;
   const rs = teamRunState(state, team);
@@ -30,7 +33,7 @@ export function TeamCard({ team, onEdit }: { team: Team; onEdit: (team: Team) =>
       {team.skills.length > 0 && <div className="tcs">{team.skills.map(k => <span key={k} className="bd">{k}</span>)}</div>}
       <div className="acts">
         <button className="btn sm" onClick={() => onEdit(team)}>Düzenle</button>
-        <button className="btn sm bad" onClick={() => { if (confirm(team.name + " takımı silinsin mi? Görevleri silinmez, takımsız kalır.")) void act("/api/team/delete", { name: team.name }); }}>Sil</button>
+        <button className="btn sm bad" onClick={async () => { if (await confirm({ title: "Takımı sil", message: team.name + " takımı silinsin mi? Görevleri silinmez, takımsız kalır.", confirmLabel: "Sil", danger: true })) void act("/api/team/delete", { name: team.name }); }}>Sil</button>
       </div>
     </div>
   );

@@ -22,7 +22,7 @@ export function FilesSection({ name }: { name: string }) {
   const upload = (list: FileList | null) => {
     if (!list) return;
     for (const f of Array.from(list)) {
-      if (tooBig(f.size)) { alert(f.name + " 25 MB sınırını aşıyor."); continue; }
+      if (tooBig(f.size)) { toast(f.name + " 25 MB sınırını aşıyor.", { tone: "error" }); continue; }
       void readBase64(f).then(async data => {
         const r = await act("/api/project/upload", { name, filename: f.name, data }, { quiet: true });
         if (r) { toast(f.name + " yüklendi"); reload(); }

@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useVisibleInterval } from "../../hooks/useVisibleInterval";
+import { Loading } from "../../components/Loading";
 import { useApp } from "../../api/AppState";
 import { runsActive } from "../../lib/derive";
 import { fmtDur } from "../../lib/format";
@@ -8,11 +10,8 @@ export function LiveRuns() {
   const { state, act } = useApp();
   const [, setTick] = useState(0);
   // Elapsed times tick locally every second; no request is made.
-  useEffect(() => {
-    const id = setInterval(() => setTick(n => n + 1), 1000);
-    return () => clearInterval(id);
-  }, []);
-  if (!state) return null;
+  useVisibleInterval(() => setTick(n => n + 1), 1000);
+  if (!state) return <Loading />;
   const live = runsActive(state);
   return (
     <div className="box">

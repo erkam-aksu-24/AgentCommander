@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { visibleInterval } from "../../hooks/useVisibleInterval";
 import type { ChangedFile } from "../../api/types";
 import { changesSig, changesSummary, diffRows, nextFile, type DiffRow } from "../../lib/live";
 
@@ -87,8 +88,8 @@ export function useLiveChanges(src: string, onChanged: () => void): LiveChanges 
       } catch { /* try again on the next tick */ } finally { busy = false; }
     };
     void poll();
-    const t = setInterval(poll, POLL_MS);
-    return () => { alive = false; clearInterval(t); };
+    const stopTimer = visibleInterval(() => void poll(), POLL_MS);
+    return () => { alive = false; stopTimer(); };
   }, [src, pick, loadDiff, clearDiff]);
 
   return { ...info, file, selectFile: pick, diff };

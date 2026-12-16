@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { useToast } from "../../components/Toast";
 import { useApp } from "../../api/AppState";
 import { postJson } from "../../api/client";
 import { suggestProjectName } from "../../lib/projects";
@@ -9,6 +10,7 @@ let draft = { name: "", path: "" };
 
 export function NewProjectForm() {
   const { act } = useApp();
+  const toast = useToast();
   const [form, setFormState] = useState(draft);
   const set = (p: Partial<typeof draft>) => {
     draft = { ...draft, ...p };
@@ -28,7 +30,7 @@ export function NewProjectForm() {
     setPicking(true);
     const r = await postJson("/api/pick-folder", { start: path });
     setPicking(false);
-    if (!r.ok) { alert(r.error); return; }
+    if (!r.ok) { toast(r.error, { tone: "error", detail: r.detail }); return; }
     const chosen: string | null = r.data.path;
     if (!chosen) return;
     // Read the live draft: the name may have been typed while the dialog was open.

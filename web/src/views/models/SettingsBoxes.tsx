@@ -1,4 +1,7 @@
 import { useState, type ReactNode } from "react";
+import { useToast } from "../../components/Toast";
+import { Loading } from "../../components/Loading";
+import { useConfirm } from "../../components/Confirm";
 import { useApp } from "../../api/AppState";
 import { useEngines } from "../../api/useEngines";
 import { managerDefaultModel, managerEngines, permFallbackNote, splitList, stateBadge } from "../../lib/models";
@@ -8,9 +11,10 @@ import { ModelPicker } from "./ModelPicker";
 /** Saves a settings patch; a server warning (e.g. Context7 without agy) is shown like the old UI did. */
 function useSave() {
   const { act } = useApp();
+  const toast = useToast();
   return async (patch: Record<string, unknown>) => {
     const j = await act("/api/settings", patch);
-    if (j && j.warning) alert(j.warning);
+    if (j && j.warning) toast(String(j.warning), { tone: "warn" });
     return j;
   };
 }
@@ -34,7 +38,7 @@ export function ManagerBox() {
   const { state } = useApp();
   const save = useSave();
   const { engines } = useEngines();
-  if (!state) return null;
+  if (!state) return <Loading />;
   const st = state.settings;
   const eng = engines.find(e => e.id === st.manager.engine);
   // Engines that can manage, with their state; the stored engine stays visible even when it is not listed (yet).
@@ -92,6 +96,7 @@ let draftCmds: string | null = null;
 
 export function WorkBox() {
   const { state } = useApp();
+  const confirm = useConfirm();
   const save = useSave();
   const { engines } = useEngines();
   const [rules, setRulesState] = useState(draftRules);
@@ -104,15 +109,15 @@ export function WorkBox() {
     draftCmds = typeof v === "function" ? v(draftCmds) : v;
     setCmdsState(draftCmds);
   };
-  if (!state) return null;
+  if (!state) return <Loading />;
   const st = state.settings;
   const eng = engines.find(e => e.id === st.manager.engine);
   const perm = PERMS.find(p => p.id === st.permission) ?? PERMS[1];
   const fallbackNote = permFallbackNote(engines, perm.id);
 
-  const choosePerm = (id: Settings["permission"]) => {
+  const choosePerm = async (id: Settings["permission"]) => {
     if (id === st.permission) return;
-    if (id === "full" && !confirm("Dikkat: tam izinde işçi ajanlar bilgisayarınızda istedikleri komutu çalıştırabilir. Yalnızca güvendiğiniz, git worktree kullanan projelerde açın. Devam edilsin mi?")) return;
+    if (id === "full" && !await confirm({ title: "Tam izin", message: "Dikkat: tam izinde işçi ajanlar bilgisayarınızda istedikleri komutu çalıştırabilir. Yalnızca güvendiğiniz, git worktree kullanan projelerde açın. Devam edilsin mi?", confirmLabel: "Tam izni aç", danger: true })) return;
     void save({ permission: id });
   };
   // A draft is cleared after a save only if it was not edited while the save was in flight.

@@ -70,10 +70,10 @@ export function RightPanel({ projFilter }: { projFilter: string }) {
             </div>
           ))}
           {notes.map(([name, n]) => (
-            <div key={name} className="nrow" title="Notu aç" onClick={() => setNoteName(name)}>
+            <button key={name} type="button" className="nrow" title="Notu aç" onClick={() => setNoteName(name)}>
               <img src="/assets/pin.svg" alt="" width={6.5} height={12.833} />
               <div className="tx"><div className="cl">{n.content}</div><div className="tm">{name + " · " + n.updatedBy + " · " + hm(n.updatedAt)}</div></div>
-            </div>
+            </button>
           ))}
           {!locks.length && !notes.length && <div className="empty">Aktif kilit veya not yok.</div>}
         </div>
