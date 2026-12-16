@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { useApp } from "../../api/AppState";
 import { EMPTY_SKILL_FORM, nameFromFile } from "../../lib/skills";
 import type { SkillFormValue } from "../../lib/skills";
+import { t } from "../../i18n";
 
 export function SkillForm({ value, onChange, formRef }: {
   value: SkillFormValue;
@@ -41,24 +42,24 @@ export function SkillForm({ value, onChange, formRef }: {
   return (
     <form ref={formRef} className="skillform" onSubmit={submit}>
       <div className="skrow">
-        <label className="fld name"><span>Beceri adı</span>
-          <input className="inp" name="name" placeholder="Örn: WCAG Karşıtlık Denetimi" required maxLength={60}
+        <label className="fld name"><span>{t("skills.form.name")}</span>
+          <input className="inp" name="name" placeholder={t("skills.form.namePlaceholder")} required maxLength={60}
             value={value.name} onChange={e => onChange({ ...value, name: e.target.value })} />
         </label>
-        <label className="fld grow"><span>Kısa yönerge</span>
-          <input className="inp" name="description" placeholder="Ajan bu beceriyi ne zaman uygulasın? (üst ajan buna bakarak seçer)" maxLength={600}
+        <label className="fld grow"><span>{t("skills.form.description")}</span>
+          <input className="inp" name="description" placeholder={t("skills.form.descriptionPlaceholder")} maxLength={600}
             value={value.description} onChange={e => onChange({ ...value, description: e.target.value })} />
         </label>
-        <button className="btn pri">Beceri ekle</button>
+        <button className="btn pri">{t("skills.form.add")}</button>
       </div>
-      <textarea name="content" placeholder="İçerik (dosya seçerseniz buraya dolar; elle de yazabilirsiniz)" required
+      <textarea name="content" placeholder={t("skills.form.contentPlaceholder")} required
         value={value.content} onChange={e => onChange({ ...value, content: e.target.value })} />
       <div className="row">
-        <input key={fileKey} type="file" aria-label="Beceri dosyası" accept=".md,.txt,.json,.yaml,.yml,text/*" onChange={onFile} />
+        <input key={fileKey} type="file" aria-label={t("skills.form.fileLabel")} accept=".md,.txt,.json,.yaml,.yml,text/*" onChange={onFile} />
         <label className="chk">
           <input type="checkbox" name="global" checked={value.global}
             onChange={e => onChange({ ...value, global: e.target.checked })} />
-          tüm ajanlara uygula (uzun becerilerde işaretlemeyin)
+          {t("skills.form.global")}
         </label>
       </div>
     </form>

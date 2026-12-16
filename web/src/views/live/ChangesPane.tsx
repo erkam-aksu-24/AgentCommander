@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { EMPTY_CHANGES, fileTag } from "../../lib/live";
 import type { LiveChanges } from "./useLiveChanges";
+import { t } from "../../i18n";
 
 export function ChangesPane({ changes }: { changes: LiveChanges }) {
   const { files, note, error, summary, file, selectFile, diff } = changes;
@@ -10,7 +11,7 @@ export function ChangesPane({ changes }: { changes: LiveChanges }) {
 
   return (
     <div className="wpane">
-      <div className="wh"><span>Değişiklikler</span><span className="empty">{summary}</span></div>
+      <div className="wh"><span>{t("live.changes.heading")}</span><span className="empty">{summary}</span></div>
       <div className="wfiles">
         {error ? <div className="empty">{error}</div>
           : files && files.length === 0 ? <div className="empty">{note || EMPTY_CHANGES}</div>
@@ -18,10 +19,10 @@ export function ChangesPane({ changes }: { changes: LiveChanges }) {
             <>
               {note && <div className="empty note">{note}</div>}
               {files.map(f => {
-                const t = fileTag(f.status);
+                const tag = fileTag(f.status);
                 return (
                   <button key={f.path} type="button" className={"wfile" + (f.path === file ? " sel" : "")} title={f.path} aria-pressed={f.path === file} onClick={() => selectFile(f.path)}>
-                    <span className={"st " + t.cls}>{t.tag}</span>
+                    <span className={"st " + tag.cls}>{tag.tag}</span>
                     <span className="nm">{f.path}</span>
                     <span className="pl">{f.add ? "+" + f.add : ""}</span>
                     <span className="mi">{f.del ? "\u2212" + f.del : ""}</span>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { previewNote } from "../../lib/live";
+import { t } from "../../i18n";
 
 export type Preview = { url: string; note: string; suggested: string; reselect: () => void };
 
@@ -23,7 +24,7 @@ export function usePreviewSelect(src: string, ext: string): Preview {
         const j = await r.json().catch(() => ({}));
         if (!current) return;
         if (!r.ok) {
-          setSel(p => ({ ...p, url: "", note: j.error || "Önizleme açılamadı" }));
+          setSel(p => ({ ...p, url: "", note: j.error || t("live.preview.cannotOpen") }));
           return;
         }
         setSel(p => ({
@@ -32,7 +33,7 @@ export function usePreviewSelect(src: string, ext: string): Preview {
           note: previewNote(!!j.hasIndex, j.suggestedUrl ?? ""),
         }));
       } catch {
-        if (current) setSel(p => ({ ...p, note: "Önizleme sunucusuna ulaşılamadı" }));
+        if (current) setSel(p => ({ ...p, note: t("live.preview.unreachable") }));
       }
     })();
     return () => { current = false; };

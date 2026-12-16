@@ -5,6 +5,7 @@ import type { Skill } from "../../api/types";
 import { PageActions } from "../../layout/PageActions";
 import { useToast } from "../../components/Toast";
 import { LEVEL_NAMES } from "../../lib/board";
+import { t } from "../../i18n";
 import {
   SKILL_PAGE, countText, filterSkills, moreText, needsSizeConfirm, sizeConfirmText,
   skillKbOf, targetBody, toggleLevel, type TargetPatch,
@@ -29,8 +30,8 @@ function SkillCard({ k, onEdit }: { k: Skill; onEdit: (k: Skill) => void }) {
   function fetchText() {
     return fetch("/api/skill?name=" + encodeURIComponent(k.name))
       .then(r => r.json())
-      .then(j => setText(j.content || "(boş)"), () => {
-        setText("(boş)");
+      .then(j => setText(j.content || t("skills.list.empty")), () => {
+        setText(t("skills.list.empty"));
         setRequested(false); // retry on the next open
       });
   }
@@ -59,7 +60,7 @@ function SkillCard({ k, onEdit }: { k: Skill; onEdit: (k: Skill) => void }) {
   useEffect(() => { refetch(); }, [version]);
 
   async function setTarget(patch: TargetPatch) {
-    if (needsSizeConfirm(k, patch) && !await confirm({ title: "Beceri boyutu", message: sizeConfirmText(k), confirmLabel: "Devam et" })) return;
+    if (needsSizeConfirm(k, patch) && !await confirm({ title: t("skills.list.sizeTitle"), message: sizeConfirmText(k), confirmLabel: t("skills.list.proceed") })) return;
     void act("/api/skill/targets", targetBody(k, patch), { quiet: true });
   }
 
@@ -76,25 +77,25 @@ function SkillCard({ k, onEdit }: { k: Skill; onEdit: (k: Skill) => void }) {
           <h3>
             {k.name}
             {k.source && <span className="bd">{k.source}</span>}
-            <span className="kb">{skillKbOf(k) + " KB"}</span>
+            <span className="kb">{t("skills.list.kb", { kb: skillKbOf(k) })}</span>
           </h3>
           {k.description && <div className="s clamp3">{k.description}</div>}
         </div>
         <div className="row">
-          <button className="btn sm" onClick={toggle}>{shown ? "Gizle" : "Göster"}</button>
-          <button className="btn sm" onClick={() => onEdit(k)}>Düzenle</button>
+          <button className="btn sm" onClick={toggle}>{shown ? t("skills.list.hide") : t("skills.list.show")}</button>
+          <button className="btn sm" onClick={() => onEdit(k)}>{t("skills.list.edit")}</button>
           <button
             className="btn sm bad"
-            onClick={async () => { if (await confirm({ title: "Beceriyi sil", message: k.name + " silinsin mi?", confirmLabel: "Sil", danger: true })) void act("/api/skill/delete", { name: k.name }, { quiet: true }); }}
-          >Sil</button>
+            onClick={async () => { if (await confirm({ title: t("skills.list.deleteTitle"), message: t("skills.list.deleteMessage", { name: k.name }), confirmLabel: t("skills.list.delete"), danger: true })) void act("/api/skill/delete", { name: k.name }, { quiet: true }); }}
+          >{t("skills.list.delete")}</button>
         </div>
       </div>
-      <div className="row targets" role="group" aria-label="Kime uygulanır">
-        {chip("Tüm ajanlar", !!k.global, { global: !k.global }, "Tüm işçiler ve üst ajan")}
-        {chip("Üst ajan", !!k.manager, { manager: !k.manager }, "Planlama ve incelemede üst ajan")}
-        {LEVELS.map(n => chip(n + " " + LEVEL_NAMES[n], lv.includes(n), { levels: toggleLevel(k.levels, n) }, "Seviye " + n + " işçileri"))}
+      <div className="row targets" role="group" aria-label={t("skills.list.targets")}>
+        {chip(t("skills.list.allAgents"), !!k.global, { global: !k.global }, t("skills.list.allAgentsTitle"))}
+        {chip(t("skills.list.manager"), !!k.manager, { manager: !k.manager }, t("skills.list.managerTitle"))}
+        {LEVELS.map(n => chip(t("skills.list.level", { n, name: LEVEL_NAMES[n] ?? "" }), lv.includes(n), { levels: toggleLevel(k.levels, n) }, t("skills.list.levelTitle", { n })))}
       </div>
-      {shown && <pre>{text ?? "Yükleniyor…"}</pre>}
+      {shown && <pre>{text ?? t("skills.list.loading")}</pre>}
     </div>
   );
 }
@@ -118,7 +119,7 @@ export function SkillList({ onEdit }: { onEdit: (k: Skill) => void }) {
     setSyncing(true);
     try {
       const r = await act<{ added: string[] }>("/api/skills/sync", {}, { quiet: true });
-      if (r) toast(r.added.length ? r.added.length + " beceri eklendi" : "Yeni beceri yok");
+      if (r) toast(r.added.length ? t("skills.list.added", { count: r.added.length }) : t("skills.list.noneAdded"));
     } finally {
       setSyncing(false);
     }
@@ -127,27 +128,27 @@ export function SkillList({ onEdit }: { onEdit: (k: Skill) => void }) {
   return (
     <>
       <PageActions>
-        <button className="btn" disabled={syncing} onClick={sync} title="Claude Code'daki becerileri (Figma gibi eklentiler dahil) kütüphaneye ekler">
-          <img src="/assets/sync.svg" alt="" width={12} height={12} />Claude Code becerilerini eşitle
+        <button className="btn" disabled={syncing} onClick={sync} title={t("skills.list.syncTitle")}>
+          <img src="/assets/sync.svg" alt="" width={12} height={12} />{t("skills.list.sync")}
         </button>
       </PageActions>
       <div className="row skills-bar">
         <input
           className="inp skills-search"
-          placeholder="Becerilerde ara: ad, açıklama, kaynak…"
+          placeholder={t("skills.list.searchPlaceholder")}
           value={query}
           onChange={e => { setQuery(e.target.value); setLimit(SKILL_PAGE); }}
         />
         <label className="chk">
           <input type="checkbox" checked={appliedOnly} onChange={e => { setAppliedOnly(e.target.checked); setLimit(SKILL_PAGE); }} />
-          yalnızca uygulananlar
+          {t("skills.list.appliedOnly")}
         </label>
         <span className="empty">{countText(matched.length, total)}</span>
       </div>
       <div className="sklist">
         {matched.length
           ? matched.slice(0, limit).map(k => <SkillCard key={k.name} k={k} onEdit={onEdit} />)
-          : <div className="empty">{total ? "Eşleşen beceri yok." : "Henüz beceri yok. Bir SKILL.md / .md dosyası yükleyin."}</div>}
+          : <div className="empty">{total ? t("skills.list.noMatch") : t("skills.list.noSkills")}</div>}
       </div>
       {remaining > 0 && (
         <div className="row skills-more">

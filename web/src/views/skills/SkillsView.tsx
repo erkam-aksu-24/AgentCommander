@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { friendlyError } from "../../lib/errors";
+import { t } from "../../i18n";
 import { useToast } from "../../components/Toast";
 import type { Skill } from "../../api/types";
 import { EMPTY_SKILL_FORM, type SkillFormValue } from "../../lib/skills";
@@ -40,7 +41,7 @@ export function SkillsView() {
   return (
     <div className="scroll">
       <section className="view on">
-        <div className="box" title="Üst ajan göreve ilgili beceriyi atar; işçi yalnızca kendi görevine atanan (ve &quot;tüm ajanlara uygula&quot; işaretli) becerileri okur.">
+        <div className="box" title={t("skills.view.boxTitle")}>
           <SkillForm value={form} onChange={setForm} formRef={formRef} />
         </div>
         <SkillList onEdit={editSkill} />
