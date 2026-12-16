@@ -40,6 +40,7 @@ const SettingsBody = z.object({
   manager: f.any(),
   parallel: f.any(),
   language: f.any(),
+  uiLanguage: f.any(),
   managerCommands: f.any(),
   permission: f.text(10),
   autoReview: f.bool(),
@@ -361,6 +362,7 @@ systemRoutes.post("/api/settings", async c => {
   const par = Number(b.parallel);
   if (b.parallel !== undefined && !(Number.isInteger(par) && par >= 0 && par <= 6)) return bad(c, t("http.system.parallelRange"));
   const lang = b.language === "en" ? "en" : b.language === "tr" ? "tr" : undefined;
+  const uiLang = b.uiLanguage === "en" ? "en" : b.uiLanguage === "tr" ? "tr" : undefined;
   let cmds: string[] | undefined;
   if (Array.isArray(b.managerCommands)) {
     cmds = (b.managerCommands as unknown[]).filter((x): x is string => typeof x === "string").map(x => x.trim()).filter(Boolean);
@@ -389,6 +391,7 @@ systemRoutes.post("/api/settings", async c => {
     if (b.worktrees !== undefined) settings.worktrees = b.worktrees;
     if (perm) settings.permission = perm;
     if (lang) settings.language = lang;
+    if (uiLang) settings.uiLanguage = uiLang;
     if (b.context7 !== undefined) settings.context7 = b.context7;
     if (b.managerFigma !== undefined) { if (b.managerFigma) settings.managerFigma = true; else delete settings.managerFigma; }
     if (sbxAllow) { if (sbxAllow.length) settings.sandboxAllow = sbxAllow; else delete settings.sandboxAllow; }

@@ -8,6 +8,7 @@ import { managerDefaultModel, managerEngines, permFallbackNote, splitList, state
 import type { Settings } from "../../api/types";
 import { ModelPicker } from "./ModelPicker";
 import { ThemeToggle } from "../../components/ThemeToggle";
+import { LanguageToggle } from "../../components/LanguageToggle";
 import { t } from "../../i18n";
 
 /** Saves a settings patch; a server warning (e.g. Context7 without agy) is shown like the old UI did. */
@@ -166,6 +167,8 @@ export function WorkBox() {
             </div>
             <div className="hint set-hint-top6">{t("models.work.languageHint")}</div>
           </Field>
+
+          <LanguageToggle />
 
           <ThemeToggle />
 

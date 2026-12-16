@@ -12,6 +12,10 @@ export default {
     light: "Açık",
     hint: "Sistem, işletim sisteminin açık/koyu ayarını izler.",
   },
+  uiLanguage: {
+    title: "Arayüz dili",
+    hint: "Panelin ve sunucu mesajlarının dili; değiştirince sayfa yeniden yüklenir. Ajanların yazdığı metinler “Ajan çalışma dili” ayarına uyar.",
+  },
   views: {
     board: { label: "Pano", title: "Görev panosu" },
     live: { label: "Canlı", title: "Canlı değişiklikler ve önizleme" },

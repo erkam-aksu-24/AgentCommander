@@ -50,6 +50,11 @@ for (const k of Object.keys(MIC_TERMS)) {
 }
 const canon = Object.keys(MIC_TERMS).map(micFold);
 
+/** micFix only for Turkish: the corrections assume Turkish recognition (phonetic English terms, spoken Turkish punctuation). */
+export function micFixFor(text: string, lang: string): string {
+  return lang === "tr" ? micFix(text) : text;
+}
+
 export function micFix(text: string): string {
   const fixed = text.split(" ").map(tok => {
     const m = /^(.*?)([.,!?;:]*)$/.exec(tok)!;

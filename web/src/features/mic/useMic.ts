@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { t } from "../../i18n";
+import { locale, localeTag, t } from "../../i18n";
 import { friendlyError } from "../../lib/errors";
-import { micFix } from "./textfix";
+import { micFixFor } from "./textfix";
 
 interface SpeechResult { isFinal: boolean; 0: { transcript: string } }
 interface SpeechEvent { resultIndex: number; results: ArrayLike<SpeechResult> }
@@ -95,7 +95,7 @@ export function useMic(opts: MicOptions) {
 
     const render = () => {
       if (dropped.current) return;
-      optsRef.current.setText(base.current + micFix(segs.map(g => g.text).filter(t => t).join(" ")));
+      optsRef.current.setText(base.current + micFixFor(segs.map(g => g.text).filter(t => t).join(" "), locale()));
     };
     const post = (g: Seg, fast: boolean) =>
       fetch("/api/transcribe" + (fast ? "?interim=1" : ""), { method: "POST", headers: { "Content-Type": g.mime }, body: new Blob(g.chunks, { type: g.mime }) })
@@ -179,8 +179,7 @@ export function useMic(opts: MicOptions) {
     if (!Rec) { optsRef.current.toast(t("shell.mic.unavailable")); return; }
     startBase();
     const rec = new Rec();
-    // TODO: should follow the UI language (see i18n localeTag) once more than one language exists.
-    rec.lang = "tr-TR";
+    rec.lang = localeTag(); // recognise speech in the UI language
     rec.interimResults = true;
     rec.continuous = true;
     rec.onresult = ev => {
@@ -190,7 +189,7 @@ export function useMic(opts: MicOptions) {
         const r = ev.results[i];
         if (r.isFinal) done.current += r[0].transcript; else interim += r[0].transcript;
       }
-      optsRef.current.setText(base.current + micFix(done.current + interim));
+      optsRef.current.setText(base.current + micFixFor(done.current + interim, locale()));
     };
     rec.onerror = ev => {
       if (ev.error === "no-speech" || ev.error === "aborted") return;
