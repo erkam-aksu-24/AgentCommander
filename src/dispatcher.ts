@@ -94,13 +94,14 @@ export const workerLabel = (r: Pick<Route, "engine" | "model">) => {
 };
 
 /** Per-run collab environment variables passed to every engine run and to the collab MCP server config. */
-export function collabEnv(o: { role: "worker" | "manager"; agent: string; project?: string; chat?: boolean }): Record<string, string> {
+export function collabEnv(o: { role: "worker" | "manager"; agent: string; project?: string; chat?: boolean; run?: string }): Record<string, string> {
   return {
     COLLAB_DIR,
     AGENT_NAME: o.agent,
     ROLE: o.role,
     ...(o.project ? { COLLAB_PROJECT: o.project } : {}),
-    ...(o.chat ? { COLLAB_CHAT: "1" } : {})
+    ...(o.chat ? { COLLAB_CHAT: "1" } : {}),
+    ...(o.run ? { COLLAB_RUN: o.run } : {}) // manager run kind: only plan/chat runs (started by the user) create tasks without approval in full mode
   };
 }
 
@@ -189,9 +190,9 @@ function liveFlush(actor: string, runId: number, sp: Spawned): NodeJS.Timeout {
 const FIGMA_SERVER = "plugin:design:figma";
 const FIGMA_TOOLS = "mcp__plugin_design_figma";
 /** Writes the manager's MCP config file (claude's --mcp-config) and returns it with the same servers (for engines without a config file). */
-async function writeManagerMcpConfig(withContext7: boolean, withFigma = false, project?: string, chat = false): Promise<{ file: string; servers: Record<string, McpServer> }> {
-  const file = path.join(COLLAB_DIR, "manager-mcp.json");
-  const env = collabEnv({ role: "manager", agent: "manager", project, chat });
+async function writeManagerMcpConfig(withContext7: boolean, withFigma = false, project?: string, chat = false, run?: string): Promise<{ file: string; servers: Record<string, McpServer> }> {
+  const file = path.join(COLLAB_DIR, run ? `manager-mcp-${run}.json` : "manager-mcp.json"); // one file per run kind: a review must not pick up a plan's env
+  const env = collabEnv({ role: "manager", agent: "manager", project, chat, run });
   const servers: Record<string, McpServer> = { collab: { command: process.execPath, args: [INDEX_JS], env } };
   if (withContext7) servers.context7 = context7Server();
   if (withFigma) servers[FIGMA_SERVER] = { type: "http", url: "https://mcp.figma.com/mcp" };
@@ -344,7 +345,7 @@ async function startWorkers(slots: number) {
       }
       const view = { tasks, teams: st.teams.all() };
       const pick = tasks
-        .filter(t => t.status === "todo" && depsDone(view, t) && teamWaiting(view, t).length === 0)
+        .filter(t => t.status === "todo" && !t.needsApproval && depsDone(view, t) && teamWaiting(view, t).length === 0)
         .sort((a, b) => (PRIORITY_RANK[a.priority ?? "medium"]! - PRIORITY_RANK[b.priority ?? "medium"]!) || a.id - b.id)[0];
       if (!pick) return null;
       const route = routeTask(pick, st.settings.get(), known);
@@ -461,8 +462,8 @@ async function executeManager(
     if (setupErr) throw new Error(setupErr);
     const cfg = await read(st => st.settings.get());
     const useCtx7 = cfg.context7 && getEngine(route.engine)!.mcp, useFigma = cfg.managerFigma === true && getEngine(route.engine)?.figma === true;
-    const env = collabEnv({ role: "manager", agent: "manager", project, chat: kind === "chat" });
-    const mcp = await writeManagerMcpConfig(useCtx7, useFigma, project, kind === "chat");
+    const env = collabEnv({ role: "manager", agent: "manager", project, chat: kind === "chat", run: kind });
+    const mcp = await writeManagerMcpConfig(useCtx7, useFigma, project, kind === "chat", kind);
     if (route.engine === "agy") {
       const full = cfg.permission === "full";
       const dirs = full ? [] : [...new Set([cwd, ...addDirs, path.join(COLLAB_DIR, "worktrees"), COLLAB_DIR].filter(Boolean).map(d => path.resolve(d)))];

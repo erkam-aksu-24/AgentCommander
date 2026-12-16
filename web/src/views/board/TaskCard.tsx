@@ -34,6 +34,7 @@ export function TaskCard({ task: t, projFilter, dragging, onOpen, onWatch, onDra
   };
   const stop = (fn: () => void) => (e: MouseEvent) => { e.stopPropagation(); fn(); };
   const approve = () => void act("/api/task/" + t.id, { status: "done", note: "Onaylandı" }, { quiet: true });
+  const allowRun = () => void act("/api/task/" + t.id + "/approve", {}, { quiet: true });
   const sendBack = async () => {
     const n = await prompt({ title: "Geri gönder", label: "Düzeltme notu", confirmLabel: "Geri gönder", placeholder: "Ne düzeltilmeli?" });
     if (n) void act("/api/task/" + t.id, { status: "todo", note: "Revize: " + n }, { quiet: true });
@@ -68,6 +69,12 @@ export function TaskCard({ task: t, projFilter, dragging, onOpen, onWatch, onDra
         <span className={"cst " + cs.cls}><i />{cs.label}</span>
         {action}
       </div>
+      {t.needsApproval && st !== "done" ? (
+        <div className="acts" title="Bir ajan bu görevi Tam izin modunda oluşturdu; siz onaylayana kadar çalışmaz.">
+          <span className="meta">Onay bekliyor</span>
+          <button type="button" className="btn sm ok" onClick={stop(allowRun)}>Çalıştırmayı onayla</button>
+        </div>
+      ) : null}
       {st === "review" ? (
         <div className="acts">
           <button type="button" className="btn sm ok" onClick={stop(approve)}><img src="/assets/check.svg" alt="" width="9.5" height="7" />Onayla</button>

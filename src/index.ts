@@ -28,6 +28,17 @@ const AGENT_NAME = (process.env.AGENT_NAME ?? `agent-${process.pid}`).trim();
 const ROLE = (process.env.ROLE ?? "peer").trim().toLowerCase();
 const COLLAB_PROJECT = process.env.COLLAB_PROJECT?.trim() || undefined;
 const COLLAB_CHAT = process.env.COLLAB_CHAT === "1";
+/** Kind of the dashboard manager run this server belongs to (plan, review, chat, triage); unset for workers and peers. */
+const COLLAB_RUN = process.env.COLLAB_RUN?.trim() || undefined;
+/**
+ * Human gate for permission mode "full": tasks run automatically with every permission, so a prompt-injected agent could fan out
+ * work. Only the manager runs the user started (the Plan button / planla, and replies in the chat) create runnable tasks; anything
+ * else (workers, the automatic review and triage runs, peers) creates them with needsApproval until a human approves on the dashboard.
+ */
+const USER_STARTED = ROLE === "manager" && (COLLAB_RUN === "plan" || COLLAB_RUN === "chat" || (COLLAB_CHAT && !COLLAB_RUN));
+/** At most this many agent-created tasks may wait for approval at once: stops an unbounded fan-out. */
+const MAX_AWAITING_APPROVAL = 20;
+const gated = (st: Store) => !USER_STARTED && st.settings.get().permission === "full";
 const tx = <T>(fn: (st: Store) => T) => write(AGENT_NAME, ROLE, fn);
 const CHARACTER_LIMIT = 25_000;
 const ONLINE_WINDOW_MS = 5 * 60_000;
@@ -39,7 +50,7 @@ const fail = (t: string) => ({ isError: true as const, content: [{ type: "text" 
 const normPath = (p: string) => p.replace(/\\/g, "/").replace(/^\.\//, "");
 const fmtMsg = (m: Message) => `#${m.id} [${m.at}] ${m.from} → ${m.to}: ${m.text}`;
 const fmtTask = (t: Task) =>
-  `#${t.id} [${t.status}] ${t.title}  (assignee: ${t.assignee ?? "unassigned"}, by ${t.createdBy}${t.level ? `, level: ${t.level}` : ""}${t.team ? `, team: ${t.team}` : ""}${t.model ? `, model: ${t.model}` : ""}${t.dependsOn?.length ? `, after: #${t.dependsOn.join(",#")}` : ""})` +
+  `#${t.id} [${t.status}${t.needsApproval ? ", awaiting approval" : ""}] ${t.title}  (assignee: ${t.assignee ?? "unassigned"}, by ${t.createdBy}${t.level ? `, level: ${t.level}` : ""}${t.team ? `, team: ${t.team}` : ""}${t.model ? `, model: ${t.model}` : ""}${t.dependsOn?.length ? `, after: #${t.dependsOn.join(",#")}` : ""})` +
   (t.description ? `\n    ${t.description.replace(/\n/g, "\n    ")}` : "") +
   (t.log.length ? `\n    last: ${t.log[t.log.length - 1]!.by}: ${t.log[t.log.length - 1]!.note}` : "");
 
@@ -233,13 +244,17 @@ Set unread_only=false to review recent history (does not move your read cursor).
       if (missing.length) return fail(`dependsOn refers to unknown task id(s): ${missing.join(", ")}.`);
     }
     const t = await tx(st => {
+      const hold = gated(st);
+      if (hold && st.tasks.list({ status: "todo" }).filter(x => x.needsApproval).length >= MAX_AWAITING_APPROVAL)
+        return null;
       const now = new Date().toISOString();
       return st.tasks.insert({
         title, description, status: "todo", assignee: assignee ?? null,
-        createdBy: AGENT_NAME, createdAt: now, updatedAt: now, log: [], ...(project ? { project } : {}), ...(priority ? { priority } : {}), ...(level ? { level } : {}), ...(dependsOn?.length ? { dependsOn } : {}), ...(model ? { model } : {}), ...(skills?.length ? { skills } : {}), ...(team ? { team } : {})
+        createdBy: AGENT_NAME, createdAt: now, updatedAt: now, log: [], ...(project ? { project } : {}), ...(priority ? { priority } : {}), ...(level ? { level } : {}), ...(dependsOn?.length ? { dependsOn } : {}), ...(model ? { model } : {}), ...(skills?.length ? { skills } : {}), ...(team ? { team } : {}), ...(hold ? { needsApproval: true } : {})
       });
     });
-    return text(`Created task:\n${fmtTask(t)}`);
+    if (!t) return fail(`${MAX_AWAITING_APPROVAL} tasks already wait for the user's approval. Do not create more; tell the user (or the manager) what you need instead.`);
+    return text(`Created task:\n${fmtTask(t)}${t.needsApproval ? "\nThis task waits for the user's approval on the dashboard before it runs (permission mode is full)." : ""}`);
   });
 
   server.registerTool("collab_list_tasks", {
@@ -313,7 +328,10 @@ Example: id=3, claim=true → you own task 3 and it becomes in_progress. Later: 
         if (loop !== null) return { err: `That dependency would create a loop (task #${loop}).` };
         patch.dependsOn = deps.length ? deps : undefined;
       }
-      if (description !== undefined) patch.description = description;
+      if (description !== undefined) {
+        patch.description = description;
+        if (description !== t.description && gated(st) && t.status !== "done") patch.needsApproval = true; // new text from an automatic run: a human checks it first
+      }
       if (model !== undefined) patch.model = model || undefined;
       if (retry) { status = "todo"; patch.attemptsSince = st.runs.nextId(); }
       if (status) patch.status = status;

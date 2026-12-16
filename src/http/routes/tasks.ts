@@ -82,6 +82,22 @@ tasksRoutes.post("/api/task/delete", async c => {
   return r ? json(c, 200, { ok: true }) : json(c, 404, { error: "task not found" });
 });
 
+// Human gate: tasks an agent created while permission mode was "full" (see src/index.ts) run only after this approval.
+tasksRoutes.post("/api/task/:id{[0-9]+}/approve", async c => {
+  const id = Number(c.req.param("id"));
+  const r = await act(st => {
+    const t = st.tasks.get(id);
+    if (!t) return false;
+    if (t.needsApproval) {
+      const now = new Date().toISOString();
+      st.tasks.update(id, { needsApproval: undefined, updatedAt: now });
+      st.tasks.addLog(id, { by: HUMAN, at: now, note: "Onaylandı: otomatik çalıştırılabilir." });
+    }
+    return true;
+  });
+  return r ? json(c, 200, { ok: true }) : json(c, 404, { error: "task not found" });
+});
+
 tasksRoutes.post("/api/task/:id{[0-9]+}", async c => {
   const b = await readJson(c, TaskUpdateBody);
   const id = Number(c.req.param("id"));

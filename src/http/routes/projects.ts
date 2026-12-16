@@ -102,7 +102,7 @@ projectsRoutes.get("/api/project/roadmap", async c => {
 
 projectsRoutes.post("/api/project", async c => {
   const b = await readJson(c, ProjectBody);
-  if (!PROJECT_RE.test(b.name)) return bad(c, "Proje adı: harf, rakam, boşluk, . _ -");
+  if (!PROJECT_RE.test(b.name)) return bad(c, "Proje adı: harf, rakam, boşluk, . _ - (yalnızca noktadan oluşamaz)");
   const r = await addProject(b.name, b.path, { brief: b.brief });
   return r.ok ? json(c, 200, { ok: true, git: r.git }) : bad(c, r.error);
 });
