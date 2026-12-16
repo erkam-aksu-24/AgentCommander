@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { visibleInterval } from "../../hooks/useVisibleInterval";
 import type { ChangedFile } from "../../api/types";
 import { changesSig, changesSummary, diffRows, nextFile, type DiffRow } from "../../lib/live";
@@ -22,10 +22,19 @@ export function useLiveChanges(src: string, onChanged: () => void): LiveChanges 
   const [file, setFile] = useState(() => (selected.src === src ? selected.file : ""));
   const [diff, setDiff] = useState<DiffRow[]>([]);
 
-  const onChangedRef = useRef(onChanged);
-  onChangedRef.current = onChanged;
+  // Another source starts from an empty view and from the file last selected for it.
+  const [shownSrc, setShownSrc] = useState(src);
+  if (shownSrc !== src) {
+    setShownSrc(src);
+    setFile(selected.src === src ? selected.file : "");
+    setInfo(NO_INFO);
+    setDiff([]);
+  }
+
+  const changedEvent = useEffectEvent(onChanged);
+  // Updated in the same commit as the reset above, so an answer for the previous source is dropped.
   const srcRef = useRef(src);
-  srcRef.current = src;
+  useLayoutEffect(() => { srcRef.current = src; }, [src]);
   const fileRef = useRef(file);
   const diffFor = useRef(""); // file whose diff was requested last; "" when nothing is loaded
   const diffSeq = useRef(0); // every diff request, clear and source change bumps it
@@ -58,11 +67,10 @@ export function useLiveChanges(src: string, onChanged: () => void): LiveChanges 
     let alive = true;
     let busy = false;
     let sig: string | null = null;
-    const f0 = selected.src === src ? selected.file : "";
-    fileRef.current = f0;
-    setFile(f0);
-    setInfo(NO_INFO);
-    clearDiff();
+    // The state side of this reset happened during render (above); these refs follow it.
+    fileRef.current = selected.src === src ? selected.file : "";
+    diffSeq.current++;
+    diffFor.current = "";
     if (!src) return;
 
     const poll = async () => {
@@ -81,7 +89,7 @@ export function useLiveChanges(src: string, onChanged: () => void): LiveChanges 
         const next = changesSig(files);
         const changed = sig !== null && sig !== next;
         sig = next;
-        if (changed) onChangedRef.current();
+        if (changed) changedEvent();
         const nf = nextFile(files, fileRef.current);
         if (nf !== fileRef.current) pick(nf);
         else if (nf && (changed || diffFor.current !== nf)) void loadDiff(nf);
