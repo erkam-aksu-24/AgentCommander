@@ -63,6 +63,27 @@ async function snapshot(dir: string, runId: number): Promise<boolean> {
   return c.code === 0;
 }
 
+/**
+ * After a successful worker run: commits everything the worker left uncommitted in its worktree onto the task branch, so the merge
+ * check (merged + nothing uncommitted) sees the work. Workers are not asked to commit. The repository's own identity is used; a
+ * neutral one only for the fields that are not configured. Returns the new commit (short sha), null when there was nothing to
+ * commit, or an error text.
+ */
+export async function commitWorkerChanges(dir: string, message: string): Promise<{ sha: string } | { error: string } | null> {
+  const dirty = await isDirty(dir);
+  if (dirty === null) return { error: "git durumu okunamadı" };
+  if (!dirty) return null;
+  const add = await gitRun(dir, ["add", "-A"]);
+  if (add.code !== 0) return { error: (add.stderr || "git add başarısız").trim().slice(0, 300) };
+  const ident: string[] = [];
+  if ((await gitRun(dir, ["config", "user.name"])).code !== 0) ident.push("-c", "user.name=AgentCommander");
+  if ((await gitRun(dir, ["config", "user.email"])).code !== 0) ident.push("-c", "user.email=agentcommander@localhost");
+  const c = await gitRun(dir, [...ident, "commit", "--no-verify", "-q", "-m", message]);
+  if (c.code !== 0) return { error: (c.stderr || c.stdout || "git commit başarısız").trim().slice(0, 300) };
+  const sha = await gitRun(dir, ["rev-parse", "--short", "HEAD"]);
+  return { sha: sha.stdout.trim() };
+}
+
 async function removeWorktree(repo: string, dir: string): Promise<boolean> {
   if (!isManagedWorktree(dir) || norm(dir) === norm(repo)) return false;
   const r = await gitRun(repo, ["worktree", "remove", "--force", dir]);

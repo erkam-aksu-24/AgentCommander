@@ -1,6 +1,7 @@
 /**
  * Workers: claim the next eligible todo task, prepare its working folder (project folder or a fresh git worktree), run the engine
- * headlessly and move the task on (review / todo for a retry or a fallback / blocked).
+ * headlessly and move the task on (review / todo for a retry or a fallback / blocked). After a successful run in a worktree, what the
+ * worker left uncommitted is committed onto the task branch (commitWorkerChanges) so the merge check can verify it.
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -16,6 +17,7 @@ import { peersOf, bridgeOwner, readBridge, channelSince, teamWaiting } from "../
 import { prepareContext7Files } from "../context7.js";
 import { prepareAgySettings, neutralCwd } from "../sandbox.js";
 import { killTree } from "../proctree.js";
+import { commitWorkerChanges } from "../worktrees.js";
 import { MAX_ATTEMPTS, PERMISSION_RE, PRIORITY_RANK, collabEnv, git, liveFlush, timeoutText, workerLabel } from "./common.js";
 import { spawnEngine } from "./spawn.js";
 import { handles, type Handle } from "./state.js";
@@ -151,7 +153,12 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
       } else if (code === 0) {
         clearExhausted(route);
         const empty = out ? "" : "\nUyarı: ajan çıktı vermedi; izin reddedilmiş olabilir. Sonucu inceleyin.";
-        void finish("ok", `Tamamlandı (${engineLabel}: ${route.model}, ${route.why}) — inceleme bekliyor.\n${summary}${empty}`, "review", branch);
+        void (async () => {
+          // workers are not told to commit: commit what they left on the task branch before the task goes to review
+          const commit = branch ? await commitWorkerChanges(workdir, `#${task.id}: ${task.title.slice(0, 200)}`).catch(e => ({ error: (e as Error).message })) : null;
+          const commitNote = !commit ? "" : "sha" in commit ? `\nDeğişiklikler dala commit edildi (${commit.sha}).` : `\nUyarı: değişiklikler otomatik commit edilemedi: ${commit.error}`;
+          await finish("ok", `Tamamlandı (${engineLabel}: ${route.model}, ${route.why}) — inceleme bekliyor.\n${summary}${empty}${commitNote}`, "review", branch);
+        })();
       } else {
         void (async () => {
           if (await tryFailover(out, summary).catch(() => false)) return;
