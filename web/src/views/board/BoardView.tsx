@@ -5,6 +5,7 @@ import type { TaskStatus } from "../../api/types";
 import { STATUSES, dropTarget, liveWorkerRun, tasksFor } from "../../lib/board";
 import { Loading } from "../../components/Loading";
 import { Dialog } from "../../components/Dialog";
+import { t as tr } from "../../i18n";
 import { QuickTaskForm } from "./QuickTaskForm";
 import { TaskCard } from "./TaskCard";
 import { TaskDialog } from "./TaskDialog";
@@ -31,7 +32,7 @@ export function BoardView({ projFilter }: { projFilter: string }) {
   if (!state) return <Loading />;
   const watchRun = (taskId: number): void => {
     const run = liveWorkerRun(state, taskId);
-    if (!run) { toast("Bu görev şu an çalışmıyor"); return; }
+    if (!run) { toast(tr("board.notRunningToast")); return; }
     try { localStorage.setItem("watchSrc", "run:" + run.id); } catch { /* storage unavailable */ }
     location.hash = "live";
   };
@@ -56,7 +57,7 @@ export function BoardView({ projFilter }: { projFilter: string }) {
                   const t = dropTarget(dragId.current, state.tasks, s.id);
                   dragId.current = null;
                   setDragging(null);
-                  if (t) void act("/api/task/" + t.id, { status: s.id, note: "Panoda taşındı: " + s.label }, { quiet: true });
+                  if (t) void act("/api/task/" + t.id, { status: s.id, note: tr("board.movedNote", { status: s.label }) }, { quiet: true });
                 }}
               >
                 <div className="colh"><span className="l">{s.label}</span><span className="c">{list.length}</span></div>
@@ -72,7 +73,7 @@ export function BoardView({ projFilter }: { projFilter: string }) {
                       onDragStart={() => { dragId.current = t.id; setDragging(t.id); }}
                       onDragEnd={() => { dragId.current = null; setDragging(null); setOverCol(null); }}
                     />)
-                    : s.id === "todo" ? <div className="drop">Henüz görev yok. Hızlı görev ekleyin ya da Projeler sekmesinden bir proje planlatın.</div> : null}
+                    : s.id === "todo" ? <div className="drop">{tr("board.emptyTodo")}</div> : null}
                 </div>
               </div>
             );

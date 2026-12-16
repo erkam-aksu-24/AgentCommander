@@ -1,11 +1,12 @@
 import type { ApiState, Project, Run, Task, TaskStatus } from "../api/types";
 import { STATUSES } from "./board";
+import { t } from "../i18n";
 
 export const PLAN_BADGE: Record<"idle" | "planning" | "ready" | "error", { label: string; cls: "" | "warn" | "ok" | "bad" }> = {
-  idle: { label: "Planlanmadı", cls: "" },
-  planning: { label: "Planlanıyor…", cls: "warn" },
-  ready: { label: "Plan hazır", cls: "ok" },
-  error: { label: "Plan hatası", cls: "bad" },
+  idle: { label: t("projects.planBadge.idle"), cls: "" },
+  planning: { label: t("projects.planBadge.planning"), cls: "warn" },
+  ready: { label: t("projects.planBadge.ready"), cls: "ok" },
+  error: { label: t("projects.planBadge.error"), cls: "bad" },
 };
 
 export function projectTasks(s: ApiState, name: string): Task[] {
@@ -49,7 +50,7 @@ export function planButton(p: Project, managerBusy: boolean): { disabled: boolea
   return {
     disabled: planning || managerBusy,
     spinning: planning,
-    label: planning ? "Planlanıyor…" : p.planStatus === "ready" ? "Yeniden planla" : "Planla",
+    label: planning ? t("projects.planButton.planning") : p.planStatus === "ready" ? t("projects.planButton.replan") : t("projects.planButton.plan"),
   };
 }
 

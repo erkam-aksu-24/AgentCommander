@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { t as tr } from "../../i18n";
 
 const MAX_IDEA = 8000;
 
@@ -19,10 +20,10 @@ export function InterviewIdea({ value, onChange, onStart, onClose }: {
 
   return (
     <div className="iv-idea">
-      <div className="hint">Önce fikrini kendi cümlelerinle anlat. Üst ajan bunu okuyup sadece eksik ya da belirsiz kalan yerleri soracak.</div>
+      <div className="hint">{tr("interview.idea.hint")}</div>
       <textarea
         className="iv-idea-text"
-        placeholder="Ne yapmak istiyorsun? Kimler kullanacak, neler yapabilmeli, aklındaki teknoloji ya da kısıtlar…"
+        placeholder={tr("interview.idea.placeholder")}
         maxLength={MAX_IDEA}
         value={value}
         disabled={busy}
@@ -30,8 +31,8 @@ export function InterviewIdea({ value, onChange, onStart, onClose }: {
         onChange={e => onChange(e.target.value)}
       />
       <div className="acts">
-        <button type="button" className="btn pri" disabled={busy || empty} onClick={() => void start()}>Başla</button>
-        <button type="button" className="btn" onClick={onClose}>Kapat</button>
+        <button type="button" className="btn pri" disabled={busy || empty} onClick={() => void start()}>{tr("interview.idea.start")}</button>
+        <button type="button" className="btn" onClick={onClose}>{tr("interview.idea.close")}</button>
       </div>
     </div>
   );

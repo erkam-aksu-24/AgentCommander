@@ -12,6 +12,7 @@ import {
   TEAM_INSTR_MAX,
 } from "../../lib/interview";
 import { matchSkills } from "../../lib/teams";
+import { t as tr } from "../../i18n";
 
 const toggle = (list: string[], name: string, on: boolean): string[] =>
   on ? (list.includes(name) ? list : [...list, name]) : list.filter(x => x !== name);
@@ -49,7 +50,7 @@ function DraftTeamBox({ team, idx, teams, skills, busy, idPrefix, onTeamsChange,
 
   const confirm = useConfirm();
   const remove = async () => {
-    if (!await confirm({ title: "Takımı çıkar", message: team.name + " takımı taslaktan çıkarılsın mı?", confirmLabel: "Çıkar", danger: true })) return;
+    if (!await confirm({ title: tr("interview.teams.removeTitle"), message: tr("interview.teams.removeMessage", { name: team.name }), confirmLabel: tr("interview.teams.remove"), danger: true })) return;
     onRemove();
   };
 
@@ -87,7 +88,7 @@ function DraftTeamBox({ team, idx, teams, skills, busy, idPrefix, onTeamsChange,
         ))}
       </div>
     ) : (
-      <span className="empty">Başka takım yok.</span>
+      <span className="empty">{tr("interview.teams.noOthers")}</span>
     );
 
   const baseId = idPrefix + "-t-" + idx;
@@ -95,16 +96,16 @@ function DraftTeamBox({ team, idx, teams, skills, busy, idPrefix, onTeamsChange,
   return (
     <details className="box iv-team">
       <summary className="iv-team-sum">
-        <span className="iv-team-name">{team.name || "(adsız)"}</span>
-        {team.ownsApi && <span className="ivh">API sahibi</span>}
+        <span className="iv-team-name">{team.name || tr("interview.teams.unnamed")}</span>
+        {team.ownsApi && <span className="ivh">{tr("interview.teams.ownsApi")}</span>}
         {team.startAfter.length > 0 && (
-          <span className="hint">{team.startAfter.join(", ") + " bitince başlar"}</span>
+          <span className="hint">{tr("interview.teams.startsAfter", { names: team.startAfter.join(", ") })}</span>
         )}
       </summary>
       <div className="iv-team-body">
         <div className="iv-field">
           <div className="iv-fh">
-            <label htmlFor={baseId + "-name"}>Ad</label>
+            <label htmlFor={baseId + "-name"}>{tr("interview.teams.name")}</label>
           </div>
           <input
             id={baseId + "-name"}
@@ -117,7 +118,7 @@ function DraftTeamBox({ team, idx, teams, skills, busy, idPrefix, onTeamsChange,
         </div>
         <div className="iv-field">
           <div className="iv-fh">
-            <label htmlFor={baseId + "-desc"}>Açıklama</label>
+            <label htmlFor={baseId + "-desc"}>{tr("interview.teams.description")}</label>
           </div>
           <input
             id={baseId + "-desc"}
@@ -130,7 +131,7 @@ function DraftTeamBox({ team, idx, teams, skills, busy, idPrefix, onTeamsChange,
         </div>
         <div className="iv-field">
           <div className="iv-fh">
-            <label htmlFor={baseId + "-instr"}>Talimat</label>
+            <label htmlFor={baseId + "-instr"}>{tr("interview.teams.instructions")}</label>
             <span className="iv-cnt">{team.instructions.length + " / " + TEAM_INSTR_MAX}</span>
           </div>
           <textarea
@@ -143,13 +144,13 @@ function DraftTeamBox({ team, idx, teams, skills, busy, idPrefix, onTeamsChange,
         </div>
         <div className="iv-field">
           <div className="iv-fh">
-            <span>Başlama sırası</span>
+            <span>{tr("interview.teams.startAfter")}</span>
           </div>
           {checkGroup("startAfter")}
         </div>
         <div className="iv-field">
           <div className="iv-fh">
-            <span>Haberleşir</span>
+            <span>{tr("interview.teams.talksTo")}</span>
           </div>
           {checkGroup("talksTo")}
         </div>
@@ -160,11 +161,11 @@ function DraftTeamBox({ team, idx, teams, skills, busy, idPrefix, onTeamsChange,
             disabled={busy}
             onChange={e => patch({ ownsApi: e.target.checked })}
           />
-          API sahibi
+          {tr("interview.teams.ownsApi")}
         </label>
         <div className="iv-field">
           <div className="iv-fh">
-            <label htmlFor={baseId + "-sk"}>Beceriler</label>
+            <label htmlFor={baseId + "-sk"}>{tr("interview.teams.skills")}</label>
             <span className="iv-cnt">{team.skills.length + " / " + MAX_TEAM_SKILLS}</span>
           </div>
           {team.skills.length > 0 ? (
@@ -179,7 +180,7 @@ function DraftTeamBox({ team, idx, teams, skills, busy, idPrefix, onTeamsChange,
                     type="button"
                     className="btn sm"
                     disabled={busy}
-                    aria-label={sk.name + " becerisini çıkar"}
+                    aria-label={tr("interview.teams.removeSkillAria", { name: sk.name })}
                     onClick={() => removeSkill(sk.name)}
                   >
                     ×
@@ -188,13 +189,13 @@ function DraftTeamBox({ team, idx, teams, skills, busy, idPrefix, onTeamsChange,
               ))}
             </div>
           ) : (
-            <span className="empty">Seçili beceri yok.</span>
+            <span className="empty">{tr("interview.teams.noSkills")}</span>
           )}
           <div className="iv-sk-pick">
             <input
               id={baseId + "-sk"}
               className="inp"
-              placeholder={atSkillCap ? "En çok " + MAX_TEAM_SKILLS + " beceri seçilebilir." : "Beceri ara ve ekle…"}
+              placeholder={atSkillCap ? tr("interview.teams.skillCap", { max: MAX_TEAM_SKILLS }) : tr("interview.teams.skillSearch")}
               value={query}
               disabled={busy || atSkillCap}
               onFocus={() => setSearchOpen(true)}
@@ -218,7 +219,7 @@ function DraftTeamBox({ team, idx, teams, skills, busy, idPrefix, onTeamsChange,
                     </button>
                   ))
                 ) : (
-                  <div className="empty">Eşleşen beceri yok.</div>
+                  <div className="empty">{tr("interview.teams.noMatch")}</div>
                 )}
               </div>
             )}
@@ -226,7 +227,7 @@ function DraftTeamBox({ team, idx, teams, skills, busy, idPrefix, onTeamsChange,
         </div>
         <div className="iv-team-foot">
           <button type="button" className="btn sm bad" disabled={busy} onClick={remove}>
-            Takımı sil
+            {tr("interview.teams.deleteTeam")}
           </button>
         </div>
       </div>
@@ -262,7 +263,7 @@ export function InterviewTeams({ teams, skills, busy, idPrefix, onChange }: {
   return (
     <div className="iv-teams">
       <div className="iv-fh">
-        <h3>{"Takımlar (" + teams.length + ")"}</h3>
+        <h3>{tr("interview.teams.title", { count: teams.length })}</h3>
       </div>
       {teams.length > 0 ? (
         teams.map((team, idx) => (
@@ -279,7 +280,7 @@ export function InterviewTeams({ teams, skills, busy, idPrefix, onChange }: {
           />
         ))
       ) : (
-        <div className="empty">Taslakta takım yok.</div>
+        <div className="empty">{tr("interview.teams.empty")}</div>
       )}
       <div className="iv-teams-add">
         <button
@@ -288,7 +289,7 @@ export function InterviewTeams({ teams, skills, busy, idPrefix, onChange }: {
           disabled={busy || teams.length >= MAX_TEAMS}
           onClick={addTeam}
         >
-          + Takım ekle
+          {tr("interview.teams.add")}
         </button>
       </div>
     </div>

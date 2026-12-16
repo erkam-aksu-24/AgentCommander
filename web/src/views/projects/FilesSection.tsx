@@ -3,6 +3,7 @@ import { useApp } from "../../api/AppState";
 import { useProjectFiles } from "../../api/useProjectFiles";
 import { useToast } from "../../components/Toast";
 import { isUploaded, tooBig } from "../../lib/projects";
+import { t as tr } from "../../i18n";
 
 function readBase64(f: File): Promise<string> {
   return new Promise(resolve => {
@@ -22,17 +23,17 @@ export function FilesSection({ name }: { name: string }) {
   const upload = (list: FileList | null) => {
     if (!list) return;
     for (const f of Array.from(list)) {
-      if (tooBig(f.size)) { toast(f.name + " 25 MB sınırını aşıyor.", { tone: "error" }); continue; }
+      if (tooBig(f.size)) { toast(tr("projects.files.tooBig", { name: f.name }), { tone: "error" }); continue; }
       void readBase64(f).then(async data => {
         const r = await act("/api/project/upload", { name, filename: f.name, data }, { quiet: true });
-        if (r) { toast(f.name + " yüklendi"); reload(); }
+        if (r) { toast(tr("projects.files.uploadedToast", { name: f.name })); reload(); }
       });
     }
   };
 
   return (
     <div>
-      <div className="sec">2 · Gereksinim dosyaları</div>
+      <div className="sec">{tr("projects.files.title")}</div>
       <div
         className={"drop2" + (over ? " over" : "")}
         onClick={() => input.current?.click()}
@@ -40,7 +41,7 @@ export function FilesSection({ name }: { name: string }) {
         onDragLeave={() => setOver(false)}
         onDrop={e => { e.preventDefault(); setOver(false); upload(e.dataTransfer.files); }}
       >
-        PDF / MD gereksinim dosyalarını buraya bırakın veya seçin
+        {tr("projects.files.drop")}
         <input
           ref={input}
           type="file"
@@ -57,13 +58,13 @@ export function FilesSection({ name }: { name: string }) {
           <div className="frow" key={f.path}>
             <span className="n" title={f.path}>{f.name}</span>
             <span className="row">
-              <span className="bd">{up ? "yüklendi" : "proje klasöründe"}</span>
-              {up ? <button className="btn sm bad" onClick={async () => { await act("/api/project/file/delete", { name, filename: f.name }, { quiet: true }); reload(); }}>Sil</button> : null}
+              <span className="bd">{up ? tr("projects.files.uploaded") : tr("projects.files.inFolder")}</span>
+              {up ? <button className="btn sm bad" onClick={async () => { await act("/api/project/file/delete", { name, filename: f.name }, { quiet: true }); reload(); }}>{tr("projects.files.delete")}</button> : null}
             </span>
           </div>
         );
       })}
-      {files && !files.length ? <div className="hint after">Dosya yok. Proje klasörünüzdeki .md / .pdf dosyaları (kök, docs/) otomatik okunur; ayrıca buraya yükleyebilirsiniz.</div> : null}
+      {files && !files.length ? <div className="hint after">{tr("projects.files.empty")}</div> : null}
     </div>
   );
 }
