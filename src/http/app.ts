@@ -12,6 +12,13 @@ import { enginesRoutes } from "./routes/engines.js";
 import { usageRoutes } from "./routes/usage.js";
 import { notFound, webRoutes } from "./routes/web.js";
 
+/** Security headers every dashboard response carries: no MIME sniffing, and no other site may frame the panel (clickjacking). */
+export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Content-Security-Policy": "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+};
+
 /** Builds the dashboard Hono app with Host/POST guards, API/web routes, and HTML 404 fallback. */
 export function createApp(): Hono<Env> {
   const app = new Hono<Env>();
@@ -20,13 +27,22 @@ export function createApp(): Hono<Env> {
   // Runs after next(), so the request-guard order below stays Host -> POST Origin -> Content-Type.
   app.use("*", async (c, next) => {
     await next();
-    c.res.headers.set("X-Content-Type-Options", "nosniff");
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) c.res.headers.set(k, v);
     if (!c.res.headers.has("Cache-Control")) c.res.headers.set("Cache-Control", "no-store");
   });
 
   // (1) Host guard: every request, every method (DNS-rebinding / CSRF protection).
   app.use("*", async (c, next) => {
     if (!ALLOWED_HOSTS.has(c.req.header("host") ?? "")) return text(c, 403, "bad host");
+    await next();
+  });
+
+  // (1b) Fetch-metadata guard: browsers mark requests from other sites (an <img> or form on any page, or the preview server on
+  // PORT+1, which is "same-site") so they cannot trigger side-effecting GETs such as /api/stt?warm=1. Clients that send no
+  // Sec-Fetch-Site header (curl, scripts, tests) are unaffected; "none" is the user typing the address.
+  app.use("/api/*", async (c, next) => {
+    const site = c.req.header("sec-fetch-site");
+    if (site && site !== "same-origin" && site !== "none") return text(c, 403, "cross-site request");
     await next();
   });
 
@@ -61,9 +77,11 @@ export function createApp(): Hono<Env> {
 
   app.all("*", notFound);
 
-  app.onError((err, c) =>
-    json(c, err instanceof HttpError ? err.status : 500, { error: err.message })
-  );
+  app.onError((err, c) => {
+    if (err instanceof HttpError) return json(c, err.status, { error: err.message });
+    console.error(`${c.req.method} ${c.req.path} failed:`, err instanceof Error ? err.stack ?? err.message : String(err));
+    return json(c, 500, { error: "Sunucu hatası (ayrıntı sunucu günlüğünde)." });
+  });
 
   return app;
 }
