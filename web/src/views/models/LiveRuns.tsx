@@ -18,7 +18,7 @@ export function LiveRuns() {
     <div className="box">
       <div className="boxh">
         <h3>{t("models.live.title")}</h3>
-        <span className="sub">{live.length ? t("models.live.running", { n: live.length }) : t("models.live.none")}</span>
+        <span className="sub">{live.length ? t("models.live.running", { count: live.length }) : t("models.live.none")}</span>
       </div>
       <div>
         {live.length === 0 && <div className="empty">{t("models.live.empty")}</div>}

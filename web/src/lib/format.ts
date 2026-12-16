@@ -1,5 +1,9 @@
 import { localeTag } from "../i18n";
 
+/** Whole percent in the UI language: "%13" in Turkish, "13%" in English. */
+export const pct = (n: number): string =>
+  new Intl.NumberFormat(localeTag(), { style: "percent", maximumFractionDigits: 0 }).format(n / 100);
+
 export const hms = (iso: string): string =>
   new Date(iso).toLocaleTimeString(localeTag(), { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 

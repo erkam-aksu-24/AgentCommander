@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { ApiState } from "../api/types";
 import {
   changesSig, changesSummary, checkUrl, isOwnOrigin, diffRows, fileTag, nextFile, pickSource, previewNote, urlPlaceholder, watchSources,
+  type Source,
 } from "./live";
 
 function stateWith(partial: Record<string, unknown>): ApiState {
@@ -31,7 +32,7 @@ describe("watchSources", () => {
       ],
     });
     expect(watchSources(s)).toEqual([
-      { id: "run:10", label: "● Çalışıyor: #1 " + "x".repeat(46) + " (agy-3)" },
+      { id: "run:10", label: "● Çalışıyor: #1 " + "x".repeat(46) + " (agy-3)", running: true },
       { id: "proj:site", label: "Proje: site (çalışma dizini)" },
       { id: "run:14", label: "Son: #9  · çalışma 14" },
       { id: "run:12", label: "Son: #2 Menü · çalışma 12" },
@@ -46,11 +47,17 @@ describe("watchSources", () => {
 });
 
 test("pickSource", () => {
-  const srcs = [{ id: "proj:a", label: "Proje: a (çalışma dizini)" }, { id: "run:5", label: "● Çalışıyor: #1 t (x)" }, { id: "run:4", label: "Son: #1 t · çalışma 4" }];
+  const srcs: Source[] = [{ id: "proj:a", label: "Proje: a (çalışma dizini)" }, { id: "run:5", label: "● Çalışıyor: #1 t (x)", running: true }, { id: "run:4", label: "Son: #1 t · çalışma 4" }];
   expect(pickSource(srcs, "run:4")).toBe("run:4");
   expect(pickSource(srcs, "run:99")).toBe("run:5");
   expect(pickSource(srcs.filter(x => x.id !== "run:5"), "")).toBe("proj:a");
   expect(pickSource([], "run:5")).toBe("");
+});
+
+test("pickSource prefers the running source by data, whatever its label says", () => {
+  const srcs: Source[] = [{ id: "run:4", label: "● looks running" }, { id: "proj:a", label: "a" }, { id: "run:5", label: "Running: #1 t (x)", running: true }];
+  expect(pickSource(srcs, "")).toBe("run:5");
+  expect(pickSource(srcs.map(x => ({ id: x.id, label: x.label })), "")).toBe("run:4"); // no running source: first one
 });
 
 test("diffRows classifies lines and marks truncation", () => {

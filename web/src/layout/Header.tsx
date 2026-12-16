@@ -6,6 +6,7 @@ import { openQuestionCount } from "../lib/cards";
 import { headerMetrics, pageCount, runsActive } from "../lib/derive";
 import { VIEWS, type ViewId } from "../lib/views";
 import { t } from "../i18n";
+import { pct } from "../lib/format";
 
 type Props = { view: ViewId; projFilter: string; rightOpen: boolean; onToggleRight: () => void; slotRef: Ref<HTMLDivElement> };
 
@@ -47,7 +48,7 @@ export function Header({ view, projFilter, rightOpen, onToggleRight, slotRef }: 
         {s && m && !NO_METRICS.includes(view) && (
           <div className="metrics" title={t("shell.header.metricsTitle")}>
             <span>{t("shell.header.queue")} <b>{m.todo}</b></span>
-            <span>{t("shell.header.load")} <b className="s">{paused || s.settings.parallel === 0 ? t("shell.header.stopped") : m.busy + "/" + s.settings.parallel}</b> · <b className="s">{"%" + Math.round(s.cpu)}</b></span>
+            <span>{t("shell.header.load")} <b className="s">{paused || s.settings.parallel === 0 ? t("shell.header.stopped") : m.busy + "/" + s.settings.parallel}</b> · <b className="s">{pct(s.cpu)}</b></span>
             <span>{t("shell.header.approval")} <b className="a">{m.review}</b></span>
             <span>{t("shell.header.lock")} <b className="r">{m.locks}</b></span>
           </div>

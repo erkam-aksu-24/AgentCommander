@@ -9,6 +9,7 @@ import path from "node:path";
 import type { Backend, Store } from "../src/db/api.js";
 import { PANEL } from "../src/db/api.js";
 import { defaultSettings, type Message, type Run, type Settings, type Task } from "../src/store.js";
+import { locale as serverLocale, setLocale } from "../src/i18n/index.js";
 
 const T0 = "2026-11-28T10:00:00.000Z";
 export const newTask = (title: string, extra: Partial<Task> = {}): Omit<Task, "id"> =>
@@ -345,6 +346,19 @@ it("message query by kind", async b => {
     assert.deepEqual(st.messages.query({ kind: "chat" }).map(m => m.id), [1, 3]);
     assert.deepEqual(st.messages.query({ kind: "chat", from: "manager", conversation: null, last: 1 }).map(m => m.id), [1]);
   });
+});
+
+it("uiLanguage: older settings without it read as tr; reading or writing settings sets the server language", async b => {
+  await w(b, st => { const s: Partial<Settings> = st.settings.get(); delete s.uiLanguage; st.settings.set(s as Settings); });
+  await b.read(st => assert.equal(st.settings.get().uiLanguage, "tr"));
+  assert.equal(serverLocale(), "tr");
+  await w(b, st => st.settings.set({ ...st.settings.get(), uiLanguage: "en" }));
+  assert.equal(serverLocale(), "en");
+  setLocale("tr"); // as if another process had last read an older value: the next read follows the store
+  await b.read(st => assert.equal(st.settings.get().uiLanguage, "en"));
+  assert.equal(serverLocale(), "en");
+  await w(b, st => st.settings.set({ ...st.settings.get(), uiLanguage: "tr" }));
+  assert.equal(serverLocale(), "tr");
 });
 
 /** Runs every case against `open`, each on a fresh temp folder. Returns the number of failed cases. */

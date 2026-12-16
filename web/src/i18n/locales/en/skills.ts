@@ -1,0 +1,50 @@
+import type { Shape } from "../../core";
+import type tr from "../tr/skills";
+
+/** English messages for skills. */
+export default {
+  form: {
+    name: "Skill name",
+    namePlaceholder: "E.g. WCAG contrast audit",
+    description: "Short guideline",
+    descriptionPlaceholder: "When should an agent apply this skill? (the manager agent picks based on this)",
+    add: "Add skill",
+    contentPlaceholder: "Content (filled in if you pick a file; you can also type it by hand)",
+    fileLabel: "Skill file",
+    global: "apply to all agents (don't check for long skills)",
+  },
+  list: {
+    empty: "(empty)",
+    loading: "Loading…",
+    sizeTitle: "Skill size",
+    sizeConfirm: "{name} is {kb} KB; it is added to every prompt of the target agents and takes up space (the prompt limit is small). Add it anyway?",
+    proceed: "Continue",
+    kb: "{kb} KB",
+    hide: "Hide",
+    show: "Show",
+    edit: "Edit",
+    delete: "Delete",
+    deleteTitle: "Delete skill",
+    deleteMessage: "Delete {name}?",
+    targets: "Applies to",
+    allAgents: "All agents",
+    allAgentsTitle: "All workers and the manager agent",
+    manager: "Manager agent",
+    managerTitle: "Manager agent during planning and review",
+    level: "{n} {name}",
+    levelTitle: "Level {n} workers",
+    added: "Skills added: {count}",
+    noneAdded: "No new skills",
+    syncTitle: "Adds the skills in Claude Code (including plugins such as Figma) to the library",
+    sync: "Sync Claude Code skills",
+    searchPlaceholder: "Search skills: name, description, source…",
+    appliedOnly: "applied only",
+    noMatch: "No matching skills.",
+    noSkills: "No skills yet. Upload a SKILL.md / .md file.",
+    count: "{matched} / {total} skills",
+    more: "Show more ({remaining} left)",
+  },
+  view: {
+    boxTitle: "The manager agent assigns the relevant skill to a task; a worker only reads the skills assigned to its own task (and those marked \"apply to all agents\").",
+  },
+} satisfies Shape<typeof tr>;

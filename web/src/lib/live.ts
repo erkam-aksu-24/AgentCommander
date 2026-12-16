@@ -2,7 +2,8 @@ import type { ApiState, ChangedFile } from "../api/types";
 import { t } from "../i18n";
 
 export type LiveMode = "both" | "changes" | "preview";
-export type Source = { id: string; label: string };
+/** `running` marks a worker that is running now: pickSource prefers it (data, so it does not depend on label text). */
+export type Source = { id: string; label: string; running?: true };
 
 export const NO_SOURCE_LABEL = t("live.sources.none");
 export const EMPTY_CHANGES = t("live.changes.empty");
@@ -13,7 +14,7 @@ export function watchSources(s: ApiState): Source[] {
   const out: Source[] = [];
   for (const r of s.runs) {
     if (r.kind === "worker" && r.status === "running" && s.running.includes(r.id)) {
-      out.push({ id: "run:" + r.id, label: t("live.sources.running", { taskId: r.taskId, title: name(r.taskId), agent: r.agent }) });
+      out.push({ id: "run:" + r.id, label: t("live.sources.running", { taskId: r.taskId, title: name(r.taskId), agent: r.agent }), running: true });
     }
   }
   for (const n of Object.keys(s.projects)) out.push({ id: "proj:" + n, label: t("live.sources.project", { name: n }) });
@@ -24,7 +25,7 @@ export function watchSources(s: ApiState): Source[] {
 
 export function pickSource(srcs: Source[], cur: string): string {
   if (srcs.some(x => x.id === cur)) return cur;
-  const live = srcs.find(x => x.id.startsWith("run:") && x.label.startsWith("●"));
+  const live = srcs.find(x => x.running);
   return live?.id ?? srcs[0]?.id ?? "";
 }
 

@@ -12,8 +12,8 @@ export default {
     heading: "Değişiklikler",
     empty: "Henüz değişiklik yok. Ajan dosya yazdıkça burada görünür.",
     truncated: "… diff kısaltıldı",
-    summary: "{count} dosya · +{add} −{del}",
-    summaryLive: "{count} dosya · +{add} −{del} · canlı",
+    summary: { other: "{count} dosya · +{add} −{del}" },
+    summaryLive: { other: "{count} dosya · +{add} −{del} · canlı" },
   },
   preview: {
     heading: "Önizleme",

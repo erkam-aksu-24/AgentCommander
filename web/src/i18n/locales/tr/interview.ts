@@ -23,7 +23,7 @@ export default {
     cancelMessage: "Konuşma silinsin mi? Yazılan cevaplar kaybolur.",
     delete: "Sil",
     idea: "Fikrin",
-    history: "Geçmiş ({count} tur)",
+    history: { other: "Geçmiş ({count} tur)" },
     turn: "{n}. tur",
     thinking: "Düşünüyor…",
     cancel: "Vazgeç",

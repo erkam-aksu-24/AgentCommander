@@ -76,7 +76,7 @@ export default {
   },
   live: {
     title: "Canlı çalışmalar ve geçmiş",
-    running: "{n} çalışma sürüyor",
+    running: { other: "{count} çalışma sürüyor" },
     none: "Şu an çalışan yok",
     empty: "Görev gelince dağıtıcı otomatik başlatır; burada canlı görünür.",
     stop: "Durdur",

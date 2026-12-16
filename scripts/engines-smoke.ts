@@ -226,7 +226,7 @@ if (process.argv.includes("--capture")) {
   assert.equal(agy.figma, false);
   assert.equal(agy.mcp, true);
   assert.deepEqual(agy.permissions, ["edits", "sandbox", "full"]);
-  assert.equal(agy.installHint, "Antigravity'yi kurun: https://antigravity.google");
+  assert.equal(agy.installHint, "https://antigravity.google");
 
   assert.equal(codex.managerCommands, "sandboxed");
   assert.equal(codex.figma, false);

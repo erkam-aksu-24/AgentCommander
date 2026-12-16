@@ -5,7 +5,7 @@ import { Hono, type Context } from "hono";
 import { text, type Env } from "../body.js";
 import { resolveWebFile } from "../../webstatic.js";
 import { injectToken, isNavigation } from "../apitoken.js";
-import { t } from "../../i18n/index.js";
+import { locale, t } from "../../i18n/index.js";
 
 const ROUTES_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ASSET_DIR = path.resolve(ROUTES_DIR, "../../../public/assets");
@@ -13,7 +13,7 @@ const WEB_DIR = path.resolve(ROUTES_DIR, "../../web");
 const ASSET_TYPES: Record<string, string> = { ".svg": "image/svg+xml", ".png": "image/png" };
 
 /** The page for an unknown address: same look as the panel, with a way back. */
-const notFoundPage = () => `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${t("http.notFoundPage.title")}</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0d12;color:#e6edf3;font:400 15px/1.5 system-ui,sans-serif}main{text-align:center;padding:24px}h1{font-size:20px;margin:0 0 8px;font-weight:600}p{margin:6px 0;color:#9aa4b2}a{color:#a5b4fc}</style></head><body><main><h1>${t("http.notFoundPage.heading")}</h1><p>${t("http.notFoundPage.body")}</p><p><a href="/">${t("http.notFoundPage.back")}</a></p></main></body></html>`;
+const notFoundPage = () => `<!DOCTYPE html><html lang="${locale()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${t("http.notFoundPage.title")}</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0d12;color:#e6edf3;font:400 15px/1.5 system-ui,sans-serif}main{text-align:center;padding:24px}h1{font-size:20px;margin:0 0 8px;font-weight:600}p{margin:6px 0;color:#9aa4b2}a{color:#a5b4fc}</style></head><body><main><h1>${t("http.notFoundPage.heading")}</h1><p>${t("http.notFoundPage.body")}</p><p><a href="/">${t("http.notFoundPage.back")}</a></p></main></body></html>`;
 
 export const notFound = (c: Context) => text(c, 404, notFoundPage(), "text/html; charset=utf-8");
 

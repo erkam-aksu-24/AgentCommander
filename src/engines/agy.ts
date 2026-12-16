@@ -101,7 +101,7 @@ export function agyPath(): string {
 export const agyEngine: EngineAdapter = {
   id: "agy",
   label: "Antigravity",
-  installHint: "Antigravity'yi kurun: https://antigravity.google",
+  installHint: "https://antigravity.google",
   efforts: [] as const,
   effortSep: null,
   canManage: true,

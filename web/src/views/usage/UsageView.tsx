@@ -58,8 +58,8 @@ function EngineCard({ u, label, days, onSaved }: { u: EngineUsage; label: string
       </div>
       {u.warningText && <div className={"uwarn w-" + u.warning} role="status">{u.warningText}</div>}
       <div className="ustats">
-        {stat(t("usage.stat.today"), t("usage.runsCount", { n: u.today.runs }), u.warning === "ok" ? "" : "a")}
-        {stat(days === 1 ? t("usage.stat.day") : t("usage.stat.period"), t("usage.runsCount", { n: u.period.runs }))}
+        {stat(t("usage.stat.today"), t("usage.runsCount", { count: u.today.runs }), u.warning === "ok" ? "" : "a")}
+        {stat(days === 1 ? t("usage.stat.day") : t("usage.stat.period"), t("usage.runsCount", { count: u.period.runs }))}
         {stat(t("usage.stat.total"), fmtLong(u.period.durationMs))}
         {stat(t("usage.stat.avg"), avgDur(u.period))}
         {stat(t("usage.stat.errors"), u.period.errors + " (" + errorRate(u.period) + ")", u.period.errors ? "r" : "")}
@@ -98,7 +98,7 @@ export function UsageView() {
           <div className="seg" role="group" aria-label={t("usage.periodLabel")}>
             {PERIODS.map(p => (
               <button key={p} type="button" className={p === days ? "on" : ""} aria-pressed={p === days} onClick={() => setDays(p)}>
-                {p === 1 ? t("usage.stat.today") : t("usage.days", { n: p })}
+                {p === 1 ? t("usage.stat.today") : t("usage.days", { count: p })}
               </button>
             ))}
           </div>
