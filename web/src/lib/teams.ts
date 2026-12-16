@@ -1,5 +1,6 @@
 import type { ApiState, Skill, Task, Team } from "../api/types";
 import { validProjectFilter } from "./derive";
+import { t } from "../i18n";
 
 export const teamTasks = (s: ApiState, name: string): Task[] => s.tasks.filter(t => t.team === name);
 
@@ -8,9 +9,9 @@ export const waitingOn = (s: ApiState, team: Team): string[] =>
   team.startAfter.filter(n => s.tasks.some(x => x.team === n && x.status !== "done"));
 
 export function teamState(s: ApiState, team: Team): { cls: "" | "warn" | "ok"; label: string } {
-  if (!team.startAfter.length) return { cls: "", label: "Hemen başlar (paralel)" };
+  if (!team.startAfter.length) return { cls: "", label: t("teams.state.parallel") };
   const w = waitingOn(s, team);
-  return w.length ? { cls: "warn", label: "Bekliyor: " + w.join(", ") } : { cls: "ok", label: "Sırası geldi" };
+  return w.length ? { cls: "warn", label: t("teams.state.waiting", { teams: w.join(", ") }) } : { cls: "ok", label: t("teams.state.turn") };
 }
 
 /** Other teams linked either way through talksTo, sorted. */
@@ -63,10 +64,10 @@ export function teamOrder(s: ApiState, team: Team, seen: Set<string> = new Set()
 /** Short run state for the team card badge. */
 export function teamRunState(s: ApiState, team: Team): { cls: "" | "info" | "ok" | "warn"; label: string } {
   const tasks = teamTasks(s, team.name);
-  if (tasks.some(t => t.status === "in_progress")) return { cls: "info", label: "Çalışıyor" };
-  if (waitingOn(s, team).length) return { cls: "", label: "Bekliyor" };
-  if (tasks.length && tasks.every(t => t.status === "done")) return { cls: "ok", label: "Bitti" };
-  return { cls: "", label: "Hazır" };
+  if (tasks.some(t => t.status === "in_progress")) return { cls: "info", label: t("teams.run.running") };
+  if (waitingOn(s, team).length) return { cls: "", label: t("teams.run.waiting") };
+  if (tasks.length && tasks.every(t => t.status === "done")) return { cls: "ok", label: t("teams.run.done") };
+  return { cls: "", label: t("teams.run.ready") };
 }
 
 /** Every linked team pair once, as [a, b] with a < b. */

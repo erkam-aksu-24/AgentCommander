@@ -5,6 +5,7 @@ import type { Team } from "../../api/types";
 import { Dialog } from "../../components/Dialog";
 import { PageActions } from "../../layout/PageActions";
 import { teamBridges } from "../../lib/teams";
+import { t } from "../../i18n";
 import { BridgeDialog } from "./BridgeDialog";
 import { TeamCard } from "./TeamCard";
 import { TeamEditor } from "./TeamEditor";
@@ -26,27 +27,27 @@ export function TeamsView() {
     <div className="scroll">
       <section className="view on">
         <PageActions>
-          <button className="btn pri" title="Backend, frontend gibi ayrı takımlar: her takımın kendi projesi, becerileri ve talimatı olur" onClick={() => setEditing({ team: null })}>Yeni takım</button>
+          <button className="btn pri" title={t("teams.view.newTitle")} onClick={() => setEditing({ team: null })}>{t("teams.view.newTeam")}</button>
         </PageActions>
         <div className="teamlist">
           {teams.length
             ? teams.map(t => <TeamCard key={t.name} team={t} onEdit={team => setEditing({ team })} />)
-            : <div className="empty">Henüz takım yok. Örneğin "backend" ve "frontend" kurun; frontend backend bitince başlasın ya da ikisi aynı anda çalışıp API sözleşmesini birlikte yazsın.</div>}
+            : <div className="empty">{t("teams.view.empty")}</div>}
         </div>
         {teams.length > 1 && (
           <div className="box bridges">
-            <div className="boxh"><h3>Takımlar arası köprüler ve sözleşmeler</h3></div>
+            <div className="boxh"><h3>{t("teams.view.bridgesHeading")}</h3></div>
             {bridges.length
               ? bridges.map(([a, b]) => (
                 <div className="brow" key={a + "|" + b}>
                   <div>
-                    <div className="brt">{"Köprü: " + a + " ↔ " + b}</div>
-                    <div className="brs">Ortak klasör: API.md sözleşmesi ve CHANNEL.md yazışması</div>
+                    <div className="brt">{t("teams.view.bridge", { a, b })}</div>
+                    <div className="brs">{t("teams.view.bridgeSub")}</div>
                   </div>
-                  <button className="btn sm pri" onClick={() => setBridge({ a, b })}>API.md ve CHANNEL.md görüntüle</button>
+                  <button className="btn sm pri" onClick={() => setBridge({ a, b })}>{t("teams.view.bridgeView")}</button>
                 </div>
               ))
-              : <div className="empty">Haberleşen takım yok. Bir takımı düzenleyip "Haberleşir" alanından diğerini seçin.</div>}
+              : <div className="empty">{t("teams.view.noBridges")}</div>}
           </div>
         )}
         <Dialog open={!!editing} onClose={() => setEditing(null)}>

@@ -7,11 +7,12 @@ import { useDevServer } from "./useDevServer";
 import { PreviewPane } from "./PreviewPane";
 import { useLiveChanges } from "./useLiveChanges";
 import { usePreviewSelect } from "./usePreviewSelect";
+import { t } from "../../i18n";
 
 const MODES: { id: LiveMode; label: string }[] = [
-  { id: "changes", label: "Değişiklikler" },
-  { id: "preview", label: "Önizleme" },
-  { id: "both", label: "İkisi" },
+  { id: "changes", label: t("live.view.modeChanges") },
+  { id: "preview", label: t("live.view.modePreview") },
+  { id: "both", label: t("live.view.modeBoth") },
 ];
 
 type Draft = { mode: LiveMode; auto: boolean; urlInput: string; ext: string };
@@ -72,23 +73,23 @@ export function LiveView() {
         <div className="watch">
           <form className="wbar box" onSubmit={e => { e.preventDefault(); open(); }}>
             <div className="wrow">
-              <label className="wsrc"><span>Kaynak çalışma</span>
+              <label className="wsrc"><span>{t("live.view.sourceRun")}</span>
                 <select className="sel src" value={eff} onChange={e => pickFromUser(e.target.value)}>
                   {srcs.length ? srcs.map(x => <option key={x.id} value={x.id}>{x.label}</option>) : <option value="">{state ? NO_SOURCE_LABEL : ""}</option>}
                 </select>
               </label>
-              <div className="seg" role="group" aria-label="Görünüm">
+              <div className="seg" role="group" aria-label={t("live.view.viewGroup")}>
                 {MODES.map(m => (
                   <button key={m.id} type="button" className={mode === m.id ? "on" : ""} aria-pressed={mode === m.id} onClick={() => setDraft({ mode: m.id })}>{m.label}</button>
                 ))}
               </div>
-              <label className="chk wauto"><input type="checkbox" checked={auto} onChange={e => setDraft({ auto: e.target.checked })} />Değişince yenile</label>
+              <label className="chk wauto"><input type="checkbox" checked={auto} onChange={e => setDraft({ auto: e.target.checked })} />{t("live.view.autoRefresh")}</label>
             </div>
             {mode !== "changes" && (
               <div className="wrow">
-                <input className="inp url" aria-label="Önizleme adresi" value={urlInput} placeholder={urlPlaceholder(preview.suggested)} onChange={e => setDraft({ urlInput: e.target.value })} />
-                <button type="submit" className="btn sm">Aç</button>
-                <button type="button" className="btn sm" onClick={() => setReloadKey(k => k + 1)}>Yenile</button>
+                <input className="inp url" aria-label={t("live.view.urlLabel")} value={urlInput} placeholder={urlPlaceholder(preview.suggested)} onChange={e => setDraft({ urlInput: e.target.value })} />
+                <button type="submit" className="btn sm">{t("live.view.open")}</button>
+                <button type="button" className="btn sm" onClick={() => setReloadKey(k => k + 1)}>{t("live.view.refresh")}</button>
                 <span className="empty">{urlError || preview.note}</span>
               </div>
             )}
