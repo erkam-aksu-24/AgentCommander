@@ -28,7 +28,7 @@ export function NewProjectForm() {
   // The server opens the Windows folder dialog: a browser cannot return a folder's absolute path.
   const pick = async () => {
     setPicking(true);
-    const r = await postJson("/api/pick-folder", { start: path });
+    const r = await postJson<{ path: string | null }>("/api/pick-folder", { start: path });
     setPicking(false);
     if (!r.ok) { toast(r.error, { tone: "error", detail: r.detail }); return; }
     const chosen: string | null = r.data.path;

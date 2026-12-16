@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { previewNote } from "../../lib/live";
 
 export type Preview = { url: string; note: string; suggested: string; reselect: () => void };
@@ -9,11 +9,10 @@ type Selected = { url: string; note: string; suggested: string };
 export function usePreviewSelect(src: string, ext: string): Preview {
   const [sel, setSel] = useState<Selected>({ url: "", note: "", suggested: "" });
   const [nonce, setNonce] = useState(0);
-  const seq = useRef(0);
 
   useEffect(() => {
     if (ext || !src) return;
-    const mine = ++seq.current;
+    let current = true; // false once src, ext or nonce changed (or the view unmounted)
     (async () => {
       try {
         const r = await fetch("/api/preview/select", {
@@ -22,7 +21,7 @@ export function usePreviewSelect(src: string, ext: string): Preview {
           body: JSON.stringify({ src }),
         });
         const j = await r.json().catch(() => ({}));
-        if (mine !== seq.current) return;
+        if (!current) return;
         if (!r.ok) {
           setSel(p => ({ ...p, url: "", note: j.error || "Önizleme açılamadı" }));
           return;
@@ -33,10 +32,10 @@ export function usePreviewSelect(src: string, ext: string): Preview {
           note: previewNote(!!j.hasIndex, j.suggestedUrl ?? ""),
         }));
       } catch {
-        if (mine === seq.current) setSel(p => ({ ...p, note: "Önizleme sunucusuna ulaşılamadı" }));
+        if (current) setSel(p => ({ ...p, note: "Önizleme sunucusuna ulaşılamadı" }));
       }
     })();
-    return () => { seq.current++; };
+    return () => { current = false; };
   }, [src, ext, nonce]);
 
   const reselect = () => setNonce(n => n + 1);

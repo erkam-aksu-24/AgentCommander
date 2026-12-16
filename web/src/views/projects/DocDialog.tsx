@@ -8,9 +8,10 @@ type Loaded = { name: string; which: string } & ({ state: "missing" } | { state:
 export function DocDialog({ doc, onClose }: { doc: Doc | null; onClose: () => void }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const name = doc?.name, which = doc?.which;
+  // Closing forgets the result, so reopening the same document shows "Yükleniyor…" until the refetch lands.
+  if ((!name || !which) && loaded) setLoaded(null);
   useEffect(() => {
-    // Closing forgets the result, so reopening the same document shows "Yükleniyor…" until the refetch lands.
-    if (!name || !which) { setLoaded(null); return; }
+    if (!name || !which) return;
     // The abort flag keeps a slow answer for a previous document from overwriting the new one.
     let stale = false;
     (async () => {

@@ -67,7 +67,7 @@ try {
       $stopped = $false
       if ($st.buildId) { try { Invoke-RestMethod -Method Post -Uri "$url/api/shutdown" -ContentType 'application/json' -Body '{}' -TimeoutSec 3 | Out-Null; $stopped = $true } catch { } }
       if (-not $stopped) {
-        # Older builds have no shutdown endpoint: stop only our own dashboard process listening on the port.
+        # Older builds have no shutdown endpoint, and newer ones refuse it without the panel's token: stop only our own dashboard process listening on the port.
         $conn = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($conn) {
           $cmd = (Get-CimInstance Win32_Process -Filter "ProcessId=$($conn.OwningProcess)" -ErrorAction SilentlyContinue).CommandLine

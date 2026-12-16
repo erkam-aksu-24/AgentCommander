@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent } from "react";
 
 /**
  * setInterval that pauses while the tab is hidden and runs `cb` once as soon as it is visible again.
@@ -19,7 +19,6 @@ export function visibleInterval(cb: () => void, ms: number): () => void {
 
 /** Hook form of visibleInterval. `ms = null` disables it; the latest `cb` is always used. */
 export function useVisibleInterval(cb: () => void, ms: number | null): void {
-  const ref = useRef(cb);
-  ref.current = cb;
-  useEffect(() => (ms == null ? undefined : visibleInterval(() => ref.current(), ms)), [ms]);
+  const tick = useEffectEvent(cb);
+  useEffect(() => (ms == null ? undefined : visibleInterval(() => tick(), ms)), [ms]);
 }

@@ -41,7 +41,7 @@ function descriptionOf(text: string): string {
 
 async function readSkillDir(dir: string, name: string, source: string): Promise<Found | null> {
   let content: string;
-  try { content = (await fs.readFile(path.join(dir, "SKILL.md"), "utf8")).replace(/^﻿/, ""); } catch { return null; }
+  try { content = (await fs.readFile(path.join(dir, "SKILL.md"), "utf8")).replace(/^\uFEFF/, ""); } catch { return null; }
   if (!content.trim()) return null;
   const refs: { name: string; content: string }[] = [];
   try {
@@ -51,7 +51,7 @@ async function readSkillDir(dir: string, name: string, source: string): Promise<
       if (!rn) continue;
       const st = await fs.stat(path.join(dir, "references", f));
       if (st.size > MAX_FILE) continue;
-      refs.push({ name: rn, content: (await fs.readFile(path.join(dir, "references", f), "utf8")).replace(/^﻿/, "") });
+      refs.push({ name: rn, content: (await fs.readFile(path.join(dir, "references", f), "utf8")).replace(/^\uFEFF/, "") });
     }
   } catch { /* no references folder */ }
   // links inside the skill point at references/x.md; the library uses flat names

@@ -54,7 +54,7 @@ const DEFAULT_PORT: Record<Framework, number> = {
 const exists = async (p: string) => { try { await fs.stat(p); return true; } catch { return false; } };
 
 async function readPkg(dir: string): Promise<{ scripts?: Record<string, string>; dependencies?: Record<string, string>; devDependencies?: Record<string, string> } | null> {
-  try { return JSON.parse((await fs.readFile(path.join(dir, "package.json"), "utf8")).replace(/^﻿/, "")); } catch { return null; }
+  try { return JSON.parse((await fs.readFile(path.join(dir, "package.json"), "utf8")).replace(/^\uFEFF/, "")); } catch { return null; }
 }
 
 async function detectPm(dir: string): Promise<PackageManager> {
@@ -119,6 +119,7 @@ export function pmArgs(pm: PackageManager, script: string, extra: string[]): str
   return ["run", script, ...extra];
 }
 
+// eslint-disable-next-line no-control-regex -- ESC starts ANSI sequences being stripped
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
 
 /** First local http(s) address printed by a dev server ("Local: http://localhost:5173/", "ready - started server on 0.0.0.0:3000"…). */

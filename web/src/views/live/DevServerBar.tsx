@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { DevServer } from "./useDevServer";
 
 const STATE_LABEL = { starting: "Başlatılıyor…", running: "Çalışıyor", exited: "Durdu", error: "Hata" } as const;
@@ -7,8 +7,13 @@ const STATE_TONE = { starting: "warn", running: "ok", exited: "", error: "bad" }
 // Card under the live panes: start/stop the project's dev command, its port and its output.
 export function DevServerBar({ dev }: { dev: DevServer }) {
   const { detect, status, error, busy } = dev;
-  const [script, setScript] = useState("");
-  useEffect(() => { setScript(detect?.script ?? ""); }, [detect?.script]);
+  // The picked script follows the detected default whenever that default changes.
+  const [script, setScript] = useState(detect?.script ?? "");
+  const [shownDefault, setShownDefault] = useState(detect?.script);
+  if (shownDefault !== detect?.script) {
+    setShownDefault(detect?.script);
+    setScript(detect?.script ?? "");
+  }
 
   if (!detect) return null;
   const live = status && (status.state === "starting" || status.state === "running");

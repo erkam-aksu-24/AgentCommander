@@ -42,7 +42,7 @@ export async function ensureBridge(a: string, b: string): Promise<string> {
 
 async function tail(file: string, max: number): Promise<{ text: string; size: number }> {
   try {
-    const buf = (await fs.readFile(file, "utf8")).replace(/^﻿/, "");
+    const buf = (await fs.readFile(file, "utf8")).replace(/^\uFEFF/, "");
     return { text: buf.length > max ? "…" + buf.slice(-max) : buf, size: Buffer.byteLength(buf, "utf8") };
   } catch { return { text: "", size: 0 }; }
 }

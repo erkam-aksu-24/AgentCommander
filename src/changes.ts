@@ -158,7 +158,7 @@ export async function previewInfo(dir: string): Promise<{ root: string; hasIndex
   let suggestedUrl: string | undefined;
   for (const p of await findDirs(dir, n => n === "Properties")) {
     try {
-      const j = JSON.parse((await fs.readFile(path.join(p, "launchSettings.json"), "utf8")).replace(/^﻿/, "")) as { profiles?: Record<string, { applicationUrl?: string }> };
+      const j = JSON.parse((await fs.readFile(path.join(p, "launchSettings.json"), "utf8")).replace(/^\uFEFF/, "")) as { profiles?: Record<string, { applicationUrl?: string }> };
       const url = Object.values(j.profiles ?? {}).map(x => x.applicationUrl).find(Boolean)?.split(";")[0];
       if (url && /^https?:\/\//i.test(url)) { suggestedUrl = url; break; }
     } catch { /* no or unreadable launchSettings */ }
@@ -178,6 +178,7 @@ export async function staticFile(dir: string, pathname: string): Promise<{ statu
     let seg: string;
     try { seg = decodeURIComponent(raw); } catch { return miss(400, "Bad request"); }
     if (seg === "") continue;
+    // eslint-disable-next-line no-control-regex -- NUL byte is rejected on purpose
     if ((seg.startsWith(".") && seg.toLowerCase() !== ".well-known") || /[\\/:\x00]/.test(seg)) return miss(403, "Forbidden");
     segs.push(seg);
   }

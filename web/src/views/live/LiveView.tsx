@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useApp } from "../../api/AppState";
 import { NO_SOURCE_LABEL, checkUrl, pickSource, urlPlaceholder, watchSources, type LiveMode } from "../../lib/live";
 import { ChangesPane } from "./ChangesPane";
@@ -41,15 +41,11 @@ export function LiveView() {
 
   const srcs = state ? watchSources(state) : [];
   const eff = pickSource(srcs, src);
-  useEffect(() => {
-    if (!state || eff === src) return;
-    setSrc(eff);
-    if (eff) storeSrc(eff);
-  }, [state, eff, src]);
+  // A source that is gone (or none picked yet) falls back to the one pickSource chose; every source shown is remembered.
+  if (state && eff !== src) setSrc(eff);
+  useEffect(() => { if (src) storeSrc(src); }, [src]);
 
-  const autoRef = useRef(auto);
-  autoRef.current = auto;
-  const changes = useLiveChanges(eff, () => { if (autoRef.current) setReloadKey(k => k + 1); });
+  const changes = useLiveChanges(eff, () => { if (auto) setReloadKey(k => k + 1); });
   const dev = useDevServer(eff);
   // A running dev server replaces the static preview, unless the user typed an address of their own.
   const devUrl = dev.status?.state === "running" ? dev.status.url : "";

@@ -21,7 +21,7 @@ export default tseslint.config(
     },
   },
   {
-    // Relaxed so the existing code passes; tighten these over time (warn -> error).
+    // web/src stays at warn while its cleanup is in progress; everything else is strict.
     rules: {
       "@typescript-eslint/no-explicit-any": "warn",
       "no-useless-escape": "warn",
@@ -32,11 +32,23 @@ export default tseslint.config(
     },
   },
   {
+    ignores: ["web/src/**"],
+    rules: {
+      "@typescript-eslint/no-explicit-any": "error",
+      "no-useless-escape": "error",
+      "no-irregular-whitespace": "error",
+      "no-control-regex": "error",
+      "prefer-const": "error",
+      "@typescript-eslint/no-unused-vars": "error",
+    },
+  },
+  {
     files: ["web/src/**/*.{ts,tsx}"],
     rules: {
-      "react-hooks/set-state-in-effect": "warn",
-      "react-hooks/refs": "warn",
-      "react-hooks/purity": "warn",
+      "react-hooks/set-state-in-effect": "error",
+      "react-hooks/refs": "error",
+      "react-hooks/purity": "error",
+      "react-hooks/exhaustive-deps": "error",
     },
   },
 );

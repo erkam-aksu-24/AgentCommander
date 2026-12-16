@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Loading } from "../../components/Loading";
 import { useApp } from "../../api/AppState";
 import type { Team } from "../../api/types";
@@ -16,11 +16,8 @@ export function TeamsView() {
   const [bridge, setBridge] = useState<{ a: string; b: string } | null>(null);
 
   // A deleted team closes whatever dialog was showing it.
-  useEffect(() => {
-    if (!state) return;
-    if (editing?.team && !state.teams[editing.team.name]) setEditing(null);
-    if (bridge && (!state.teams[bridge.a] || !state.teams[bridge.b])) setBridge(null);
-  }, [state, editing, bridge]);
+  if (state && editing?.team && !state.teams[editing.team.name]) setEditing(null);
+  if (state && bridge && (!state.teams[bridge.a] || !state.teams[bridge.b])) setBridge(null);
 
   if (!state) return <Loading />;
   const teams = Object.keys(state.teams).sort().map(n => state.teams[n]!); // code-unit order, like the old UI
