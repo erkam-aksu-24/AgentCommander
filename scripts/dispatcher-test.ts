@@ -1,5 +1,6 @@
 /**
- * Dispatcher reliability: single manager slot, worker retry/timeout semantics, worktree lifecycle + merge verification, process trees.
+ * Dispatcher reliability: single manager slot, worker retry/timeout semantics, worktree lifecycle + merge verification, process trees,
+ * worker auto-commit on the task branch.
  * Run: npx tsx scripts/dispatcher-test.ts   (needs git on PATH; uses a temp COLLAB_DIR and fake engines, starts no real agent)
  */
 import { strict as assert } from "node:assert";
@@ -16,7 +17,7 @@ setStoreRole("dashboard");
 const { claudeEngine, setEnginesForTest } = await import("../src/engines/index.js");
 const { spawnBuilt } = await import("../src/engines/spawn.js");
 const disp = await import("../src/dispatcher.js");
-const { worktreeAction, sweepWorktrees, abortCollabMerge, isManagedWorktree, worktreesRoot } = await import("../src/worktrees.js");
+const { worktreeAction, sweepWorktrees, abortCollabMerge, isManagedWorktree, worktreesRoot, commitWorkerChanges } = await import("../src/worktrees.js");
 const { killTree, killStaleRun } = await import("../src/proctree.js");
 
 const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
@@ -30,7 +31,7 @@ const gitOk = (cwd: string, ...args: string[]) => { try { git(cwd, ...args); ret
 let groups = 0;
 
 // ---------------------------------------------------------------- fake engine ----
-type Behaviour = { code: number; out: string; delayMs?: number };
+type Behaviour = { code: number; out: string; delayMs?: number; /** file the fake engine writes into its working folder */ writeFile?: string };
 let behaviour: Behaviour = { code: 0, out: "ok" };
 const spawned: string[] = [];
 const fake = {
@@ -38,10 +39,11 @@ const fake = {
   models: async () => [{ id: "m", name: "m" }],
   validModel: () => true,
   status: async () => ({ state: "ready" as const }),
-  run: (req: { kind: string }) => {
+  run: (req: { kind: string; cwd: string }) => {
     spawned.push(req.kind);
     const b = behaviour;
-    const child = spawn(process.execPath, ["-e", `setTimeout(() => process.exit(${b.code}), ${b.delayMs ?? 0})`], { stdio: ["ignore", "pipe", "pipe"] });
+    const writeJs = b.writeFile ? `require("node:fs").writeFileSync(${JSON.stringify(b.writeFile)}, "work\\n");` : "";
+    const child = spawn(process.execPath, ["-e", `${writeJs}setTimeout(() => process.exit(${b.code}), ${b.delayMs ?? 0})`], { stdio: ["ignore", "pipe", "pipe"], ...(b.writeFile ? { cwd: req.cwd } : {}) });
     return { child, read: () => b.out, result: async () => b.out };
   }
 };
@@ -234,6 +236,77 @@ if (process.platform !== "win32") {
   assert.equal(await killStaleRun(stale.child.pid, "sleep 61"), true);
   await waitFor("stale run killed", () => stale.child.exitCode !== null || stale.child.signalCode !== null, 5000);
   assert.equal(await killStaleRun(999_999_999, "sleep"), false, "gone pid");
+  groups++;
+}
+
+// ---------------------------------------------------------------- 6. worker changes committed on the task branch ----
+{
+  const setSettings = (f: (s: { paused: boolean; worktrees: boolean }) => void) => write("test", "system", st => { const s = st.settings.get(); f(s); st.settings.set(s); });
+  const runWorker = async (title: string) => {
+    const t = await write("test", "system", st => {
+      const now = new Date().toISOString();
+      return st.tasks.insert({ title, description: "", status: "todo", project: "p", model: "fake:m", assignee: null, createdBy: "t", createdAt: now, updatedAt: now, log: [] });
+    });
+    await setSettings(s => { s.paused = false; });
+    await waitFor(title + " → review", async () => (await read(st => st.tasks.get(t.id)))!.status === "review", 30_000);
+    await setSettings(s => { s.paused = true; });
+    const run = (await read(st => st.runs.list({ kind: "worker" }).filter(r => r.taskId === t.id)))[0]!;
+    return { task: (await read(st => st.tasks.get(t.id)))!, run };
+  };
+
+  // in a worktree: the worker's uncommitted file is committed on its branch with the repository's own identity
+  behaviour = { code: 0, out: "done", writeFile: "w6.txt" };
+  await setSettings(s => { s.worktrees = true; });
+  const a = await runWorker("auto commit");
+  assert.ok(a.run.branch?.startsWith("collab/"), "worker ran in a worktree");
+  assert.equal(git(a.run.workdir, "status", "--porcelain"), "", "nothing left uncommitted");
+  assert.equal(git(proj, "log", "-1", "--format=%s", a.run.branch!), `#${a.task.id}: auto commit`);
+  assert.equal(git(proj, "log", "-1", "--format=%an <%ae>", a.run.branch!), "t <t@example.invalid>", "configured identity kept");
+  assert.match(git(proj, "show", "--stat", "--format=", a.run.branch!), /w6\.txt/);
+  assert.match(a.task.log.at(-1)!.note, /commit edildi/);
+  // merged → the merge check accepts it without an "uncommitted" note
+  git(proj, "merge", "-q", "--no-ff", "-m", "m6", a.run.branch!);
+  await write("test", "system", st => { st.tasks.update(a.task.id, { status: "done" }); });
+  await sweepWorktrees(() => false);
+  assert.equal(existsSync(a.run.workdir), false, "verified worktree removed");
+  assert.equal((await read(st => st.tasks.get(a.task.id)))!.log.some(e => e.note.startsWith("Birleştirme denetimi")), false);
+
+  // a run that changes nothing makes no commit
+  behaviour = { code: 0, out: "done" };
+  const b = await runWorker("no changes");
+  assert.equal(git(proj, "rev-parse", b.run.branch!), b.run.baseCommit, "no empty commit");
+  assert.doesNotMatch(b.task.log.at(-1)!.note, /commit edil/);
+
+  // without a worktree the project's own checkout is never committed to
+  behaviour = { code: 0, out: "done", writeFile: "direct.txt" };
+  await setSettings(s => { s.worktrees = false; });
+  const head = git(proj, "rev-parse", "HEAD");
+  const c = await runWorker("no worktree");
+  assert.equal(c.run.branch, undefined);
+  assert.equal(git(proj, "rev-parse", "HEAD"), head);
+  assert.match(git(proj, "status", "--porcelain"), /direct\.txt/);
+  git(proj, "clean", "-qfx", "--", "direct.txt");
+
+  // no identity configured anywhere → a neutral one is used for the commit only
+  const bare = path.join(dir, "noident");
+  mkdirSync(bare, { recursive: true });
+  const emptyCfg = path.join(dir, "empty.gitconfig");
+  writeFileSync(emptyCfg, "");
+  const saved = { g: process.env.GIT_CONFIG_GLOBAL, n: process.env.GIT_CONFIG_NOSYSTEM };
+  process.env.GIT_CONFIG_GLOBAL = emptyCfg; process.env.GIT_CONFIG_NOSYSTEM = "1";
+  try {
+    git(bare, "init", "-q", "-b", "main");
+    git(bare, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-q", "--allow-empty", "-m", "base");
+    assert.equal(await commitWorkerChanges(bare, "#1: t"), null, "clean tree: nothing to commit");
+    writeFileSync(path.join(bare, "f.txt"), "x");
+    const r = await commitWorkerChanges(bare, "#1: t");
+    assert.ok(r && "sha" in r, "committed: " + JSON.stringify(r));
+    assert.equal(git(bare, "log", "-1", "--format=%an <%ae>|%cn"), "AgentCommander <agentcommander@localhost>|AgentCommander");
+    assert.equal(gitOk(bare, "config", "user.name"), false, "repository config untouched");
+  } finally {
+    if (saved.g === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = saved.g;
+    if (saved.n === undefined) delete process.env.GIT_CONFIG_NOSYSTEM; else process.env.GIT_CONFIG_NOSYSTEM = saved.n;
+  }
   groups++;
 }
 
