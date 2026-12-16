@@ -16,12 +16,16 @@
     "smoke": "tsx scripts/smoke.ts",
     "test:api": "tsx scripts/api-test.ts",
     "dev:web": "vite --config web/vite.config.ts",
-    "test": "vitest run --config web/vite.config.ts",
+    "test": "vitest run",
     "test:db": "tsx scripts/db-test.ts",
     "test:devserver": "tsx scripts/devserver-test.ts",
     "export-state": "tsx scripts/export-state.ts",
     "test:failover": "tsx scripts/failover-test.ts",
-    "lint": "eslint src web/src scripts"
+    "lint": "eslint src web/src scripts test vitest.config.ts",
+    "test:unit:web": "vitest run --project web",
+    "test:unit:server": "vitest run --project server",
+    "test:dispatcher": "tsx scripts/dispatcher-test.ts",
+    "coverage": "vitest run --coverage"
   },
   "engines": {
     "node": ">=24"
@@ -43,6 +47,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "@vitest/coverage-v8": "^5.1.1",
     "eslint": "^9.39.5",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",

@@ -46,6 +46,12 @@ jobs:
         run: npm run test:devserver
       - name: Failover tests
         run: npm run test:failover
+      # The process-group kill checks inside this test are skipped on Windows (POSIX-only); the rest runs on both.
+      - name: Dispatcher tests
+        run: npm run test:dispatcher
+      - name: Coverage summary (vitest, v8)
+        if: runner.os == 'Linux'
+        run: npm run coverage
       # The smoke test checks Windows path rules (e.g. "..\x.js" must be rejected), so it only runs on Windows.
       - name: Smoke test
         if: runner.os == 'Windows'
