@@ -12,7 +12,7 @@ import { RequestError, getRequestListener } from "@hono/node-server";
 import { createApp } from "./http/app.js";
 import { PORT, PREVIEW_PORT, viewer, preview } from "./http/runtime.js";
 import { COLLAB_DIR } from "./store.js";
-import { startDispatcher, activeRunCount, setHoldNewWork } from "./dispatcher.js";
+import { startDispatcher, activeRunCount, setHoldNewWork, stopAll } from "./dispatcher.js";
 import { sttStop } from "./stt.js";
 import { staticFile } from "./changes.js";
 import { hasMessages, readChatLines, restoreProjectChat } from "./chat.js";
@@ -144,6 +144,7 @@ server.listen(PORT, "127.0.0.1", async () => {
 });
 server.on("error", e => { console.error("Dashboard server error:", (e as Error).message); process.exit(1); });
 
-// Dev servers started from the live view are child processes of this server: do not leave them running when it exits.
-process.on("exit", () => stopAllDev());
-for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => { stopAllDev(); process.exit(0); });
+// Dev servers and engine runs are child processes of this server (engines run in their own process group on POSIX, so a terminal
+// Ctrl+C does not reach them): do not leave them running when it exits. Synchronous kills: an async taskkill would never run here.
+process.on("exit", () => { stopAll(true); stopAllDev(); });
+for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => { stopAll(true); stopAllDev(); process.exit(0); });

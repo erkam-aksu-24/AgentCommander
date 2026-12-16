@@ -4,7 +4,9 @@
  *    from the team table (task.model > team[task.level]), and runs it headlessly in the project folder or a fresh git worktree:
  *      agy    --model <id> --mode accept-edits --print-timeout 900s -p "<prompt>"
  *      claude -p "<prompt>" --model <alias> [--effort <level>] --permission-mode acceptEdits --no-session-persistence   ("opus-high" -> --model opus --effort high)
- *    Result → task `review` (or `blocked` on failure).
+ *    Result → task `review`. A failed run (non-zero exit, timeout) goes back to `todo` until MAX_ATTEMPTS attempts have failed, then
+ *    `blocked`; failures a retry cannot fix (refused permission, quota/login without a fallback, start errors) are `blocked` at once.
+ *    Worktrees of finished runs are removed and done tasks' merges verified by worktrees.ts.
  *  - Manager: settings.manager's engine (headless, with the collab MCP server attached; see managerRoute) plans a project on request (startPlan) and, when settings.autoReview
  *    is on, reviews tasks that reach `review`. One manager run at a time.
  * No shell is used: arguments go straight to the executables.
@@ -19,7 +21,7 @@ import { APP_DIR, addMessage, chatContext, memoryKey, messagesFor, setChatFrom }
 import type { Store } from "./db/api.js";
 import { read, write } from "./db/tx.js";
 import { knownModels, type Route } from "./models.js";
-import { clearExhausted, failKindLabel, planFailover, routeTask } from "./failover.js";
+import { classifyFailure, clearExhausted, failKindLabel, planFailover, routeTask } from "./failover.js";
 import { RUN_TIMEOUT_S, getEngine, type McpServer, type RunRequest, type Spawned } from "./engines/index.js";
 import { planPrompt, reviewPrompt, workerPrompt, chatPrompt, triagePrompt, interviewPrompt, invokedSkillsBlock, figmaBlock, skillFolderBlock, type BridgeCtx, type WorkerTeamCtx } from "./prompts.js";
 import { INTERVIEW_SCHEMA, MAX_TURNS, readManagerJson, skillCatalog, validateTurn } from "./interview.js";
@@ -27,15 +29,21 @@ import { loadWorkerSkills, loadSkillsForManager, migrateLegacySkills, skillDir, 
 import { peersOf, bridgeOwner, readBridge, channelSince, teamWaiting } from "./teams.js";
 import { prepareContext7Files, context7Server, type Ctx7Files } from "./context7.js";
 import { prepareAgySettings, neutralCwd } from "./sandbox.js";
+import { killStaleRun, killTree } from "./proctree.js";
+import { abortCollabMerge, pruneWorktrees, sweepWorktrees } from "./worktrees.js";
 
 const MAX_ATTEMPTS = 3;
 const MANAGER_TIMEOUT_S = 1500;
 const INTERVIEW_TIMEOUT_S = 300;
 const INTERVIEW_DRAFT_TIMEOUT_S = 600;
+/** A worker that failed because a permission was refused: retrying the same run cannot help. */
+const PERMISSION_RE = /permission denied|EACCES|headless mode cannot prompt for|not allowed by (the )?permission/i;
+/** Turkish failure note of a run killed by its timeout (distinct from an ordinary non-zero exit). */
+const timeoutText = (seconds: number) => `Zaman aşımı: çalıştırma ${Math.round(seconds / 60)} dakika içinde bitmedi ve durduruldu.`;
 const INDEX_JS = fileURLToPath(new URL("./index.js", import.meta.url));
 const PRIORITY_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
 
-interface Handle { child: ChildProcess; kind: NonNullable<Run["kind"]>; taskId: number; stopped: boolean; /** The user changed the task's status while this run was alive: stop it and leave the task alone. */ orphan?: boolean }
+interface Handle { child: ChildProcess; kind: NonNullable<Run["kind"]>; taskId: number; stopped: boolean; /** The user changed the task's status while this run was alive: stop it and leave the task alone. */ orphan?: boolean; /** Killed by the run timeout (not by the user). */ timedOut?: boolean }
 const handles = new Map<number, Handle>(); // by run id
 const reviewAttempts = new Map<number, number>(); // task id → automatic reviews that left it in `review`
 let managerBackoffUntil = 0;
@@ -44,6 +52,30 @@ export function resetManagerBackoffForTest() { managerBackoffUntil = 0; }
 
 export const isRunning = (runId: number) => handles.has(runId);
 export const managerActive = () => managerStarting > 0 || [...handles.values()].some(h => h.kind !== "worker");
+/**
+ * Takes the single manager slot synchronously (before any await), so two starters (HTTP plan, interview, review/chat/triage ticks)
+ * cannot both pass the managerActive() check. Returns an idempotent release, or null when the manager is busy. runManager releases
+ * the slot once the process is registered in `handles` (which keeps managerActive() true) or when the start fails.
+ * `force` is only for a run chained from a finishing manager run (its handle still counts as active).
+ */
+function takeManagerSlot(force = false): (() => void) | null {
+  if (!force && managerActive()) return null;
+  managerStarting++;
+  let held = true;
+  return () => { if (held) { held = false; managerStarting--; } };
+}
+
+/**
+ * Runs a manager starter while holding the manager slot. `fn` calls `handOff()` when it passes the slot on to a run (runManager
+ * releases it from then on); on every other path (early return, throw) the slot is released here.
+ */
+async function withManagerSlot<T>(busy: () => T, fn: (handOff: () => () => void) => Promise<T>): Promise<T> {
+  const release = takeManagerSlot();
+  if (!release) return busy();
+  let handed = false;
+  try { return await fn(() => { handed = true; return release; }); }
+  finally { if (!handed) release(); }
+}
 export const activeRunCount = () => handles.size;
 /** Set while no panel is open: running jobs finish, but nothing new is started. */
 let holdNewWork = false;
@@ -54,12 +86,6 @@ function git(cwd: string, args: string[]): Promise<string> {
     execFile("git", args, { cwd, windowsHide: true }, (err, stdout, stderr) => (err ? reject(new Error(stderr || err.message)) : resolve(stdout))));
 }
 
-function killTree(child: ChildProcess) {
-  if (!child.pid) return;
-  if (process.platform === "win32") execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], () => undefined);
-  else child.kill("SIGKILL");
-}
-
 /** Stops every live worker run of a task without touching the task afterwards (the user moved the task elsewhere, e.g. reopened it). */
 export function abandonTaskRuns(taskId: number): number {
   let n = 0;
@@ -67,11 +93,11 @@ export function abandonTaskRuns(taskId: number): number {
   return n;
 }
 
-export function stopRun(runId: number): boolean {
+export function stopRun(runId: number, sync = false): boolean {
   const h = handles.get(runId);
   if (!h) return false;
   h.stopped = true;
-  killTree(h.child);
+  killTree(h.child, { sync });
   return true;
 }
 
@@ -177,6 +203,8 @@ function spawnEngine(
 /** Periodically copies the process output into the run record so the dashboard can show it live. */
 function liveFlush(actor: string, runId: number, sp: Spawned): NodeJS.Timeout {
   let last = "";
+  // the pid at once (not only when output arrives): startup recovery uses it to end an engine a crashed panel left behind
+  if (sp.child.pid) void write(actor, "worker", st => { st.runs.update(runId, { pid: sp.child.pid }); }).catch(() => undefined);
   return setInterval(() => {
     const out = sp.read();
     if (out === last) return;
@@ -224,19 +252,24 @@ async function prepareWorkdir(s: Pick<State, "projects" | "settings">, task: Tas
 
 async function executeWorker(taskId: number, runId: number, route: Route, label: string) {
   const s0 = await read(st => ({
-    task: st.tasks.get(taskId)!,
+    task: st.tasks.get(taskId),
     settings: st.settings.get(),
     projects: st.projects.all(),
     teams: st.teams.all(),
     skills: st.skills.all(),
     notes: st.notes.all()
   }));
+  if (!s0.task) { // deleted between the claim and the start
+    await write(label, "worker", st => { st.runs.update(runId, { status: "error", endedAt: new Date().toISOString(), output: "Görev silindi; çalıştırma başlatılmadı.", stopped: true }); }).catch(() => undefined);
+    return;
+  }
   const task = s0.task;
   let finished = false;
   let flush: NodeJS.Timeout | undefined;
   let sp: Spawned | undefined;
   const chanBefore: { peer: string; size: number }[] = []; // CHANNEL.md sizes when the worker started, to announce what it wrote
-  const finish = async (status: "ok" | "error", note: string, taskStatus: "review" | "blocked" | "todo", branch?: string, stopped?: boolean) => {
+  /** taskStatus "retry": a failed attempt that may be retried → todo, or blocked once MAX_ATTEMPTS attempts have failed. */
+  const finish = async (status: "ok" | "error", note: string, taskStatus: "review" | "blocked" | "todo" | "retry", branch?: string, stopped?: boolean) => {
     if (finished) return;
     finished = true;
     if (flush) clearInterval(flush);
@@ -250,9 +283,17 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
     await write(label, "worker", st => {
       const now = new Date().toISOString();
       st.runs.update(runId, { status, endedAt: now, output: out, pid: undefined, ...(stopped ? { stopped: true } : {}) });
-      if (!orphan) {
-        st.tasks.update(taskId, { status: taskStatus, updatedAt: now, ...(taskStatus === "todo" ? { assignee: null } : {}) });
-        st.tasks.addLog(taskId, { by: label, at: now, note: note + (branch ? `\n(git dalı: ${branch})` : "") });
+      const t = orphan ? undefined : st.tasks.get(taskId);
+      if (t) {
+        let next: "review" | "blocked" | "todo" = taskStatus === "retry" ? "todo" : taskStatus;
+        let tail = "";
+        if (taskStatus === "retry") {
+          const n = st.runs.attempts(taskId, t.attemptsSince ?? 0); // includes this run
+          if (n >= MAX_ATTEMPTS) { next = "blocked"; tail = `\n${MAX_ATTEMPTS} deneme sonuçsuz kaldı; otomatik çalıştırma durdu. Görevi/açıklamayı elle gözden geçirin.`; }
+          else tail = `\nDeneme ${n}/${MAX_ATTEMPTS}; görev yeniden denenecek.`;
+        }
+        st.tasks.update(taskId, { status: next, updatedAt: now, ...(next === "todo" ? { assignee: null } : {}) });
+        st.tasks.addLog(taskId, { by: label, at: now, note: note + tail + (branch ? `\n(git dalı: ${branch})` : "") });
       }
     });
   };
@@ -291,7 +332,7 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
     const handle: Handle = { child: sp.child, kind: "worker", taskId, stopped: false };
     handles.set(runId, handle);
     flush = liveFlush(label, runId, sp);
-    const timer = setTimeout(() => { handle.stopped = false; killTree(sp!.child); }, (RUN_TIMEOUT_S + 30) * 1000);
+    const timer = setTimeout(() => { handle.timedOut = true; killTree(sp!.child); }, (RUN_TIMEOUT_S + 30) * 1000);
     sp.child.on("error", e => { clearTimeout(timer); void finish("error", `${engineLabel} başlatılamadı: ${e.message}`, "blocked"); });
     /** Quota/login failure with a usable fallback: the run does not count as an attempt and the task goes back to todo for the fallback. */
     const tryFailover = async (out: string, summary: string): Promise<boolean> => {
@@ -306,6 +347,7 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
       if (handle.stopped) return void finish("error", "Durduruldu (kullanıcı); kaldığı yerden yeniden denenecek.", "todo", branch, true);
       const out = sp!.read().trim();
       const summary = out.slice(-1500) || "(çıktı yok)";
+      if (handle.timedOut) return void finish("error", `${timeoutText(RUN_TIMEOUT_S + 30)} (${engineLabel}: ${route.model})\n${summary}`, "retry", branch);
       if (code === 0 && /headless mode cannot prompt for/i.test(out)) {
         void finish("error", `Bu gorev komut calistirma izni istedi ama izin modu buna izin vermiyor (${s0.settings.permission}). Takim > Izin modu'nu "Korumali alan" yapin ya da gorevi dosya duzenlemeye indirgeyin.\n${summary}`, "blocked", branch);
       } else if (code === 0) {
@@ -316,7 +358,9 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
         void (async () => {
           if (await tryFailover(out, summary).catch(() => false)) return;
           const hint = /login|log in|sign in|auth|quota|429|rate limit|permission/i.test(out) ? `\nİpucu: ${engineLabel} girişi veya kotası sorunlu olabilir; Modeller > Zorluk → ajan'da bu seviyeye başka sağlayıcıdan bir yedek seçin.` : "";
-          await finish("error", `Çıkış kodu ${code} (${engineLabel}: ${route.model}).\n${summary}${hint}`, "blocked", branch);
+          // quota/login without a fallback, or a refused permission: retrying the same route cannot help → blocked at once
+          const fatal = classifyFailure(out) !== null || PERMISSION_RE.test(out.slice(-3000));
+          await finish("error", `Çıkış kodu ${code} (${engineLabel}: ${route.model}).\n${summary}${hint}`, fatal ? "blocked" : "retry", branch);
         })();
       }
     });
@@ -388,6 +432,8 @@ async function runManager(
   kind: Exclude<NonNullable<Run["kind"]>, "worker">,
   runId: number,
   engine: Engine,
+  /** The manager slot taken by the caller (takeManagerSlot); released here once the process is registered or the start failed. */
+  release: () => void,
   spawnFn: () => Promise<Spawned> | Spawned,
   onDone: (ok: boolean, out: string, stopped: boolean) => Promise<void>,
   backoff = true,
@@ -397,13 +443,7 @@ async function runManager(
   let finished = false;
   let sp: Spawned | undefined;
   let flush: NodeJS.Timeout | undefined;
-  let starting = true;
-  managerStarting++;
-  const clearStarting = () => {
-    if (!starting) return;
-    starting = false;
-    managerStarting--;
-  };
+  const clearStarting = release;
   const finish = async (ok: boolean, note: string, stopped = false) => {
     if (finished) return;
     finished = true;
@@ -429,11 +469,12 @@ async function runManager(
     handles.set(runId, handle);
     clearStarting();
     flush = liveFlush("manager", runId, sp);
-    const timer = setTimeout(() => killTree(sp!.child), timeoutS * 1000);
+    const timer = setTimeout(() => { handle.timedOut = true; killTree(sp!.child); }, timeoutS * 1000);
     sp.child.on("error", e => { clearTimeout(timer); void finish(false, `${label} başlatılamadı: ${e.message}`); });
     sp.child.on("close", code => {
       clearTimeout(timer);
       if (handle.stopped) return void finish(false, "Durduruldu (kullanıcı).", true);
+      if (handle.timedOut) return void finish(false, `${timeoutText(timeoutS)}\n${sp!.read().slice(-800)}`);
       void finish(code === 0, code === 0 ? "" : `Çıkış kodu ${code}.\n${sp!.read().slice(-800)}`);
     });
   } catch (e) {
@@ -453,9 +494,9 @@ const managerRunTag = (manager: Settings["manager"]) => ({ model: `${manager.eng
 
 async function executeManager(
   kind: "plan" | "review" | "chat" | "triage", prompt: string, runId: number, cwd: string, addDirs: string[], manager: Settings["manager"], commands: string[],
-  onDone: (ok: boolean, out: string) => Promise<void>, project?: string
+  onDone: (ok: boolean, out: string) => Promise<void>, project: string | undefined, release: () => void
 ) {
-  await runManager(kind, runId, manager.engine, async () => {
+  await runManager(kind, runId, manager.engine, release, async () => {
     const route = managerRoute({ manager });
     const setupErr = await managerSetupError(route.engine);
     if (setupErr) throw new Error(setupErr);
@@ -476,9 +517,9 @@ async function executeManager(
   }, (ok, out) => onDone(ok, out));
 }
 
-function runInterview(projectName: string, runId: number, manager: Settings["manager"], prompt: string, cwd: string, mustDraft: boolean, isRetry: boolean) {
+function runInterview(projectName: string, runId: number, manager: Settings["manager"], prompt: string, cwd: string, mustDraft: boolean, isRetry: boolean, release: () => void) {
   const schema = JSON.stringify(INTERVIEW_SCHEMA);
-  void runManager("interview", runId, manager.engine, async () => {
+  void runManager("interview", runId, manager.engine, release, async () => {
     const route = managerRoute({ manager });
     const agySettings = route.engine === "agy"
       ? await prepareAgySettings({ sandbox: false, context7: false, interview: true })
@@ -534,20 +575,22 @@ function runInterview(projectName: string, runId: number, manager: Settings["man
       st.projects.put(projectName, p);
       return null;
     });
-    if (next) runInterview(projectName, next.runId, next.manager, next.prompt, cwd, next.mustDraft, next.isRetry);
+    if (next) runInterview(projectName, next.runId, next.manager, next.prompt, cwd, next.mustDraft, next.isRetry, takeManagerSlot(true)!); // chained: this run's handle still counts as active
   }, false, mustDraft ? INTERVIEW_DRAFT_TIMEOUT_S : INTERVIEW_TIMEOUT_S);
 }
 
 /** Runs one discovery-interview turn with the manager model (JSON schema, no tools). Caller updates `interview` first. */
-export async function startInterviewTurn(projectName: string): Promise<{ ok: boolean; error?: string }> {
-  if (managerActive()) return { ok: false, error: "Üst ajan şu an başka bir işte; biraz sonra tekrar deneyin." };
+export function startInterviewTurn(projectName: string): Promise<{ ok: boolean; error?: string }> {
+  return withManagerSlot(() => ({ ok: false, error: "Üst ajan şu an başka bir işte; biraz sonra tekrar deneyin." }), handOff => interviewTurnWithSlot(projectName, handOff));
+}
+
+async function interviewTurnWithSlot(projectName: string, handOff: () => () => void): Promise<{ ok: boolean; error?: string }> {
   const proj = await read(st => st.projects.get(projectName));
   if (!proj) return { ok: false, error: "Proje bulunamadı." };
   if (!proj.interview) return { ok: false, error: "Aktif bir konuşma yok." };
   let cwd = COLLAB_DIR;
   try { if ((await fs.stat(proj.path)).isDirectory()) cwd = proj.path; } catch { /* missing */ }
   const started = await write("manager", "manager", st => {
-    if (managerActive()) return "busy" as const;
     const p = st.projects.get(projectName);
     const iv = p?.interview;
     if (!p || !iv) return null;
@@ -564,15 +607,17 @@ export async function startInterviewTurn(projectName: string): Promise<{ ok: boo
     const catalog = mustDraft ? skillCatalog(st.skills.all()) : "";
     return { runId: r.id, manager: settings.manager, mustDraft, prompt: interviewPrompt(p, iv, settings, mustDraft, undefined, catalog) };
   });
-  if (started === "busy") return { ok: false, error: "Üst ajan şu an başka bir işte; biraz sonra tekrar deneyin." };
   if (!started) return { ok: false, error: "Proje bulunamadı." };
-  runInterview(projectName, started.runId, started.manager, started.prompt, cwd, started.mustDraft, false);
+  runInterview(projectName, started.runId, started.manager, started.prompt, cwd, started.mustDraft, false, handOff());
   return { ok: true };
 }
 
 /** Manager plans a project: reads requirements, writes .agentcommander/ROADMAP.md, creates leveled tasks. */
-export async function startPlan(projectName: string): Promise<{ ok: boolean; error?: string }> {
-  if (managerActive()) return { ok: false, error: "Üst ajan şu an başka bir işte; bitmesini bekleyin." };
+export function startPlan(projectName: string): Promise<{ ok: boolean; error?: string }> {
+  return withManagerSlot(() => ({ ok: false, error: "Üst ajan şu an başka bir işte; bitmesini bekleyin." }), handOff => planWithSlot(projectName, handOff));
+}
+
+async function planWithSlot(projectName: string, handOff: () => () => void): Promise<{ ok: boolean; error?: string }> {
   const s0 = await read(st => {
     const settings = st.settings.get();
     if (settings.paused) return { paused: true as const };
@@ -626,12 +671,16 @@ export async function startPlan(projectName: string): Promise<{ ok: boolean; err
         text: ok && roadmap ? `"${projectName}" için plan hazır: ${created} görev oluşturuldu. Yol haritası: ${roadmapPath}` : `"${projectName}" planı tamamlanamadı: ${(p?.planNote ?? "").slice(0, 300)}`
       });
     });
-  }, project.name);
+  }, project.name, handOff());
   return { ok: true };
 }
 
-async function maybeStartReview() {
-  if (managerActive() || Date.now() < managerBackoffUntil) return;
+function maybeStartReview(): Promise<void> {
+  if (Date.now() < managerBackoffUntil) return Promise.resolve();
+  return withManagerSlot(() => undefined, handOff => maybeStartReviewWithSlot(handOff));
+}
+
+async function maybeStartReviewWithSlot(handOff: () => () => void) {
   const snap = await read(st => {
     const settings = st.settings.get();
     if (!settings.autoReview) return null;
@@ -684,7 +733,8 @@ async function maybeStartReview() {
         addMessage(st, { from: "manager", to: "all", ...(p ? { project: p } : {}), text: `Otomatik inceleme #${group.join(", #")} için sonuç üretemedi; lütfen elle bakın.` });
       }
     });
-  }, proj);
+    await afterManagerGit(proj);
+  }, proj, handOff());
 }
 
 /** Builds the manager chat reply text when the manager did not call collab_send_message. */
@@ -704,8 +754,12 @@ const CHAT_RECENT_CHARS = 2000;
 const CHAT_PENDING_CHARS = 8000;
 
 /** The user wrote to the manager and nobody answered yet: run the manager once to reply (and act). */
-async function maybeStartChat() {
-  if (managerActive() || Date.now() < managerBackoffUntil) return;
+function maybeStartChat(): Promise<void> {
+  if (Date.now() < managerBackoffUntil) return Promise.resolve();
+  return withManagerSlot(() => undefined, handOff => maybeStartChatWithSlot(handOff));
+}
+
+async function maybeStartChatWithSlot(handOff: () => () => void) {
   const fmtCap = (cap: number) => (m: { at: string; from: string; text: string }) => "[" + m.at.slice(0, 16).replace("T", " ") + "] " + m.from + ": " + m.text.slice(0, cap);
   const fmt = fmtCap(CHAT_PENDING_CHARS);
   const picked = await read(st => {
@@ -796,15 +850,20 @@ async function maybeStartChat() {
     });
     // /compact: the summary note is written, so older chat can be dropped from the manager's context now
     if (pend.some(m => m.text.startsWith("[/compact]"))) await write("manager", "manager", st => { setChatFrom(st, proj, st.messages.nextId()); }).catch(() => undefined);
-  }, proj ?? undefined);
+    await afterManagerGit(proj ?? undefined);
+  }, proj ?? undefined, handOff());
 }
 
 const TRIAGE_BATCH = 6; // blocked tasks the manager looks at in one run
 const TRIAGE_MAX = 3; // automatic diagnoses per task (each one may reopen it)
 
 /** The manager looks at blocked tasks, finds out why they stopped and reopens them with a fix (or leaves them with a clear note). */
-async function maybeStartTriage() {
-  if (managerActive() || Date.now() < managerBackoffUntil) return;
+function maybeStartTriage(): Promise<void> {
+  if (Date.now() < managerBackoffUntil) return Promise.resolve();
+  return withManagerSlot(() => undefined, handOff => maybeStartTriageWithSlot(handOff));
+}
+
+async function maybeStartTriageWithSlot(handOff: () => () => void) {
   const snap = await read(st => {
     const settings = st.settings.get();
     if (!settings.autoReview) return null; // same switch as the automatic review
@@ -853,7 +912,42 @@ async function maybeStartTriage() {
         if (t) st.tasks.update(id, { triagedLog: t.log.length });
       }
     }).catch(() => undefined);
-  }, proj);
+    await afterManagerGit(proj);
+  }, proj, handOff());
+}
+
+// ------------------------------------------------------------------ git housekeeping ----
+
+let sweeping = false;
+let lastSweep = 0;
+const SWEEP_EVERY_MS = 60_000;
+
+/** Removes worktrees that are no longer needed and verifies the merge of done tasks (worktrees.ts). One sweep at a time. */
+async function sweep(project?: string) {
+  if (sweeping) return;
+  sweeping = true;
+  try { await sweepWorktrees(isRunning, project); } catch { /* best effort */ } finally { sweeping = false; lastSweep = Date.now(); }
+}
+
+/**
+ * After a review/chat/triage manager run: a merge of a collab/* branch it left unfinished (conflicts) in the project folder is aborted
+ * (the prompt asks for that, this makes sure), then the project's worktrees are swept so a done task's merge is verified right away.
+ */
+async function afterManagerGit(project?: string) {
+  try {
+    const p = project ? await read(st => st.projects.get(project)) : undefined;
+    if (p?.git) {
+      const branch = await abortCollabMerge(p.path).catch(() => null);
+      if (branch) await write("dispatcher", "system", st => {
+        const now = new Date().toISOString();
+        const owner = st.runs.list({ kind: "worker", project: p.name }).find(r => r.branch === branch);
+        const note = `Üst ajanın yarım kalan birleştirmesi geri alındı (git merge --abort): ${branch}. Çakışma çözülmeden görev bitti sayılmamalı.`;
+        if (owner && st.tasks.get(owner.taskId)) st.tasks.addLog(owner.taskId, { by: "dispatcher", at: now, note });
+        addMessage(st, { from: "dispatcher", to: "all", project: p.name, text: note });
+      }).catch(() => undefined);
+    }
+  } catch { /* best effort */ }
+  await sweep(project);
 }
 
 // ------------------------------------------------------------------ loop ----
@@ -866,6 +960,7 @@ export function startDispatcher(log: (m: string) => void) {
     try {
       const { settings, todo } = await read(st => ({ settings: st.settings.get(), todo: st.tasks.list({ status: "todo" }).length > 0 }));
       await maybeStartChat(); // replying to the user is allowed while paused: it starts no workers
+      if (Date.now() - lastSweep >= SWEEP_EVERY_MS) void sweep();
       if (settings.paused || holdNewWork) return; // global pause or panel closed: start nothing (running jobs finish on their own)
       const activeWorkers = [...handles.values()].filter(h => h.kind === "worker").length;
       const free = Math.max(0, Math.min(6, settings.parallel) - activeWorkers);
@@ -878,6 +973,7 @@ export function startDispatcher(log: (m: string) => void) {
   // Runs recorded as "running" by a previous process are dead now: mark them failed and free their tasks / projects.
   void migrateLegacySkills("dispatcher").catch(() => undefined);
   void write("dispatcher", "system", st => {
+    const stale: { pid: number; engine: string }[] = [];
     // Manager messages written before Message.kind existed answered the chat: mark them so old questions do not look unanswered.
     const settings = st.settings.get();
     if (!settings.chatKindMigrated) {
@@ -886,6 +982,7 @@ export function startDispatcher(log: (m: string) => void) {
       st.settings.set(settings);
     }
     for (const r of st.runs.list({ status: "running" })) {
+      if (r.pid) stale.push({ pid: r.pid, engine: r.engine ?? r.model.split(":")[0] ?? "" });
       const now = new Date().toISOString();
       st.runs.update(r.id, { status: "error", endedAt: now, output: r.output + "\n[panel yeniden başlatıldı]" });
       if (r.kind === "worker") {
@@ -911,8 +1008,15 @@ export function startDispatcher(log: (m: string) => void) {
         st.projects.put(name, p);
       }
     }
+    return { stale, repos: Object.values(st.projects.all()).filter(p => p.git).map(p => p.path) };
+  }).then(async ({ stale, repos }) => {
+    // engines run detached (own process group): one left by the previous process may still be alive. Best effort, pid-reuse guarded.
+    for (const s of stale) await killStaleRun(s.pid, s.engine).catch(() => false);
+    for (const repo of repos) await pruneWorktrees(repo).catch(() => undefined);
+    lastSweep = 0;
   }).catch(() => undefined);
   setInterval(() => void tick(), 3000).unref();
 }
 
-export function stopAll() { for (const id of [...handles.keys()]) stopRun(id); }
+/** Stops every live run. `sync` is for process exit (signal handlers), where an async taskkill would never run. */
+export function stopAll(sync = false) { for (const id of [...handles.keys()]) stopRun(id, sync); }
