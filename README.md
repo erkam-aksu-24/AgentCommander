@@ -65,10 +65,12 @@ Varsayılan eşleme (krediler tek tarafta bitmesin diye karışık): 1→`agy` H
 | Tam izin | Her şey sormadan onaylanır — tehlikeli, yalnızca güvendiğiniz projelerde |
 
 ## Güvenceler
-- Her görev **en fazla 3 kez** denenir; sonra "Engelli" olur (maliyet döngüsü olmaz). Otomatik inceleme bir görevde en fazla 2 kez sonuçsuz kalabilir.
+- Her görev **en fazla 3 kez** denenir; sonra "Engelli" olur (maliyet döngüsü olmaz). İşçi hataları otomatik olarak yeniden denenir ve görev kartında "Deneme n/3" olarak görünür; zaman aşımının kendi mesajı vardır. Otomatik inceleme bir görevde en fazla 2 kez sonuçsuz kalabilir.
+- **Onay kapısı:** "Tam izin" modunda, işçi ajanların veya otomatik inceleme/triyaj çalıştırmalarının oluşturduğu görevler bir insan onaylayana kadar bekler. Görev kartındaki **"Çalıştırmayı onayla"** düğmesi (veya `POST /api/task/:id/approve`) görevi başlatır; en fazla 20 görev beklemede tutulur. Kendi başlattığınız plan ve sohbet çalıştırmalarının görevleri beklemeden çalışır.
 - Git projelerinde her görev kendi worktree/dalında (`collab/…`) çalışır; ana klasöre dokunmaz. Üst ajan onaylayınca birleştirir.
+- Biten worktree'ler ve birleştirilmiş `collab/*` dalları otomatik temizlenir. Dalı henüz birleştirilmemiş "done" görevlere uyarı notu eklenir.
 - Üst ajan her seferinde tek çalışır; işçi sayısı sınırlıdır; her çalıştırmada 15 dk zaman aşımı vardır.
-- Panel yalnızca `127.0.0.1`'e bağlanır; host/origin denetimi vardır. Proje yolları uzun biçime çevrilir (Windows 8.3 kısa adları Claude'un izin denetimini tetikler).
+- Panel yalnızca `127.0.0.1`'e bağlanır; host/origin denetimi vardır; panel bir `iframe` içine alınamaz ve `/api`'ye yapılan siteler arası (cross-site) istekler reddedilir. Proje yolları uzun biçime çevrilir (Windows 8.3 kısa adları Claude'un izin denetimini tetikler).
 - **Maliyet:** her çalıştırma kendi motorunun hesabından harcar: `claude` Claude kullanım hakkınızdan, `agy` Antigravity kotanızdan,
   `codex` OpenAI/ChatGPT hesabınızdan, `opencode` OpenCode'da bağlı sağlayıcıdan. Üst ajan da seçtiğiniz motorun hesabını kullanır.
 
@@ -100,8 +102,12 @@ Geri dönmek gerekirse `npm run export-state -- <dosya>` veritabanını tekrar `
 ```bash
 npm run build         # panel (Vite) + sunucu (tsc)
 npm run dev:web       # yalnızca panel için Vite geliştirme sunucusu
-npm run lint          # ESLint (src, web/src, scripts)
-npm test              # birim testleri (vitest)
+npm run lint          # ESLint (src, web/src, scripts, test)
+npm test              # birim testleri (vitest: panel + sunucu)
+npm run test:unit:web    # yalnızca panel birim testleri
+npm run test:unit:server # yalnızca sunucu birim testleri (test/server)
+npm run coverage      # vitest kapsama özeti (v8, metin)
+npm run test:dispatcher # dağıtıcı testleri (üst ajan yuvası, yeniden deneme, worktree temizliği, süreç ağacı)
 npm run test:db       # durum deposu sözleşmesi, yarış ve taşıma testleri
 npm run test:api      # HTTP API uçtan uca testleri (önce build)
 npm run test:failover # otomatik motor yedeğine geçiş testleri
@@ -111,7 +117,7 @@ npm run dashboard     # terminalden başlatma
 npm run export-state -- <dosya>  # state.db'yi state.json olarak dışa aktarır
 ```
 **CI:** `.github/workflows/ci.yml` her push (main) ve pull request'te Node 24 ile Windows ve Ubuntu üzerinde build, lint, `npm audit`,
-vitest, `test:db`, `test:api`, `test:devserver` ve `test:failover` çalıştırır; duman testi Windows yol kurallarını sınadığı için yalnızca Windows'ta çalışır.
+vitest, `test:db`, `test:api`, `test:devserver`, `test:failover` ve `test:dispatcher` çalıştırır; kapsama özeti yalnızca Ubuntu'da üretilir; duman testi Windows yol kurallarını sınadığı için yalnızca Windows'ta çalışır.
 Bağımlılıklar Dependabot ile haftalık güncellenir.
 
 ### Ortam değişkenleri
