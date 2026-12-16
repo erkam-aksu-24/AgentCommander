@@ -71,7 +71,8 @@ function hasHeader(headers: Record<string, string>, name: string): boolean {
   return Object.keys(headers).some(k => k.toLowerCase() === low);
 }
 
-const RESET_CODES = new Set(["ECONNRESET", "EPIPE", "ECONNABORTED"]);
+// Windows reports an aborted write to a closed socket as ECANCELED (errno -4081) rather than EPIPE/ECONNRESET.
+const RESET_CODES = new Set(["ECONNRESET", "EPIPE", "ECONNABORTED", "ECANCELED"]);
 
 function reqOnce(port: number, method: string, rawPath: string, opts: ReqOpts | undefined, pauseFirstMs: number): Promise<Resp> {
   return new Promise((resolve, reject) => {
