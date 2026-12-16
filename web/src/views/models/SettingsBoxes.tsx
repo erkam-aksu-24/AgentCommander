@@ -8,6 +8,7 @@ import { managerDefaultModel, managerEngines, permFallbackNote, splitList, state
 import type { Settings } from "../../api/types";
 import { ModelPicker } from "./ModelPicker";
 import { ThemeToggle } from "../../components/ThemeToggle";
+import { t } from "../../i18n";
 
 /** Saves a settings patch; a server warning (e.g. Context7 without agy) is shown like the old UI did. */
 function useSave() {
@@ -45,7 +46,7 @@ export function ManagerBox() {
   // Engines that can manage, with their state; the stored engine stays visible even when it is not listed (yet).
   const choices = managerEngines(engines).map(e => ({
     id: e.id,
-    label: e.label + (e.state === "ready" ? "" : " (" + stateBadge(e.state).text + ")"),
+    label: e.state === "ready" ? e.label : t("models.manager.engineLabel", { label: e.label, state: stateBadge(e.state).text }),
     disabled: !e.models.length,
   }));
   if (!choices.some(c => c.id === st.manager.engine)) {
@@ -59,36 +60,36 @@ export function ManagerBox() {
   return (
     <div className="box">
       <div className="boxh">
-        <h3>Üst ajan (planlayıcı ve denetçi)</h3>
-        <span className={"bd " + (state.managerBusy ? "warn" : "ok")}>{state.managerBusy ? "çalışıyor" : "boşta"}</span>
+        <h3>{t("models.manager.title")}</h3>
+        <span className={"bd " + (state.managerBusy ? "warn" : "ok")}>{state.managerBusy ? t("models.manager.busy") : t("models.manager.idle")}</span>
       </div>
       <div className="row">
-        <select className="sel set-eng" value={st.manager.engine} title="Üst ajanın motoru" onChange={e => pickEngine(e.target.value)}>
+        <select className="sel set-eng" value={st.manager.engine} title={t("models.manager.engineTitle")} onChange={e => pickEngine(e.target.value)}>
           {choices.map(c => <option key={c.id} value={c.id} disabled={c.disabled}>{c.label}</option>)}
         </select>
-        <ModelPicker eng={eng} value={st.manager.model} className="set-picker" effortTitle="Üst ajanın düşünme eforu"
+        <ModelPicker eng={eng} value={st.manager.model} className="set-picker" effortTitle={t("models.manager.effortTitle")}
           onChange={m => void save({ manager: { engine: st.manager.engine, model: m } })} />
       </div>
-      {eng && eng.state !== "ready" ? <div className="warnbox set-eng-warn">{eng.label + " hazır değil (" + stateBadge(eng.state).text + "): üst ajan çalışamaz. Motorlar bölümünden kurun veya bağlanın."}</div> : null}
-      {eng?.managerSetup && eng.managerSetup.state !== "ok" ? <div className="warnbox set-eng-warn">{`${eng.label} üst ajan olarak bağlı değil: Motorlar bölümünden "Üst ajan için bağla".`}</div> : null}
+      {eng && eng.state !== "ready" ? <div className="warnbox set-eng-warn">{t("models.manager.notReady", { label: eng.label, state: stateBadge(eng.state).text })}</div> : null}
+      {eng?.managerSetup && eng.managerSetup.state !== "ok" ? <div className="warnbox set-eng-warn">{t("models.manager.notLinked", { label: eng.label })}</div> : null}
       {eng?.managerCommands === "sandboxed" ? (
         <div className="hint set-hint-top8">
           {st.permission === "full"
-            ? `${eng.label}: komut izin listesi uygulanmaz; tam izinde üst ajan komutları sınırsız çalıştırır.`
-            : `${eng.label}: komut izin listesi uygulanmaz; üst ajan komutları kendi korumalı alanında çalıştırır.`}
+            ? t("models.manager.sandboxedFull", { label: eng.label })
+            : t("models.manager.sandboxedOther", { label: eng.label })}
         </div>
       ) : null}
       {eng?.managerNote ? <div className="hint set-hint-top8">{eng.managerNote}</div> : null}
-      <div className="hint set-hint-top8">{"Projeyi okur, yol haritasını yazar, görevleri 1–6 zorlukla açar ve biten işleri inceler." + (eng ? " " + eng.label + " kullanım hakkınızdan harcar." : "")}</div>
-      <Toggle label="Biten işleri otomatik incele" hint={"Görevler \"İnceleme\"ye düşünce üst ajan kendiliğinden bakar (en fazla 2 deneme)."} checked={st.autoReview} onChange={v => void save({ autoReview: v })} />
+      <div className="hint set-hint-top8">{t("models.manager.about") + (eng ? t("models.manager.usesQuota", { label: eng.label }) : "")}</div>
+      <Toggle label={t("models.manager.autoReview")} hint={t("models.manager.autoReviewHint")} checked={st.autoReview} onChange={v => void save({ autoReview: v })} />
     </div>
   );
 }
 
 const PERMS: { id: Settings["permission"]; label: string; desc: string }[] = [
-  { id: "edits", label: "Yalnız düzenleme", desc: "Claude ve Antigravity işçileri dosya düzenler, komut çalıştıramaz (npm, test gibi komut isteyen görev engellenir). Codex işçileri komutları kendi korumalı alanında çalıştırır." },
-  { id: "sandbox", label: "Korumalı alan (önerilen)", desc: "Komutlar işletim sistemi kısıtlamalı bir alanda çalışır (agy --sandbox)." },
-  { id: "full", label: "Tam izin", desc: "Her komutu sormadan çalıştırır. Tehlikeli: yalnızca güvendiğiniz projelerde." },
+  { id: "edits", label: t("models.perm.edits.label"), desc: t("models.perm.edits.desc") },
+  { id: "sandbox", label: t("models.perm.sandbox.label"), desc: t("models.perm.sandbox.desc") },
+  { id: "full", label: t("models.perm.full.label"), desc: t("models.perm.full.desc") },
 ];
 
 // Unsaved edits live outside the component because the view unmounts on every view switch (the old UI only hid it).
@@ -118,7 +119,7 @@ export function WorkBox() {
 
   const choosePerm = async (id: Settings["permission"]) => {
     if (id === st.permission) return;
-    if (id === "full" && !await confirm({ title: "Tam izin", message: "Dikkat: tam izinde işçi ajanlar bilgisayarınızda istedikleri komutu çalıştırabilir. Yalnızca güvendiğiniz, git worktree kullanan projelerde açın. Devam edilsin mi?", confirmLabel: "Tam izni aç", danger: true })) return;
+    if (id === "full" && !await confirm({ title: t("models.perm.full.label"), message: t("models.perm.fullConfirm"), confirmLabel: t("models.perm.fullConfirmLabel"), danger: true })) return;
     void save({ permission: id });
   };
   // A draft is cleared after a save only if it was not edited while the save was in flight.
@@ -136,48 +137,48 @@ export function WorkBox() {
 
   return (
     <div className="box">
-      <div className="boxh"><h3>Çalışma ayarları</h3></div>
+      <div className="boxh"><h3>{t("models.work.title")}</h3></div>
       <div className="set-cols">
         <div className="set-col">
           <div className="row set-between">
             <div>
-              <b className="set-title">Paralel işçi</b>
-              <div className="hint set-hint-plain">Aynı anda en fazla kaç görev çalışsın (0 = duraklat)</div>
+              <b className="set-title">{t("models.work.parallel")}</b>
+              <div className="hint set-hint-plain">{t("models.work.parallelHint")}</div>
             </div>
             <div className="stepper">
               <button className="btn sm" disabled={st.parallel <= 0} onClick={() => void save({ parallel: st.parallel - 1 })}>−</button>
-              <b>{st.parallel === 0 ? "Dur" : st.parallel}</b>
+              <b>{st.parallel === 0 ? t("models.work.stopped") : st.parallel}</b>
               <button className="btn sm" disabled={st.parallel >= 6} onClick={() => void save({ parallel: st.parallel + 1 })}>+</button>
             </div>
         </div>
-          <Toggle label="Git projelerinde her görev ayrı dalda çalışsın" hint="Ajan ana klasöre değil kendi worktree/dalına yazar; üst ajan onaylayınca birleştirir. Önerilir." checked={st.worktrees} onChange={v => void save({ worktrees: v })} />
-          <Toggle label="Context7: güncel kütüphane dokümanları" hint="Tüm ajanlara (işçiler ve üst ajan) Context7 aracını verir: kütüphane ve API bilgisini hafızadan değil güncel dokümandan alırlar. Sorgular (kütüphane adı ve soru metni) internet üzerinden Context7 servisine gönderilir; ücretsiz kullanımda oran sınırı vardır." checked={st.context7} onChange={v => void save({ context7: v })} />
-          <Toggle label="Figma: üst ajan Figma araçlarını kullanabilsin"
-            hint={eng?.figma ? "Üst ajana yalnızca Figma MCP sunucusunu verir (başka hiçbir MCP açılmaz) ve Claude Code içindeki mevcut Figma girişinizi kullanır. Figma araçları hesabınızdaki dosyaları değiştirebilir (örn. use_figma); yalnızca güvendiğiniz işlerde açın. İşçi ajanlara verilmez." : "Yalnız Figma destekleyen üst ajan motorunda (Claude Code)."}
+          <Toggle label={t("models.work.worktrees")} hint={t("models.work.worktreesHint")} checked={st.worktrees} onChange={v => void save({ worktrees: v })} />
+          <Toggle label={t("models.work.context7")} hint={t("models.work.context7Hint")} checked={st.context7} onChange={v => void save({ context7: v })} />
+          <Toggle label={t("models.work.figma")}
+            hint={eng?.figma ? t("models.work.figmaHint") : t("models.work.figmaUnsupported")}
             checked={!!st.managerFigma} disabled={!eng?.figma} onChange={v => void save({ managerFigma: v })} />
 
-          <Field title="Ajan çalışma dili">
+          <Field title={t("models.work.language")}>
             <div className="set-below6">
-              <select className="sel set-lang" aria-label="Ajan çalışma dili" value={st.language} onChange={e => void save({ language: e.target.value as typeof st.language })}>
-                <option value="tr">Türkçe</option>
-                <option value="en">English</option>
+              <select className="sel set-lang" aria-label={t("models.work.language")} value={st.language} onChange={e => void save({ language: e.target.value as typeof st.language })}>
+                <option value="tr">{t("models.work.langTr")}</option>
+                <option value="en">{t("models.work.langEn")}</option>
               </select>
             </div>
-            <div className="hint set-hint-top6">Yol haritası, görev metinleri, notlar ve raporlar bu dilde yazılır. Dosya/sınıf adları için ayrıca proje kurallarına yazın (örn. İngilizce adlandırma).</div>
+            <div className="hint set-hint-top6">{t("models.work.languageHint")}</div>
           </Field>
 
           <ThemeToggle />
 
-          <Field title="Üst ajanın çalıştırabileceği komutlar">
+          <Field title={t("models.work.commands")}>
             <div className="set-below6">
               <input className="inp set-full" value={cmds ?? st.managerCommands.join(", ")} onChange={e => setCmds(e.target.value)} onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }} onBlur={() => void saveCmds()} />
             </div>
-            <div className="hint set-hint-top6">İnceleme sırasında derleme/test çalıştırmak için (virgülle ayırın). Bu programlar projenizin kodunu çalıştırabilir; yalnızca güvendiklerinizi bırakın.</div>
+            <div className="hint set-hint-top6">{t("models.work.commandsHint")}</div>
           </Field>
         </div>
         <div className="set-col">
           <div className={"set-field" + (st.permission === "full" ? " warnbox" : "")}>
-            <b className="set-title">İzin modu</b>
+            <b className="set-title">{t("models.work.permission")}</b>
             <div className="set-below6">
               <div className="seg set-wrap">
                 {PERMS.map(p => <button key={p.id} type="button" className={st.permission === p.id ? "on" : ""} onClick={() => choosePerm(p.id)}>{p.label}</button>)}
@@ -187,13 +188,13 @@ export function WorkBox() {
             {fallbackNote ? <div className="hint set-hint-top6">{fallbackNote}</div> : null}
           </div>
 
-          <Field title="Korumalı alan ek izinleri">
-            <div className="hint set-hint-top6">Korumalı alanda ağ kapalıdır ve kullanıcı klasörleri gizlidir. Hazır olarak açık olanlar: NuGet, npm, PyPI, Go ve Cargo adresleri; .nuget, .dotnet, .templateengine ve npm önbelleği. Başka bir şey gerekirse buraya ekleyin: read_url(adres), read_file(yol), write_file(yol), command(komut).</div>
+          <Field title={t("models.work.sandboxExtra")}>
+            <div className="hint set-hint-top6">{t("models.work.sandboxExtraHint")}</div>
             <div className="set-below6">
-              <textarea className="set-rules" placeholder="Her satıra bir kural, örn. read_url(github.com) veya write_file(D:/onbellek)" value={rules ?? (st.sandboxAllow ?? []).join("\n")} onChange={e => setRules(e.target.value)} />
+              <textarea className="set-rules" placeholder={t("models.work.rulesPlaceholder")} value={rules ?? (st.sandboxAllow ?? []).join("\n")} onChange={e => setRules(e.target.value)} />
             </div>
-            <div className="set-below6"><button className="btn sm" onClick={() => void saveRules()}>Kuralları kaydet</button></div>
-            {st.permission !== "sandbox" ? <div className="hint set-hint-top6">Şu an izin modu Korumalı alan değil; bu kurallar yalnızca Korumalı alanda kullanılır.</div> : null}
+            <div className="set-below6"><button className="btn sm" onClick={() => void saveRules()}>{t("models.work.saveRules")}</button></div>
+            {st.permission !== "sandbox" ? <div className="hint set-hint-top6">{t("models.work.rulesNotSandbox")}</div> : null}
           </Field>
         </div>
       </div>

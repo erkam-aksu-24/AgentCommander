@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { EngineUsage } from "../../../../src/usage";
+import { t } from "../../i18n";
 import { useApp } from "../../api/AppState";
 import { useEngines } from "../../api/useEngines";
 import { useUsage } from "../../api/useUsage";
@@ -14,7 +15,7 @@ function Spark({ daily }: { daily: EngineUsage["daily"] }) {
   return (
     <div className="uspark" aria-hidden="true">
       {daily.map(d => (
-        <i key={d.date} title={`${d.date}: ${d.runs} çalışma, ${d.errors} hata`} style={{ height: Math.max(2, Math.round((d.runs / max) * 28)) + "px" }} className={d.errors ? "err" : ""} />
+        <i key={d.date} title={t("usage.sparkTitle", { date: d.date, runs: d.runs, errors: d.errors })} style={{ height: Math.max(2, Math.round((d.runs / max) * 28)) + "px" }} className={d.errors ? "err" : ""} />
       ))}
     </div>
   );
@@ -35,11 +36,11 @@ function LimitEditor({ u, onSaved }: { u: EngineUsage; onSaved: () => void }) {
     if (ok) onSaved();
   };
   return (
-    <div className="ulimit" title="Kendi koyduğunuz günlük çalışma sınırı. Sağlayıcının gerçek kotası değildir.">
-      <label className="fld"><span>Günlük sınır (Boş = sınır yok)</span>
-        <input className="inp" type="number" min={0} max={10000} value={val} placeholder="Boş = sınır yok" onChange={e => setVal(e.target.value)} onKeyDown={e => { if (e.key === "Enter") void save(); }} />
+    <div className="ulimit" title={t("usage.limit.title")}>
+      <label className="fld"><span>{t("usage.limit.label")}</span>
+        <input className="inp" type="number" min={0} max={10000} value={val} placeholder={t("usage.limit.placeholder")} onChange={e => setVal(e.target.value)} onKeyDown={e => { if (e.key === "Enter") void save(); }} />
       </label>
-      <button className="btn sm" disabled={val === (u.limit ? String(u.limit) : "")} onClick={() => void save()}>Kaydet</button>
+      <button className="btn sm" disabled={val === (u.limit ? String(u.limit) : "")} onClick={() => void save()}>{t("usage.limit.save")}</button>
     </div>
   );
 }
@@ -57,28 +58,28 @@ function EngineCard({ u, label, days, onSaved }: { u: EngineUsage; label: string
       </div>
       {u.warningText && <div className={"uwarn w-" + u.warning} role="status">{u.warningText}</div>}
       <div className="ustats">
-        {stat("Bugün", u.today.runs + " çalışma", u.warning === "ok" ? "" : "a")}
-        {stat(days === 1 ? "Gün" : "Dönem", u.period.runs + " çalışma")}
-        {stat("Toplam", fmtLong(u.period.durationMs))}
-        {stat("Ort.", avgDur(u.period))}
-        {stat("Hata", u.period.errors + " (" + errorRate(u.period) + ")", u.period.errors ? "r" : "")}
-        {stat("Kota hatası", u.period.quotaHits, u.period.quotaHits ? "r" : "")}
+        {stat(t("usage.stat.today"), t("usage.runsCount", { n: u.today.runs }), u.warning === "ok" ? "" : "a")}
+        {stat(days === 1 ? t("usage.stat.day") : t("usage.stat.period"), t("usage.runsCount", { n: u.period.runs }))}
+        {stat(t("usage.stat.total"), fmtLong(u.period.durationMs))}
+        {stat(t("usage.stat.avg"), avgDur(u.period))}
+        {stat(t("usage.stat.errors"), u.period.errors + " (" + errorRate(u.period) + ")", u.period.errors ? "r" : "")}
+        {stat(t("usage.stat.quotaHits"), u.period.quotaHits, u.period.quotaHits ? "r" : "")}
       </div>
       {pct !== null && (
-        <div className="ubar" title={`Bugün ${u.today.runs}/${u.limit}`}>
+        <div className="ubar" title={t("usage.todayOfLimit", { runs: u.today.runs, limit: u.limit ?? 0 })}>
           <i style={{ width: pct + "%" }} className={"w-" + u.warning} />
         </div>
       )}
       {days > 1 && <Spark daily={u.daily} />}
       <div className="umeta">
-        <span>{"İşçi " + u.workerRuns + " · Üst ajan " + u.managerRuns}</span>
-        {u.period.stopped > 0 && <span>{"Durdurulan " + u.period.stopped}</span>}
-        {u.period.running > 0 && <span>{"Süren " + u.period.running}</span>}
-        <span>{u.lastRunAt ? "Son çalışma " + fmtWhen(u.lastRunAt) : "Henüz çalışma yok"}</span>
+        <span>{t("usage.meta.workers", { worker: u.workerRuns, manager: u.managerRuns })}</span>
+        {u.period.stopped > 0 && <span>{t("usage.meta.stopped", { n: u.period.stopped })}</span>}
+        {u.period.running > 0 && <span>{t("usage.meta.running", { n: u.period.running })}</span>}
+        <span>{u.lastRunAt ? t("usage.meta.lastRun", { when: fmtWhen(u.lastRunAt) }) : t("usage.meta.noRuns")}</span>
       </div>
       {u.lastError && (
         <div className="ulasterr" title={u.lastError.text}>
-          {"Son hata " + fmtWhen(u.lastError.at) + ": " + (u.lastError.text || "(çıktı yok)")}
+          {t("usage.lastError", { when: fmtWhen(u.lastError.at), text: u.lastError.text || t("usage.noOutput") })}
         </div>
       )}
       <LimitEditor u={u} onSaved={onSaved} />
@@ -94,10 +95,10 @@ export function UsageView() {
     <div className="scroll">
       <section className="view on usage">
         <PageActions>
-          <div className="seg" role="group" aria-label="Dönem">
+          <div className="seg" role="group" aria-label={t("usage.periodLabel")}>
             {PERIODS.map(p => (
               <button key={p} type="button" className={p === days ? "on" : ""} aria-pressed={p === days} onClick={() => setDays(p)}>
-                {p === 1 ? "Bugün" : p + " gün"}
+                {p === 1 ? t("usage.stat.today") : t("usage.days", { n: p })}
               </button>
             ))}
           </div>
@@ -105,13 +106,12 @@ export function UsageView() {
         <div className="box uinfo">
           <img src="/assets/info.svg" alt="" width={14} height={14} />
           <p>
-            Buradaki günlük sınır alanı sizin kendi koyduğunuz yerel bir uyarı eşiğidir; sağlayıcının gerçek fatura veya API kotası değildir.
-            Sayılar kayıtlı çalışmalardan hesaplanır, token veya kredi bilgisi yoktur. Kota uyarısı, çıktısında 429, "rate limit", "quota" gibi ifadeler geçen başarısız çalışmalardan gelir.
-            {report?.oldestRunAt && " En eski kayıt: " + fmtWhen(report.oldestRunAt) + "."}
+            {t("usage.info")}
+            {report?.oldestRunAt && t("usage.oldest", { when: fmtWhen(report.oldestRunAt) })}
           </p>
         </div>
-        {error && <div className="uwarn w-over">{"Kullanım verisi alınamadı: " + error}</div>}
-        {!report && !error && <div className="empty">Yükleniyor…</div>}
+        {error && <div className="uwarn w-over">{t("usage.loadFailed", { error })}</div>}
+        {!report && !error && <div className="empty">{t("usage.loading")}</div>}
         <div className="ugrid">
           {report?.engines.map(u => (
             <EngineCard key={u.engine} u={u} label={engineLabel(engines, u.engine)} days={report.days} onSaved={() => void reload()} />
