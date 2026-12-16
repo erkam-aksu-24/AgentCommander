@@ -1,14 +1,15 @@
 /**
- * SQLite schema for state.db (version 2; MIGRATIONS upgrades older files in place).
+ * SQLite schema for state.db (version 3; MIGRATIONS upgrades older files in place).
  * Scalar fields map 1:1 to columns; short lists and nested documents use JSON TEXT; booleans use INTEGER 0/1.
  * Dictionary tables have `rowid INTEGER PRIMARY KEY` plus a UNIQUE key so `ORDER BY rowid` preserves insertion order.
  */
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 /** SQL that upgrades a database from version N to N + 1 (keyed by N). Fresh databases get SCHEMA_SQL directly. */
 export const MIGRATIONS: Record<number, string> = {
-  1: "ALTER TABLE messages ADD COLUMN card TEXT;"
+  1: "ALTER TABLE messages ADD COLUMN card TEXT;",
+  2: "ALTER TABLE tasks ADD COLUMN needs_approval INTEGER;"
 };
 
 export const SCHEMA_SQL = `
@@ -33,6 +34,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   triages INTEGER,
   triaged_log INTEGER,
   assignee TEXT,
+  needs_approval INTEGER,
   created_by TEXT NOT NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL

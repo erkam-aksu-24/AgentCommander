@@ -93,6 +93,8 @@ export interface Task {
   attemptsSince?: number;
   /** Automatic diagnoses of this blocked task so far, and the log length they looked at. */
   triages?: number; triagedLog?: number;
+  /** Created by an agent outside a user-started plan/chat while permission was "full": the dispatcher skips it until a human approves it. */
+  needsApproval?: boolean;
   assignee: string | null; createdBy: string; createdAt: string; updatedAt: string;
   log: { by: string; at: string; note: string }[];
 }

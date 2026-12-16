@@ -81,6 +81,12 @@ export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClo
         Durum: <b>{stName}</b> · Atanan: <b>{t.assignee || "—"}</b> · Proje: <b>{t.project || "—"}</b> · Takım: <b>{t.team || "—"}</b> · Oluşturan: <b>{who(s, t.createdBy)}</b>
         {t.dependsOn && t.dependsOn.length > 0 && <> · Bağımlı: <b>{"#" + t.dependsOn.join(", #")}</b>{waitingDeps(s, t).length ? " (bekliyor)" : " (hazır)"}</>}
       </div>
+      {t.needsApproval && t.status !== "done" && (
+        <div className="meta tdlg-live">
+          Bu görevi bir ajan Tam izin modunda oluşturdu ya da değiştirdi; siz onaylayana kadar otomatik çalışmaz. Açıklamayı okuyup onaylayın.{" "}
+          <button className="btn sm ok" onClick={() => void act("/api/task/" + t.id + "/approve", {}, { quiet: true })}>Çalıştırmayı onayla</button>
+        </div>
+      )}
       {t.description && <pre>{t.description}</pre>}
       <TaskSkills task={t} />
       <TaskDeps task={t} />

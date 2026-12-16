@@ -31,7 +31,7 @@ type Row = Record<string, SQLOutputValue>;
 
 const SQL_KEEP: HistoryWindow = { messages: 10_000, runs: 2_000 };
 export const TASK_COLS =
-  "id, title, description, status, project, priority, level, model, depends_on, skills, team, attempts_since, triages, triaged_log, assignee, created_by, created_at, updated_at";
+  "id, title, description, status, project, priority, level, model, depends_on, skills, team, attempts_since, triages, triaged_log, assignee, created_by, created_at, updated_at, needs_approval";
 export const RUN_COLS =
   "id, task_id, agent, model, started_at, ended_at, status, workdir, branch, output, pid, kind, engine, project, stopped, base_commit";
 export const MSG_COLS = 'id, "from", "to", text, at, project, kind, card';
@@ -55,7 +55,8 @@ export function taskParams(id: number, t: Omit<Task, "id">): SQLInputValue[] {
     t.assignee ?? null,
     t.createdBy,
     t.createdAt,
-    t.updatedAt
+    t.updatedAt,
+    t.needsApproval ? 1 : null
   ];
 }
 
@@ -157,6 +158,7 @@ function rowToTask(row: Row, log: Task["log"]): Task {
   if (row.attempts_since !== null) out.attemptsSince = row.attempts_since as number;
   if (row.triages !== null) out.triages = row.triages as number;
   if (row.triaged_log !== null) out.triagedLog = row.triaged_log as number;
+  if (row.needs_approval) out.needsApproval = true;
   return out;
 }
 
@@ -595,7 +597,7 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
       insert(t) {
         const id = allocId("nextTaskId");
         stmt(
-          `INSERT INTO tasks (${TASK_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO tasks (${TASK_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).run(...taskParams(id, t));
         if (t.log.length) {
           const insLog = stmt('INSERT INTO task_log (task_id, seq, "by", at, note) VALUES (?, ?, ?, ?, ?)');
@@ -614,7 +616,7 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
           `UPDATE tasks SET
              title = ?, description = ?, status = ?, project = ?, priority = ?, level = ?, model = ?,
              depends_on = ?, skills = ?, team = ?, attempts_since = ?, triages = ?, triaged_log = ?,
-             assignee = ?, created_by = ?, created_at = ?, updated_at = ?
+             assignee = ?, created_by = ?, created_at = ?, updated_at = ?, needs_approval = ?
            WHERE id = ?`
         ).run(
           reqVal<string>(row, "title", p, "title"),
@@ -634,6 +636,7 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
           reqVal<string>(row, "created_by", p, "createdBy"),
           reqVal<string>(row, "created_at", p, "createdAt"),
           reqVal<string>(row, "updated_at", p, "updatedAt"),
+          optBool(row, "needs_approval", p, "needsApproval") || null,
           id
         );
         return getTask(id);

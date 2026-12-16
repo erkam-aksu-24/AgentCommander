@@ -12,6 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { parseLegacy } from "../src/db/legacy.js";
 import { exportState, migrateIfNeeded } from "../src/db/migrate.js";
 import { openSql } from "../src/db/sql/store.js";
+import { SCHEMA_VERSION } from "../src/db/sql/schema.js";
 import { defaultSettings, type State } from "../src/store.js";
 
 const T0 = "2026-11-20T10:00:00.000Z";
@@ -32,7 +33,7 @@ function legacySource(): Record<string, unknown> {
       { id: 1, title: "A", description: "", status: "done", assignee: null, createdBy: "you", createdAt: T0, updatedAt: T0, log: [] },
       { id: 2, title: "B", description: "d", status: "in_progress", assignee: "agy-1", createdBy: "manager", createdAt: T0, updatedAt: T0,
         project: "p", priority: "high", level: 3, model: "claude:opus-high", dependsOn: [1], skills: ["s1"], team: "api",
-        attemptsSince: 2, triages: 1, triagedLog: 2, log: [{ by: "x", at: T0, note: "bir" }, { by: "y", at: T0, note: "iki" }] },
+        attemptsSince: 2, triages: 1, triagedLog: 2, needsApproval: true, log: [{ by: "x", at: T0, note: "bir" }, { by: "y", at: T0, note: "iki" }] },
       { id: 4, title: "Old", description: "", status: "todo", assignee: null, createdBy: "t", createdAt: T0, updatedAt: T0, log: [], difficulty: "hard" }
     ],
     notes: { "manager/hafiza": { content: "not", updatedBy: "manager", updatedAt: T0 } },
@@ -192,7 +193,7 @@ it("settings missing in the database read as defaults", async dir => {
 it("a version 1 database is upgraded in place: messages are kept and cards are stored", async dir => {
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "fresh");
   const db = new DatabaseSync(path.join(dir, "state.db"));
-  db.exec("ALTER TABLE messages DROP COLUMN card; PRAGMA user_version = 1;");
+  db.exec("ALTER TABLE messages DROP COLUMN card; ALTER TABLE tasks DROP COLUMN needs_approval; PRAGMA user_version = 1;");
   db.exec(`INSERT INTO messages (id, "from", "to", text, at) VALUES (1, 'you', 'manager', 'eski', '${T0}'); INSERT OR REPLACE INTO meta (key, value) VALUES ('nextMessageId', '2');`);
   db.close();
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "ready");
@@ -208,13 +209,33 @@ it("a version 1 database is upgraded in place: messages are kept and cards are s
     });
   } finally { b.close(); }
   const check = new DatabaseSync(path.join(dir, "state.db"));
-  assert.equal((check.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 2);
+  assert.equal((check.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, SCHEMA_VERSION);
+  check.close();
+});
+
+it("a version 2 database is upgraded in place: tasks are kept and needsApproval is stored", async dir => {
+  assert.equal(await migrateIfNeeded(dir, "dashboard"), "fresh");
+  const db = new DatabaseSync(path.join(dir, "state.db"));
+  db.exec("ALTER TABLE tasks DROP COLUMN needs_approval; PRAGMA user_version = 2;");
+  db.exec(`INSERT INTO tasks (id, title, description, status, created_by, created_at, updated_at) VALUES (1, 'eski', '', 'todo', 'you', '${T0}', '${T0}'); INSERT OR REPLACE INTO meta (key, value) VALUES ('nextTaskId', '2');`);
+  db.close();
+  assert.equal(await migrateIfNeeded(dir, "dashboard"), "ready");
+  const b = openSql(dir);
+  try {
+    const id = await b.write("t", undefined, st => st.tasks.insert({ title: "yeni", description: "", status: "todo", assignee: null, createdBy: "w", createdAt: T0, updatedAt: T0, log: [], needsApproval: true }).id);
+    await b.read(st => {
+      assert.equal("needsApproval" in st.tasks.get(1)!, false);
+      assert.equal(st.tasks.get(id)!.needsApproval, true);
+    });
+  } finally { b.close(); }
+  const check = new DatabaseSync(path.join(dir, "state.db"));
+  assert.equal((check.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 3);
   check.close();
 });
 
 it("newer user_version is refused", async dir => {
   const db = new DatabaseSync(path.join(dir, "state.db"));
-  db.exec("PRAGMA user_version = 3");
+  db.exec(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
   db.close();
   await assert.rejects(migrateIfNeeded(dir, "dashboard"), /daha yeni/);
 });
