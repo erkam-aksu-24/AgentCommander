@@ -1,17 +1,17 @@
 import type { Skill } from "../../api/types";
 import { t } from "../../i18n";
 
-/** [name, argument hint, argument required, description] */
+/** [name, argument hint, argument required, description]. Literal arguments the server parses ("simdi", "liste", "tr|en") stay as typed; placeholders are translated. */
 export const CMDS: [string, string, boolean, string][] = [
   ["/yardim", "", false, t("commands.help")],
   ["/durum", "", false, t("commands.status")],
   ["/duraklat", "[simdi]", false, t("commands.pause")],
   ["/devam", "", false, t("commands.resume")],
-  ["/planla", "<proje>", true, t("commands.plan")],
+  ["/planla", "<" + t("commands.args.project") + ">", true, t("commands.plan")],
   ["/triyaj", "", false, t("commands.triage")],
-  ["/yeniden", "<görev no>", true, t("commands.reopen")],
-  ["/not", "<görev no> <metin>", true, t("commands.note")],
-  ["/model", "[<motor>:]<model>", true, t("commands.model")],
+  ["/yeniden", "<" + t("commands.args.taskNo") + ">", true, t("commands.reopen")],
+  ["/not", "<" + t("commands.args.taskNo") + "> <" + t("commands.args.text") + ">", true, t("commands.note")],
+  ["/model", "[<" + t("commands.args.engine") + ">:]<model>", true, t("commands.model")],
   ["/dil", "<tr|en>", true, t("commands.lang")],
   ["/temizle", "", false, t("commands.clear")],
   ["/compact", "", false, t("commands.compact")],

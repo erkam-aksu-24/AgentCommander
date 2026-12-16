@@ -16,4 +16,6 @@ export default {
   compact: "üst ajan özet yazar, bağlam temizlenir",
   sync: "Claude Code becerilerini (Figma vb.) kütüphaneye ekler",
   skillHint: "beceri · {description}",
+  /** Argument placeholders shown in the hint list (inside <…>). */
+  args: { project: "proje", taskNo: "görev no", text: "metin", engine: "motor" },
 } satisfies Tree;
