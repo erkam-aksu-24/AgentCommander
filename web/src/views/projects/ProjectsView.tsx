@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Loading } from "../../components/Loading";
 import { useApp } from "../../api/AppState";
 import { addedProject, shownProject } from "../../lib/projects";
@@ -15,24 +15,23 @@ let appliedFilter = "";
 export function ProjectsView({ projFilter, onShowOnBoard, onOpenChat }: { projFilter: string; onShowOnBoard: (name: string) => void; onOpenChat: () => void }) {
   const { state } = useApp();
   const [doc, setDoc] = useState<{ name: string; which: "roadmap" | "report" } | null>(null);
-  const [selected, setSelectedState] = useState(() => selectedProject);
-  const setSelected = (name: string) => {
-    selectedProject = name;
-    setSelectedState(name);
-  };
-  const prevNames = useRef<string[]>([]);
+  // A sidebar filter not yet applied here selects its project, on mount and whenever it changes.
+  const [selected, setSelected] = useState(() => (projFilter && projFilter !== appliedFilter ? projFilter : selectedProject));
+  const [shownFilter, setShownFilter] = useState(projFilter);
+  if (shownFilter !== projFilter) {
+    setShownFilter(projFilter);
+    if (projFilter) setSelected(projFilter);
+  }
+  useEffect(() => { selectedProject = selected; }, [selected]);
+  useEffect(() => { appliedFilter = projFilter; }, [projFilter]);
   const names = state ? Object.keys(state.projects) : [];
-
-  useEffect(() => {
-    if (projFilter && projFilter !== appliedFilter) setSelected(projFilter);
-    appliedFilter = projFilter;
-  }, [projFilter]);
-
-  useEffect(() => {
-    const added = addedProject(prevNames.current, names);
-    prevNames.current = names;
+  // A project that appears while this view is open (not the first load) becomes the selected one.
+  const [prevNames, setPrevNames] = useState(names);
+  if (names.join("\n") !== prevNames.join("\n")) {
+    setPrevNames(names);
+    const added = addedProject(prevNames, names);
     if (added) setSelected(added);
-  });
+  }
 
   if (!state) return <Loading />;
   const shown = shownProject(names, selected, projFilter);

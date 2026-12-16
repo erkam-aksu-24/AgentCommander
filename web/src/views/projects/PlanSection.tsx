@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useApp } from "../../api/AppState";
 import type { Project } from "../../api/types";
 import { useToast } from "../../components/Toast";
@@ -20,7 +20,11 @@ export function PlanSection({ project, briefDraft, conventionsDraft, onDraftsSav
   // The details element is open while planning; it follows `planning` only when that flips,
   // so a manual toggle by the user survives the 1.5s state refreshes.
   const [open, setOpen] = useState(planning);
-  useEffect(() => setOpen(planning), [planning]);
+  const [shownPlanning, setShownPlanning] = useState(planning);
+  if (shownPlanning !== planning) {
+    setShownPlanning(planning);
+    setOpen(planning);
+  }
 
   // Blocks double clicks until the save+plan requests finish (planStatus flips only on a later refresh).
   const [busy, setBusy] = useState(false);

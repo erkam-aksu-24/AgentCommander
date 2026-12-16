@@ -105,7 +105,6 @@ export function LevelTable() {
 
 function LevelSkillsDialog({ level, onClose }: { level: number; onClose: () => void }) {
   const { state, act } = useApp();
-  const toast = useToast();
   const [q, setQ] = useState("");
   if (!state) return <Loading />;
   const info = levelSkillInfo(state, level);

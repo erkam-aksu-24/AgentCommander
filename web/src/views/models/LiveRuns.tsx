@@ -8,9 +8,9 @@ import { runKindTag, runLabel } from "../../lib/models";
 
 export function LiveRuns() {
   const { state, act } = useApp();
-  const [, setTick] = useState(0);
+  const [now, setNow] = useState(Date.now);
   // Elapsed times tick locally every second; no request is made.
-  useVisibleInterval(() => setTick(n => n + 1), 1000);
+  useVisibleInterval(() => setNow(Date.now()), 1000);
   if (!state) return <Loading />;
   const live = runsActive(state);
   return (
@@ -25,7 +25,7 @@ export function LiveRuns() {
           <div key={r.id} className="runrow">
             <span className={"kind " + (r.kind || "worker")}>{runKindTag(r.kind)}</span>
             <div className="tx"><b>{r.model}</b>{" · " + runLabel(state, r)}</div>
-            <span className="el">{fmtDur(Date.now() - Date.parse(r.startedAt))}</span>
+            <span className="el">{fmtDur(now - Date.parse(r.startedAt))}</span>
             <button className="btn sm bad" onClick={() => act("/api/run/stop", { id: r.id }, { quiet: true })}>Durdur</button>
           </div>
         ))}
