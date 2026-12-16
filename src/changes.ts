@@ -168,7 +168,8 @@ export async function previewInfo(dir: string): Promise<{ root: string; hasIndex
 
 /**
  * Static file for the preview server: `pathname` is resolved inside `dir` only. Extension-less paths that do not exist fall back to
- * index.html (single-page apps), directories serve their index.html, and `.git` or any path escape is refused.
+ * index.html (single-page apps), directories serve their index.html. Dot-files and dot-folders (.env, .git, …; only .well-known
+ * is served) and any path escape are refused, including one through a symlink: the real path must stay inside the real root.
  */
 export async function staticFile(dir: string, pathname: string): Promise<{ status: number; type: string; body: Buffer }> {
   const miss = (status: number, msg: string) => ({ status, type: "text/plain; charset=utf-8", body: Buffer.from(msg) });
@@ -177,7 +178,7 @@ export async function staticFile(dir: string, pathname: string): Promise<{ statu
     let seg: string;
     try { seg = decodeURIComponent(raw); } catch { return miss(400, "Bad request"); }
     if (seg === "") continue;
-    if (seg === ".." || seg === "." || /[\\/:\x00]/.test(seg) || seg.toLowerCase() === ".git") return miss(403, "Forbidden");
+    if ((seg.startsWith(".") && seg.toLowerCase() !== ".well-known") || /[\\/:\x00]/.test(seg)) return miss(403, "Forbidden");
     segs.push(seg);
   }
   const root = path.resolve(dir);
@@ -188,6 +189,11 @@ export async function staticFile(dir: string, pathname: string): Promise<{ statu
   if (st?.isDirectory()) file = path.join(file, "index.html");
   else if (!st && !path.extname(file)) file = path.join(root, "index.html");
   try {
+    const realRoot = await fs.realpath(root);
+    const real = await fs.realpath(file);
+    if (real !== realRoot && !real.startsWith(realRoot.endsWith(path.sep) ? realRoot : realRoot + path.sep)) return miss(403, "Forbidden");
+    if (path.relative(realRoot, real).split(path.sep).some(seg => seg.startsWith(".") && seg.toLowerCase() !== ".well-known")) return miss(403, "Forbidden");
+    file = real;
     const fst = await fs.stat(file);
     if (!fst.isFile() || fst.size > 25 * 1024 * 1024) return miss(404, "Dosya yok.");
     return { status: 200, type: TYPES[path.extname(file).toLowerCase()] ?? "application/octet-stream", body: await fs.readFile(file) };
