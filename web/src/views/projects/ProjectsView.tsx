@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Loading } from "../../components/Loading";
 import { useApp } from "../../api/AppState";
 import { addedProject, shownProject } from "../../lib/projects";
 import { DocDialog } from "./DocDialog";
@@ -33,7 +34,7 @@ export function ProjectsView({ projFilter, onShowOnBoard, onOpenChat }: { projFi
     if (added) setSelected(added);
   });
 
-  if (!state) return null;
+  if (!state) return <Loading />;
   const shown = shownProject(names, selected, projFilter);
   const current = shown ? state.projects[shown] : undefined;
   return (

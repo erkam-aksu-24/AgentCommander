@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { useToast } from "../../components/Toast";
+import { useConfirm } from "../../components/Confirm";
 import { postJson } from "../../api/client";
 import { refreshEngine, reloadEngines, setupManager, useEngines } from "../../api/useEngines";
 import { stateBadge } from "../../lib/models";
@@ -13,6 +15,8 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 export function EnginesBox() {
   const { engines, loaded } = useEngines();
+  const confirm = useConfirm();
+  const toast = useToast();
   const [busy, setBusy] = useState<Record<string, "login" | "check" | "setup">>({});
   const [retrying, setRetrying] = useState(false);
   const alive = useRef(true);
@@ -34,18 +38,18 @@ export function EnginesBox() {
   }
 
   async function linkManager(id: string) {
-    if (!confirm(SETUP_CONFIRM)) return;
+    if (!await confirm({ title: "Antigravity bağlantısı", message: SETUP_CONFIRM, confirmLabel: "Bağla" })) return;
     mark(id, "setup");
     const r = await setupManager(id);
     mark(id);
-    if (!r.engine) alert(r.error ?? "Üst ajan bağlantısı kurulamadı");
+    if (!r.engine) toast(r.error ?? "Üst ajan bağlantısı kurulamadı", { tone: "error" });
   }
 
   // The server opens the tool's own login in a visible window; the panel only re-checks the status until it is ready.
   async function connect(id: string) {
     mark(id, "login");
     const r = await postJson("/api/engines/" + encodeURIComponent(id) + "/login", {});
-    if (!r.ok) { mark(id); alert(r.error); return; }
+    if (!r.ok) { mark(id); toast(r.error, { tone: "error", detail: r.detail }); return; }
     for (let i = 0; i < POLL_MAX && alive.current; i++) {
       await sleep(POLL_MS);
       if (!alive.current) return;

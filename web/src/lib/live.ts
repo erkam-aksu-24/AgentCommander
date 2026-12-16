@@ -61,8 +61,29 @@ export function nextFile(files: ChangedFile[], cur: string): string {
   return files.some(f => f.path === cur) ? cur : files[0]?.path ?? "";
 }
 
-export function checkUrl(v: string): string {
-  return /^https?:\/\//i.test(v) ? "" : "Adres http:// veya https:// ile başlamalı";
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "0.0.0.0"]);
+
+function hostKey(u: URL): string {
+  const port = u.port || (u.protocol === "https:" ? "443" : "80");
+  return (LOOPBACK.has(u.hostname) ? "loopback" : u.hostname) + ":" + port;
+}
+
+/**
+ * True when `url` points at the dashboard itself (same origin, or the same port under another loopback name).
+ * A page framed with allow-same-origin from there could call the dashboard API, so it must never be previewed.
+ */
+export function isOwnOrigin(url: string, own: string = typeof location !== "undefined" ? location.origin : ""): boolean {
+  if (!own) return false;
+  try {
+    return hostKey(new URL(url, own)) === hostKey(new URL(own));
+  } catch { return false; }
+}
+
+export const OWN_ORIGIN_ERROR = "Panelin kendi adresi önizlenemez; çalışan uygulamanın adresini yazın";
+
+export function checkUrl(v: string, own?: string): string {
+  if (!/^https?:\/\//i.test(v)) return "Adres http:// veya https:// ile başlamalı";
+  return isOwnOrigin(v, own) ? OWN_ORIGIN_ERROR : "";
 }
 
 export function urlPlaceholder(suggested: string): string {

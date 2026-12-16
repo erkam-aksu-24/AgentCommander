@@ -26,6 +26,7 @@ import "./theme/live.css";
 import "./theme/usage.css";
 import { App } from "./App";
 import { AppStateProvider } from "./api/AppState";
+import { ConfirmProvider } from "./components/Confirm";
 import { ToastProvider } from "./components/Toast";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 
@@ -35,11 +36,13 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 createRoot(document.getElementById("root")!).render(
   <ErrorBoundary>
     <ToastProvider>
-      <AppStateProvider>
-        <ErrorBoundary>
-          <App />
-        </ErrorBoundary>
-      </AppStateProvider>
+      <ConfirmProvider>
+        <AppStateProvider>
+          <ErrorBoundary>
+            <App />
+          </ErrorBoundary>
+        </AppStateProvider>
+      </ConfirmProvider>
     </ToastProvider>
   </ErrorBoundary>,
 );

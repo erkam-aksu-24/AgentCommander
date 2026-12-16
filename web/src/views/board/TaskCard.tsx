@@ -1,5 +1,6 @@
 import type { DragEvent, KeyboardEvent, MouseEvent } from "react";
 import { useApp } from "../../api/AppState";
+import { usePrompt } from "../../components/Confirm";
 import { useEngines } from "../../api/useEngines";
 import type { Task } from "../../api/types";
 import { LEVEL_NAMES, cardMeta, cardState, lastNote, taskCode, taskRoute } from "../../lib/board";
@@ -18,6 +19,7 @@ type Props = {
 export function TaskCard({ task: t, projFilter, dragging, onOpen, onWatch, onDragStart, onDragEnd }: Props) {
   const { state, act } = useApp();
   const { engines } = useEngines();
+  const prompt = usePrompt();
   if (!state) return null;
   const st = t.status;
   const open = () => onOpen(t.id);
@@ -32,8 +34,8 @@ export function TaskCard({ task: t, projFilter, dragging, onOpen, onWatch, onDra
   };
   const stop = (fn: () => void) => (e: MouseEvent) => { e.stopPropagation(); fn(); };
   const approve = () => void act("/api/task/" + t.id, { status: "done", note: "Onaylandı" }, { quiet: true });
-  const sendBack = () => {
-    const n = prompt("Düzeltme notu?");
+  const sendBack = async () => {
+    const n = await prompt({ title: "Geri gönder", label: "Düzeltme notu", confirmLabel: "Geri gönder", placeholder: "Ne düzeltilmeli?" });
     if (n) void act("/api/task/" + t.id, { status: "todo", note: "Revize: " + n }, { quiet: true });
   };
 

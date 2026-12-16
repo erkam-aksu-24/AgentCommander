@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { ApiState } from "../api/types";
 import {
-  changesSig, changesSummary, checkUrl, diffRows, fileTag, nextFile, pickSource, previewNote, urlPlaceholder, watchSources,
+  changesSig, changesSummary, checkUrl, isOwnOrigin, diffRows, fileTag, nextFile, pickSource, previewNote, urlPlaceholder, watchSources,
 } from "./live";
 
 function stateWith(partial: Record<string, unknown>): ApiState {
@@ -85,4 +85,16 @@ test("url helpers", () => {
   expect(previewNote(false, "http://localhost:5000")).toBe("Statik sayfa yok. Uygulamayı çalıştırıp şu adresi yazın: http://localhost:5000");
   expect(previewNote(true, "http://localhost:5000")).toBe("");
   expect(previewNote(false, "")).toBe("");
+});
+
+test("previews of the dashboard's own origin are rejected", () => {
+  const own = "http://127.0.0.1:4777";
+  expect(isOwnOrigin("http://127.0.0.1:4777/x", own)).toBe(true);
+  expect(isOwnOrigin("http://localhost:4777", own)).toBe(true);
+  expect(isOwnOrigin("http://localhost:5173", own)).toBe(false);
+  expect(isOwnOrigin("http://127.0.0.1:4778", own)).toBe(false);
+  expect(isOwnOrigin("http://example.com", own)).toBe(false);
+  expect(isOwnOrigin("not a url", "")).toBe(false);
+  expect(checkUrl("http://localhost:4777/api/state", own)).not.toBe("");
+  expect(checkUrl("http://localhost:5173", own)).toBe("");
 });

@@ -1,6 +1,6 @@
 /* Live runs of the models view. */
 .runrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:8px 10px;background:var(--side);border:1px solid var(--line);border-radius:var(--r-in);margin-top:6px}
-.runrow .tx{min-width:0;font:400 11px/16.5px var(--sans);color:var(--fg2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.runrow .tx b{font:500 11px/16.5px var(--mono);color:var(--fg)}
-.runrow .el{font:400 10px/15px var(--mono);color:var(--mut2)}
-.kind{border-radius:4px;padding:2px 6px;font:500 10px/15px var(--mono);border:1px solid}
+.runrow .tx{min-width:0;font:400 12px/16.5px var(--sans);color:var(--fg2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.runrow .tx b{font:500 12px/16.5px var(--mono);color:var(--fg)}
+.runrow .el{font:400 11px/15px var(--mono);color:var(--mut2)}
+.kind{border-radius:4px;padding:2px 6px;font:500 11px/15px var(--mono);border:1px solid}
 .kind.plan{color:var(--ind2);border-color:color-mix(in srgb,var(--ind) 40%,transparent);background:color-mix(in srgb,var(--ind) 12%,transparent)}.kind.review{color:var(--amb);border-color:color-mix(in srgb,var(--amb) 40%,transparent);background:color-mix(in srgb,var(--amb) 10%,transparent)}.kind.triage{color:var(--vio);border-color:color-mix(in srgb,var(--vio) 40%,transparent);background:color-mix(in srgb,var(--vio) 10%,transparent)}.kind.chat{color:var(--grn);border-color:color-mix(in srgb,var(--grn) 40%,transparent);background:color-mix(in srgb,var(--grn) 10%,transparent)}.kind.worker{color:var(--sky);border-color:color-mix(in srgb,var(--sky) 40%,transparent);background:color-mix(in srgb,var(--sky) 10%,transparent)}

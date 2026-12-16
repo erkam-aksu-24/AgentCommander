@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useApp } from "../api/AppState";
 import { useToast } from "../components/Toast";
 import { commandHints } from "../features/commands/commands";
@@ -10,6 +10,11 @@ export function Composer({ project }: { project: string }) {
   const [text, setText] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const hints = commandHints(text, state?.skills ?? {});
+  const listId = useId();
+  // Arrow-key selection inside the hint list; -1 means none, so Enter still sends the message.
+  const [activeRaw, setActive] = useState(-1);
+  const active = activeRaw < hints.length ? activeRaw : -1;
+  const optId = (i: number) => listId + "-" + i;
   const toast = useToast();
   const textRef = useRef(text);
   textRef.current = text;
@@ -25,7 +30,22 @@ export function Composer({ project }: { project: string }) {
   }, [text]);
 
   // Enter sends, Shift+Enter adds a new line (not while an IME is composing a character).
+  const pickHint = (i: number) => {
+    setText(hints[i].insert);
+    setActive(-1);
+    inputRef.current?.focus();
+  };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (hints.length && !e.nativeEvent.isComposing) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const n = hints.length;
+        setActive(a => (e.key === "ArrowDown" ? (a + 1) % n : (a <= 0 ? n - 1 : a - 1)));
+        return;
+      }
+      if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey && active >= 0) { e.preventDefault(); pickHint(active); return; }
+      if (e.key === "Escape" && active >= 0) { e.preventDefault(); setActive(-1); return; }
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       e.currentTarget.form?.requestSubmit();
@@ -46,15 +66,18 @@ export function Composer({ project }: { project: string }) {
   return (
     <form className="compose" onSubmit={submit}>
       <div className="row"><span className="cap">ÜST AJANA YAZIYORSUNUZ</span><span className="empty">komut için / yazın (örn. /durum)</span></div>
-      <div className={"cmdhints" + (hints.length ? " show" : "")}>
-        {hints.map(h => (
-          <div key={h.label} className={h.skill ? "sk" : undefined} onClick={() => { setText(h.insert); inputRef.current?.focus(); }}>
+      <div id={listId} className={"cmdhints" + (hints.length ? " show" : "")} role="listbox" aria-label="Komut önerileri" hidden={!hints.length}>
+        {hints.map((h, i) => (
+          <button
+            key={h.label} type="button" role="option" id={optId(i)} tabIndex={-1} aria-selected={i === active}
+            className={(h.skill ? "sk" : "") + (i === active ? " act" : "")} onClick={() => pickHint(i)}
+          >
             <b>{h.label}</b><span>{h.hint}</span>
-          </div>
+          </button>
         ))}
       </div>
       <div className="row2">
-        <textarea ref={inputRef} className="inp" name="text" rows={1} placeholder={mic.busy ? "Çözümleniyor…" : composerPlaceholder(project)} required maxLength={8000} autoComplete="off" value={text} onKeyDown={onKeyDown} onChange={e => setText(e.target.value)} />
+        <textarea ref={inputRef} className="inp" name="text" aria-label="Üst ajana mesaj" aria-controls={hints.length ? listId : undefined} aria-activedescendant={active >= 0 ? optId(active) : undefined} rows={1} placeholder={mic.busy ? "Çözümleniyor…" : composerPlaceholder(project)} required maxLength={8000} autoComplete="off" value={text} onKeyDown={onKeyDown} onChange={e => { setText(e.target.value); setActive(-1); }} />
         <button
           className="mic" type="button" hidden={!mic.visible} disabled={mic.busy} onClick={mic.toggle}
           aria-label={mic.listening ? "Dinlemeyi bitir" : "Sesle yaz"} aria-pressed={mic.listening}

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { useVisibleInterval } from "../hooks/useVisibleInterval";
+import { friendlyError } from "../lib/errors";
 import type { UsageReport } from "../../../src/usage";
 
 const REFRESH_MS = 15_000;
@@ -10,18 +12,15 @@ export function useUsage(days: number) {
   const load = useCallback(async () => {
     try {
       const r = await fetch("/api/usage?days=" + days);
-      if (!r.ok) throw new Error(String(r.status));
+      if (!r.ok) throw new Error("HTTP " + r.status);
       setReport(await r.json() as UsageReport);
       setError("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(friendlyError(e).message);
     }
   }, [days]);
-  useEffect(() => {
-    void load();
-    const id = setInterval(() => void load(), REFRESH_MS);
-    return () => clearInterval(id);
-  }, [load]);
+  useEffect(() => { void load(); }, [load]);
+  useVisibleInterval(() => void load(), REFRESH_MS);
   return { report, error, reload: load };
 }
 

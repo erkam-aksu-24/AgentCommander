@@ -3,6 +3,7 @@ import { useApp } from "../../api/AppState";
 import { useToast } from "../../components/Toast";
 import type { TaskStatus } from "../../api/types";
 import { STATUSES, dropTarget, liveWorkerRun, tasksFor } from "../../lib/board";
+import { Loading } from "../../components/Loading";
 import { Dialog } from "../../components/Dialog";
 import { QuickTaskForm } from "./QuickTaskForm";
 import { TaskCard } from "./TaskCard";
@@ -27,7 +28,7 @@ export function BoardView({ projFilter }: { projFilter: string }) {
       window.removeEventListener("drop", reset);
     };
   }, []);
-  if (!state) return null;
+  if (!state) return <Loading />;
   const watchRun = (taskId: number): void => {
     const run = liveWorkerRun(state, taskId);
     if (!run) { toast("Bu görev şu an çalışmıyor"); return; }

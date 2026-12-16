@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useConfirm } from "../../components/Confirm";
 import type { DraftTeam, Skill } from "../../api/types";
 import {
   addTeamSkill,
@@ -46,8 +47,9 @@ function DraftTeamBox({ team, idx, teams, skills, busy, idPrefix, onTeamsChange,
     }
   };
 
-  const remove = () => {
-    if (!confirm(team.name + " takımı taslaktan çıkarılsın mı?")) return;
+  const confirm = useConfirm();
+  const remove = async () => {
+    if (!await confirm({ title: "Takımı çıkar", message: team.name + " takımı taslaktan çıkarılsın mı?", confirmLabel: "Çıkar", danger: true })) return;
     onRemove();
   };
 

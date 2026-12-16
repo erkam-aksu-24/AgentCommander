@@ -1,4 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { Suspense, lazy, useEffect, useState, type ReactNode } from "react";
+import { ConnectionBanner } from "./components/ConnectionBanner";
+import { Loading } from "./components/Loading";
 import { Header } from "./layout/Header";
 import { PauseBar } from "./layout/PauseBar";
 import { PageActionsSlot } from "./layout/PageActions";
@@ -6,13 +8,15 @@ import { RightPanel } from "./layout/RightPanel";
 import { Sidebar } from "./layout/Sidebar";
 import { TopDock } from "./layout/TopDock";
 import { parseViewHash, type ViewId } from "./lib/views";
-import { BoardView } from "./views/board/BoardView";
-import { ProjectsView } from "./views/projects/ProjectsView";
-import { ModelsView } from "./views/models/ModelsView";
-import { TeamsView } from "./views/teams/TeamsView";
-import { SkillsView } from "./views/skills/SkillsView";
-import { LiveView } from "./views/live/LiveView";
-import { UsageView } from "./views/usage/UsageView";
+
+// Each screen is its own chunk, loaded when first opened.
+const BoardView = lazy(() => import("./views/board/BoardView").then(m => ({ default: m.BoardView })));
+const ProjectsView = lazy(() => import("./views/projects/ProjectsView").then(m => ({ default: m.ProjectsView })));
+const ModelsView = lazy(() => import("./views/models/ModelsView").then(m => ({ default: m.ModelsView })));
+const TeamsView = lazy(() => import("./views/teams/TeamsView").then(m => ({ default: m.TeamsView })));
+const SkillsView = lazy(() => import("./views/skills/SkillsView").then(m => ({ default: m.SkillsView })));
+const LiveView = lazy(() => import("./views/live/LiveView").then(m => ({ default: m.LiveView })));
+const UsageView = lazy(() => import("./views/usage/UsageView").then(m => ({ default: m.UsageView })));
 
 function initialRightOpen(): boolean {
   try {
@@ -65,14 +69,15 @@ export function App() {
 
   return (
     <div className="shell">
-      <a className="skip" href="#main" onClick={e => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Panoya geç</a>
+      <a className="skip" href="#main" onClick={e => { e.preventDefault(); document.getElementById("main")?.focus(); }}>İçeriğe geç</a>
       <TopDock view={view} onView={id => { location.hash = id; }} onNewProject={newProject} />
+      <ConnectionBanner />
       <div className={"app" + (rightOpen ? "" : " noright")}>
         <Sidebar projFilter={projFilter} onProjFilter={setProjFilter} />
         <main className="center" id="main" tabIndex={-1}>
           <Header view={view} projFilter={projFilter} rightOpen={rightOpen} onToggleRight={toggleRight} slotRef={setSlot} />
           <PauseBar />
-          <PageActionsSlot value={slot}>{screens[view]}</PageActionsSlot>
+          <PageActionsSlot value={slot}><Suspense fallback={<Loading />}>{screens[view]}</Suspense></PageActionsSlot>
         </main>
         <RightPanel projFilter={projFilter} />
       </div>

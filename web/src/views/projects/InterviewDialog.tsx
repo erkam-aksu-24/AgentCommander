@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useConfirm } from "../../components/Confirm";
 import { useApp } from "../../api/AppState";
 import type { Project } from "../../api/types";
 import { Dialog } from "../../components/Dialog";
@@ -17,12 +18,13 @@ export function InterviewDialog({ project, open, idea, onIdeaChange, onStarted, 
   onApplied?: () => void;
 }) {
   const { act } = useApp();
+  const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const iv = project.interview;
   const answeredTurns = iv ? iv.turns.filter(t => t.answers !== undefined) : [];
 
   const cancel = async () => {
-    if (!confirm("Konuşma silinsin mi? Yazılan cevaplar kaybolur.")) return;
+    if (!await confirm({ title: "Konuşmayı sil", message: "Konuşma silinsin mi? Yazılan cevaplar kaybolur.", confirmLabel: "Sil", danger: true })) return;
     setBusy(true);
     try {
       const r = await act("/api/project/interview/cancel", { name: project.name }, { quiet: true });
