@@ -44,8 +44,16 @@ st = await waitFor("proj:fake", 20_000);
 assert.equal(st.state, "running", st.log);
 assert.equal(await (await fetch(st.url)).text(), "hello dev");
 assert.equal(stopDev("proj:fake"), true);
-await new Promise(r => setTimeout(r, 800));
-await assert.rejects(fetch(st.url));
+// Killing the tree (taskkill /T on Windows) is asynchronous: wait until the port stops answering instead of a fixed pause.
+{
+  const deadline = Date.now() + 15_000;
+  let closed = false;
+  while (!closed && Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, 250));
+    closed = await fetch(st.url, { signal: AbortSignal.timeout(2_000) }).then(() => false, () => true);
+  }
+  assert.ok(closed, "dev server still answers 15 s after stopDev");
+}
 console.log("fake project ok:", st.command, st.url);
 
 // Real Vite: this repository's panel.
