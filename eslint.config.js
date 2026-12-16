@@ -21,7 +21,7 @@ export default tseslint.config(
     },
   },
   {
-    // Relaxed so the existing code passes; tighten these over time (warn -> error).
+    // web/src stays at warn while its cleanup is in progress; everything else is strict.
     rules: {
       "@typescript-eslint/no-explicit-any": "warn",
       "no-useless-escape": "warn",
@@ -29,6 +29,17 @@ export default tseslint.config(
       "no-control-regex": "warn",
       "prefer-const": "warn",
       "@typescript-eslint/no-unused-vars": "warn",
+    },
+  },
+  {
+    ignores: ["web/src/**"],
+    rules: {
+      "@typescript-eslint/no-explicit-any": "error",
+      "no-useless-escape": "error",
+      "no-irregular-whitespace": "error",
+      "no-control-regex": "error",
+      "prefer-const": "error",
+      "@typescript-eslint/no-unused-vars": "error",
     },
   },
   {

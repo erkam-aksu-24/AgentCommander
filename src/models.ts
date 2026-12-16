@@ -4,7 +4,6 @@
  * (claude "opus-high", codex "gpt-5.5@high", agy none). A task's model override is written "<engine>:<model>", e.g. "agy:<id>",
  * "claude:<alias>" or "codex:<model>"; it splits at the first ':'.
  */
-import { read, write } from "./db/tx.js";
 import { agyPath, fetchModels, parseModels, refreshModels } from "./engines/agy.js";
 import { CLAUDE_ALIASES, CLAUDE_EFFORTS, CLAUDE_MODELS, claudeLabel, claudePath, splitClaude } from "./engines/claude.js";
 import { getEngine, listEngines } from "./engines/index.js";

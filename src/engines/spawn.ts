@@ -85,6 +85,7 @@ export function runShort(exe: string, args: string[], timeoutMs: number, verbati
     const out = collect();
     const err = collect();
     let done = false;
+    // eslint-disable-next-line prefer-const -- assigned after finish() is defined; finish may run first (catch path)
     let timer: NodeJS.Timeout | undefined;
     const finish = (code: number | null, errCode?: string) => {
       if (done) return;
