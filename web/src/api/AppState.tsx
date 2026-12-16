@@ -4,12 +4,15 @@ import { useToast } from "../components/Toast";
 import { postJson } from "./client";
 import type { ApiState } from "./types";
 
+/** Parsed JSON body of a successful POST; callers that read a field name its type through `act<T>`. */
+export type ActData = Record<string, unknown>;
+
 type AppApi = {
   state: ApiState | null;
   latencyMs: number | null;
   connected: boolean;
   refresh(): Promise<void>;
-  act(path: string, body: unknown, opts?: { quiet?: boolean }): Promise<any | null>;
+  act<T = ActData>(path: string, body: unknown, opts?: { quiet?: boolean }): Promise<T | null>;
 };
 
 const AppContext = createContext<AppApi | null>(null);
@@ -30,21 +33,24 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const inflight = useRef<Promise<void> | null>(null);
   const failures = useRef(0);
 
-  const load = useCallback(async () => {
+  // State is only set once the request settles (a promise callback), never synchronously in the caller's effect.
+  const load = useCallback((): Promise<void> => {
     const t0 = performance.now();
-    try {
-      const r = await fetch("/api/state?panel=1", { signal: AbortSignal.timeout(5000) });
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      const s = (await r.json()) as ApiState;
-      setState(s);
-      setLatencyMs(Math.round(performance.now() - t0));
-      failures.current = 0;
-      setConnected(true);
-    } catch {
-      setLatencyMs(null);
-      // One missed poll is noise (slow request, server restart); two in a row is an outage.
-      if (++failures.current >= 2) setConnected(false);
-    }
+    return fetch("/api/state?panel=1", { signal: AbortSignal.timeout(5000) })
+      .then(r => {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json() as Promise<ApiState>;
+      })
+      .then(s => {
+        setState(s);
+        setLatencyMs(Math.round(performance.now() - t0));
+        failures.current = 0;
+        setConnected(true);
+      }, () => {
+        setLatencyMs(null);
+        // One missed poll is noise (slow request, server restart); two in a row is an outage.
+        if (++failures.current >= 2) setConnected(false);
+      });
   }, []);
 
   // Requests never overlap: a caller waits for the one in flight, then runs its own.
@@ -64,12 +70,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("pagehide", bye);
   }, [refresh]);
 
-  const act = useCallback(async (path: string, body: unknown, opts?: { quiet?: boolean }) => {
+  const act = useCallback(async <T = ActData,>(path: string, body: unknown, opts?: { quiet?: boolean }): Promise<T | null> => {
     const r = await postJson(path, body);
     if (!r.ok) { toast(r.error, { tone: "error", detail: r.detail }); return null; }
     await refresh();
     if (!opts?.quiet) toast("Kaydedildi");
-    return r.data;
+    return r.data as T;
   }, [refresh, toast]);
 
   const value = useMemo(() => ({ state, latencyMs, connected, refresh, act }), [state, latencyMs, connected, refresh, act]);

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { postJson } from "./client";
 import type { EngineView } from "./types";
 
@@ -6,11 +6,11 @@ export type Engines = { engines: EngineView[]; loaded: boolean };
 
 let cache: EngineView[] | null = null;
 let pending: Promise<void> | null = null;
-const subscribers = new Set<(list: EngineView[]) => void>();
+const subscribers = new Set<() => void>();
 
 function publish(list: EngineView[]) {
   cache = list;
-  subscribers.forEach(f => f(list));
+  subscribers.forEach(f => f());
 }
 
 function load(): Promise<void> {
@@ -45,13 +45,16 @@ export async function setupManager(id: string): Promise<{ engine: EngineView | n
   return { engine: e };
 }
 
+function subscribe(onChange: () => void): () => void {
+  subscribers.add(onChange);
+  if (!cache?.length) void load();
+  return () => { subscribers.delete(onChange); };
+}
+
+const getCache = () => cache;
+
 /** Engines from /api/engines, fetched once on first use (the first answer can take a few seconds); empty on failure. */
 export function useEngines(): Engines {
-  const [list, setList] = useState<EngineView[] | null>(cache);
-  useEffect(() => {
-    subscribers.add(setList);
-    if (cache?.length) setList(cache); else void load();
-    return () => { subscribers.delete(setList); };
-  }, []);
+  const list = useSyncExternalStore(subscribe, getCache);
   return { engines: list ?? [], loaded: list !== null };
 }

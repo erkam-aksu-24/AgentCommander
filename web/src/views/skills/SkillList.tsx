@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { useConfirm } from "../../components/Confirm";
 import { useApp } from "../../api/AppState";
 import type { Skill } from "../../api/types";
@@ -25,15 +25,19 @@ function SkillCard({ k, onEdit }: { k: Skill; onEdit: (k: Skill) => void }) {
   const [requested, setRequested] = useState(false);
   const lv = k.levels ?? [];
 
-  async function load() {
+  // State is only set once the request settles.
+  function fetchText() {
+    return fetch("/api/skill?name=" + encodeURIComponent(k.name))
+      .then(r => r.json())
+      .then(j => setText(j.content || "(boş)"), () => {
+        setText("(boş)");
+        setRequested(false); // retry on the next open
+      });
+  }
+
+  function load() {
     setRequested(true);
-    try {
-      const j = await (await fetch("/api/skill?name=" + encodeURIComponent(k.name))).json();
-      setText(j.content || "(boş)");
-    } catch {
-      setText("(boş)");
-      setRequested(false); // retry on the next open
-    }
+    void fetchText();
   }
 
   function toggle() {
@@ -44,14 +48,15 @@ function SkillCard({ k, onEdit }: { k: Skill; onEdit: (k: Skill) => void }) {
 
   // A save changes updatedAt and size: drop the cached text, and refetch at once if the preview is open.
   const version = k.updatedAt + "|" + k.size;
-  const seenVersion = useRef(version);
-  useEffect(() => {
-    if (seenVersion.current === version) return;
-    seenVersion.current = version;
+  const [seenVersion, setSeenVersion] = useState(version);
+  if (seenVersion !== version) {
+    setSeenVersion(version);
     setText(undefined);
-    setRequested(false);
-    if (shown) void load();
-  }, [version]);
+    setRequested(shown); // an open preview refetches below
+  }
+  const refetch = useEffectEvent(() => { if (shown) void fetchText(); });
+  // Runs on mount too, when the preview is still closed (`shown` starts false), so it only fetches after a change.
+  useEffect(() => { refetch(); }, [version]);
 
   async function setTarget(patch: TargetPatch) {
     if (needsSizeConfirm(k, patch) && !await confirm({ title: "Beceri boyutu", message: sizeConfirmText(k), confirmLabel: "Devam et" })) return;
@@ -112,7 +117,7 @@ export function SkillList({ onEdit }: { onEdit: (k: Skill) => void }) {
   async function sync() {
     setSyncing(true);
     try {
-      const r = await act("/api/skills/sync", {}, { quiet: true });
+      const r = await act<{ added: string[] }>("/api/skills/sync", {}, { quiet: true });
       if (r) toast(r.added.length ? r.added.length + " beceri eklendi" : "Yeni beceri yok");
     } finally {
       setSyncing(false);

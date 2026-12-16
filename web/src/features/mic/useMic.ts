@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { friendlyError } from "../../lib/errors";
 import { micFix } from "./textfix";
 
@@ -32,8 +32,9 @@ const PAUSE_MS = 700, INTERIM_MS = 1500, MAX_SEG_MS = 25000;
 // Local Whisper first (interim text every ~1.5 s, a segment is finalised after ~0.7 s of silence);
 // if Whisper is missing or fails, the browser's own SpeechRecognition is used.
 export function useMic(opts: MicOptions) {
+  // Recognition callbacks run long after the render that started them; they read the latest options through this ref.
   const optsRef = useRef(opts);
-  optsRef.current = opts;
+  useLayoutEffect(() => { optsRef.current = opts; });
   const Rec = (window as MicWindow).SpeechRecognition ?? (window as MicWindow).webkitSpeechRecognition;
   const [whisper, setWhisperState] = useState(false);
   const [shown, setShown] = useState(!!Rec); // once shown, the button stays shown (as in the old UI)
@@ -152,6 +153,8 @@ export function useMic(opts: MicOptions) {
         post(g, true).then(t => { if (!g.final && t) { g.text = t; render(); } }).catch(() => {}).then(() => { interimBusy = false; });
       }
     };
+    // Not const: end() is set up (and may be called) before the interval starts.
+    // eslint-disable-next-line prefer-const
     let timer: number | undefined;
     function end() {
       if (!live) return;

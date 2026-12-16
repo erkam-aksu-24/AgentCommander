@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useApp } from "../../api/AppState";
 import { EMPTY_SKILL_FORM, nameFromFile } from "../../lib/skills";
 import type { SkillFormValue } from "../../lib/skills";
@@ -13,7 +13,7 @@ export function SkillForm({ value, onChange, formRef }: {
   const [fileKey, setFileKey] = useState(0);
   // The file read finishes later; use the latest value so edits made meanwhile are kept.
   const latest = useRef(value);
-  latest.current = value;
+  useLayoutEffect(() => { latest.current = value; });
 
   function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
