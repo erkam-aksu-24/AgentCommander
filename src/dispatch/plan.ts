@@ -6,7 +6,7 @@ import { APP_DIR, addMessage } from "../chat.js";
 import { read, write } from "../db/tx.js";
 import { planPrompt } from "../prompts.js";
 import { loadSkillsForManager } from "../skills.js";
-import { humanNotes, insertManagerRun, memoryNote } from "./common.js";
+import { failUnstartedRun, humanNotes, insertManagerRun, memoryNote, prepErrorText } from "./common.js";
 import { executeManager } from "./manager-runner.js";
 import { withManagerSlot } from "./state.js";
 
@@ -66,9 +66,19 @@ async function planWithSlot(projectName: string, handOff: () => () => void): Pro
     return insertManagerRun(st, { kind: "plan", project: projectName, workdir: project.path });
   });
   if (!run) return { ok: false, error: "Proje bulunamadı." };
-  const planSkills = await loadSkillsForManager(s0);
-  const planTeams = Object.fromEntries(Object.entries(s0.teams).filter(([, t]) => !t.project || t.project === project.name));
-  void executeManager("plan", planPrompt(project, files, s0.settings, s0.skillCount, s0.notes, planSkills, planTeams, s0.memory), run.id, project.path, [COLLAB_DIR], run.manager, s0.settings.managerCommands, async (ok, out) => {
+  let prompt: string;
+  try {
+    const planSkills = await loadSkillsForManager(s0);
+    const planTeams = Object.fromEntries(Object.entries(s0.teams).filter(([, t]) => !t.project || t.project === project.name));
+    prompt = planPrompt(project, files, s0.settings, s0.skillCount, s0.notes, planSkills, planTeams, s0.memory);
+  } catch (e) {
+    await failUnstartedRun(run.id, e, (st, msg) => {
+      const p = st.projects.get(projectName);
+      if (p?.planStatus === "planning") { p.planStatus = "error"; p.planNote = msg; st.projects.put(projectName, p); }
+    });
+    return { ok: false, error: prepErrorText(e) };
+  }
+  void executeManager("plan", prompt, run.id, project.path, [COLLAB_DIR], run.manager, s0.settings.managerCommands, async (ok, out) => {
     const roadmapPath = path.join(project.path, APP_DIR, "ROADMAP.md");
     let roadmap = false;
     try { await fs.access(roadmapPath); roadmap = true; } catch { /* missing */ }

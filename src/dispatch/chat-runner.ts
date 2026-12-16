@@ -9,7 +9,7 @@ import { chatPrompt, invokedSkillsBlock, figmaBlock, skillFolderBlock } from "..
 import { loadSkillsForManager, skillDir, readSkillContent } from "../skills.js";
 import { insertManagerRun, memoryNote } from "./common.js";
 import { afterManagerGit } from "./housekeeping.js";
-import { executeManager } from "./manager-runner.js";
+import { buildOrFail, executeManager } from "./manager-runner.js";
 import { chatAttempts, managerBackingOff, withManagerSlot } from "./state.js";
 
 // Chat context: enough earlier messages for a longer conversation (an idea, the manager's questions, the answers, a project proposal).
@@ -92,22 +92,26 @@ async function maybeStartChatWithSlot(handOff: () => () => void) {
     dirs = [...new Set([...projs.map(p => p.path), path.join(COLLAB_DIR, "worktrees")])].filter(d => d !== cwd);
   }
   const run = await write("manager", "manager", st => insertManagerRun(st, { kind: "chat", project: proj, workdir: cwd }));
-  // a message that starts with /<skill-name> invokes that library skill: its text goes into this run's prompt (within a budget)
-  const invoked: { name: string; content: string }[] = [];
-  const byLower = new Map(Object.keys(allSkills).map(n => [n.toLowerCase(), n]));
-  let budget = 12_000;
-  for (const m of pend) {
-    const mm = /^\/(\S+)/.exec(m.text.trim());
-    const real = mm ? byLower.get(mm[1]!.toLowerCase()) : undefined;
-    if (!real || invoked.some(x => x.name === real) || budget < 500) continue;
-    let content = (await readSkillContent(real, allSkills[real])).trim();
-    if (content.length > budget) content = content.slice(0, budget) + "\n…[skill truncated to fit the prompt]";
-    budget -= content.length;
-    invoked.push({ name: real, content });
-  }
-  const skills = await loadSkillsForManager({ skills: allSkills });
-  const promptProjects = proj ? { [proj]: projects[proj]! } : projects;
-  void executeManager("chat", chatPrompt(pend.map(fmt), recent, promptTasks, settings, promptProjects, skills, promptTeams, memory, skillFolderBlock(skillDir()) + invokedSkillsBlock(invoked, skillDir()) + (settings.managerFigma && getEngine(settings.manager.engine)?.figma === true ? figmaBlock(skillDir()) : "")), run.id, cwd, dirs, run.manager, settings.managerCommands, async (ok, out) => {
+  // the user gets the same reply as for a run that could not start (chatReplyText), instead of a record left "running"
+  const prompt = await buildOrFail(run.id, async () => {
+    // a message that starts with /<skill-name> invokes that library skill: its text goes into this run's prompt (within a budget)
+    const invoked: { name: string; content: string }[] = [];
+    const byLower = new Map(Object.keys(allSkills).map(n => [n.toLowerCase(), n]));
+    let budget = 12_000;
+    for (const m of pend) {
+      const mm = /^\/(\S+)/.exec(m.text.trim());
+      const real = mm ? byLower.get(mm[1]!.toLowerCase()) : undefined;
+      if (!real || invoked.some(x => x.name === real) || budget < 500) continue;
+      let content = (await readSkillContent(real, allSkills[real])).trim();
+      if (content.length > budget) content = content.slice(0, budget) + "\n…[skill truncated to fit the prompt]";
+      budget -= content.length;
+      invoked.push({ name: real, content });
+    }
+    const skills = await loadSkillsForManager({ skills: allSkills });
+    const promptProjects = proj ? { [proj]: projects[proj]! } : projects;
+    return chatPrompt(pend.map(fmt), recent, promptTasks, settings, promptProjects, skills, promptTeams, memory, skillFolderBlock(skillDir()) + invokedSkillsBlock(invoked, skillDir()) + (settings.managerFigma && getEngine(settings.manager.engine)?.figma === true ? figmaBlock(skillDir()) : ""));
+  }, (st, msg) => { addMessage(st, { from: "manager", to: "all", text: chatReplyText(false, msg, tries), ...(proj ? { project: proj } : {}) }); });
+  void executeManager("chat", prompt, run.id, cwd, dirs, run.manager, settings.managerCommands, async (ok, out) => {
     await write("manager", "manager", st => {
       const replied = messagesFor(st, proj).filter(m => m.from === "manager" && m.id > newest);
       if (replied.length) {

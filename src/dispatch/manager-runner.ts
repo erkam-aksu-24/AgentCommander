@@ -6,7 +6,8 @@ import { getEngine, type Spawned } from "../engines/index.js";
 import { skillDir } from "../skills.js";
 import { prepareAgySettings, neutralCwd } from "../sandbox.js";
 import { killTree } from "../proctree.js";
-import { MANAGER_TIMEOUT_S, collabEnv, liveFlush, managerRoute, managerSandboxNote, managerSetupError, timeoutText, type ManagerKind } from "./common.js";
+import type { Store } from "../db/api.js";
+import { MANAGER_TIMEOUT_S, collabEnv, failUnstartedRun, liveFlush, managerRoute, managerSandboxNote, managerSetupError, timeoutText, type ManagerKind } from "./common.js";
 import { writeManagerMcpConfig } from "./mcpconfig.js";
 import { spawnEngine } from "./spawn.js";
 import { handles, startManagerBackoff, type Handle } from "./state.js";
@@ -99,4 +100,17 @@ export async function executeManager(
       env
     });
   }, (ok, out) => onDone(ok, out));
+}
+
+/**
+ * Builds the prompt of an automatic manager run whose record is already inserted. On a throw the record is marked failed (not left
+ * "running"), the automatic runs back off like after a failed run, and the error propagates to the tick (which logs it).
+ */
+export async function buildOrFail(runId: number, build: () => Promise<string>, onFail?: (st: Store, msg: string) => void): Promise<string> {
+  try { return await build(); }
+  catch (e) {
+    await failUnstartedRun(runId, e, onFail);
+    startManagerBackoff();
+    throw e;
+  }
 }

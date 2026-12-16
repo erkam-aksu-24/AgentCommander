@@ -11,7 +11,7 @@ import { reviewPrompt, triagePrompt } from "../prompts.js";
 import { loadSkillsForManager } from "../skills.js";
 import { humanNotes, insertManagerRun, memoryNote } from "./common.js";
 import { afterManagerGit } from "./housekeeping.js";
-import { executeManager } from "./manager-runner.js";
+import { buildOrFail, executeManager } from "./manager-runner.js";
 import { managerBackingOff, reviewAttempts, withManagerSlot } from "./state.js";
 
 const TRIAGE_BATCH = 6; // blocked tasks the manager looks at in one run
@@ -67,9 +67,9 @@ async function maybeStartReviewWithSlot(handOff: () => () => void) {
   const dirs = [...new Set([...(projDir && cwd === projDir ? [projDir] : []), path.join(COLLAB_DIR, "worktrees")])];
   const run = await write("manager", "manager", st => insertManagerRun(st, { kind: "review", taskId: tasks[0]!.id, project: proj, workdir: cwd }));
   const ids = tasks.map(t => t.id);
-  const reviewSkills = await loadSkillsForManager(snap);
   const scope = batchScope(proj, tasks, projects, teams);
-  void executeManager("review", reviewPrompt(tasks, settings, scope.projects, notes, reviewSkills, scope.teams, memory), run.id, cwd, [...dirs.filter(d => d !== cwd), ...(Object.keys(scope.teams).length ? [path.join(COLLAB_DIR, "bridges")] : [])], run.manager, settings.managerCommands, async () => {
+  const prompt = await buildOrFail(run.id, async () => reviewPrompt(tasks, settings, scope.projects, notes, await loadSkillsForManager(snap), scope.teams, memory));
+  void executeManager("review", prompt, run.id, cwd, [...dirs.filter(d => d !== cwd), ...(Object.keys(scope.teams).length ? [path.join(COLLAB_DIR, "bridges")] : [])], run.manager, settings.managerCommands, async () => {
     const after = await read(st => new Map(ids.map(id => [id, st.tasks.get(id)] as const)));
     for (const id of ids) if (after.get(id)?.status === "review") reviewAttempts.set(id, (reviewAttempts.get(id) ?? 0) + 1);
     const stuck = ids.filter(id => (reviewAttempts.get(id) ?? 0) >= 2 && after.get(id)?.status === "review");
@@ -133,7 +133,8 @@ async function maybeStartTriageWithSlot(handOff: () => () => void) {
     return r;
   });
   const scope = batchScope(proj, tasks, projects, teams);
-  void executeManager("triage", triagePrompt(items, settings, scope.projects, scope.teams, memory), run.id, cwd, dirs, run.manager, settings.managerCommands, async () => {
+  const prompt = await buildOrFail(run.id, async () => triagePrompt(items, settings, scope.projects, scope.teams, memory));
+  void executeManager("triage", prompt, run.id, cwd, dirs, run.manager, settings.managerCommands, async () => {
     // the manager's own notes are log entries too: remember the length AFTER this run so they do not trigger another diagnosis
     await write("manager", "manager", st => {
       for (const id of ids) {

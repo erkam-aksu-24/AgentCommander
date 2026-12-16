@@ -100,12 +100,17 @@ export function insertManagerRun(
   return { id: r.id, manager };
 }
 
-/** Marks a run record that never got a process (its preparation threw) as failed. */
-export function failUnstartedRun(runId: number, e: unknown, extra?: (st: Store) => void): Promise<void> {
-  const msg = `Hazırlık hatası: ${(e as Error)?.message ?? String(e)}`;
+export const prepErrorText = (e: unknown) => `Hazırlık hatası: ${e instanceof Error ? e.message : String(e)}`;
+
+/**
+ * Marks a manager run record that never got a process (building its prompt threw after the record was inserted) as failed, so it
+ * does not stay "running" until the next restart. `extra` updates related state in the same transaction.
+ */
+export function failUnstartedRun(runId: number, e: unknown, extra?: (st: Store, msg: string) => void): Promise<void> {
+  const msg = prepErrorText(e);
   return write("manager", "manager", st => {
     st.runs.update(runId, { status: "error", endedAt: new Date().toISOString(), output: msg });
-    extra?.(st);
+    extra?.(st, msg);
   }).catch(() => undefined);
 }
 
