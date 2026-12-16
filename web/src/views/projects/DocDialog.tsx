@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Dialog } from "../../components/Dialog";
 import { Markdown } from "../../components/Markdown";
+import { t as tr } from "../../i18n";
 
 type Doc = { name: string; which: "roadmap" | "report" };
 type Loaded = { name: string; which: string } & ({ state: "missing" } | { state: "ok"; file: string; content: string });
@@ -28,14 +29,14 @@ export function DocDialog({ doc, onClose }: { doc: Doc | null; onClose: () => vo
 
   // A result for another document counts as still loading, so no frame shows old content under a new title.
   const res = loaded && loaded.name === name && loaded.which === which ? loaded : null;
-  const label = which === "report" ? "Rapor" : "Yol haritası";
+  const label = which === "report" ? tr("projects.doc.report") : tr("projects.doc.roadmap");
   return (
     <Dialog open={!!doc} onClose={onClose}>
       <h2>{name + " · " + label}</h2>
-      {!res ? <div className="empty">Yükleniyor…</div>
-        : res.state === "missing" ? <div className="empty">{label + " henüz yok. " + (which === "roadmap" ? 'Önce "Planla" deyin.' : "Tüm görevler bitince üst ajan yazar.")}</div>
+      {!res ? <div className="empty">{tr("projects.doc.loading")}</div>
+        : res.state === "missing" ? <div className="empty">{tr("projects.doc.missing", { label }) + (which === "roadmap" ? tr("projects.doc.missingRoadmap") : tr("projects.doc.missingReport"))}</div>
         : <><div className="meta">{".collab/" + res.file}</div><Markdown text={res.content} /></>}
-      <div className="acts"><button className="btn" onClick={onClose}>Kapat</button></div>
+      <div className="acts"><button className="btn" onClick={onClose}>{tr("projects.doc.close")}</button></div>
     </Dialog>
   );
 }

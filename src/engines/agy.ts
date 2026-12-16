@@ -8,6 +8,7 @@ import { read, write } from "../db/tx.js";
 import { COLLAB_DIR, type ModelInfo } from "../store.js";
 import { mergeEnv, runShort, spawnBuilt, type BuiltProcess } from "./spawn.js";
 import { MODEL_ID_RE, RUN_TIMEOUT_S, type BuiltArgs, type EngineAdapter, type EngineStatus, type ManagerSetupState, type RunRequest, type Spawned } from "./types.js";
+import { t } from "../i18n/index.js";
 
 const MODELS_TTL_MS = 10 * 60_000;
 const STATUS_TIMEOUT_MS = 30_000;
@@ -217,9 +218,9 @@ export const agyEngine: EngineAdapter = {
     },
     async install(indexJs: string): Promise<void> {
       const exe = agyPath();
-      if (isMissingExe(exe)) throw new Error("agy mcp add başarısız");
+      if (isMissingExe(exe)) throw new Error(t("http.engines.agyMcpAddFailed"));
       const r = await runShort(exe, ["mcp", "add", "collab", "--", process.execPath, indexJs], STATUS_TIMEOUT_MS);
-      if (r.code !== 0) throw new Error("agy mcp add başarısız");
+      if (r.code !== 0) throw new Error(t("http.engines.agyMcpAddFailed"));
     }
   }
 };

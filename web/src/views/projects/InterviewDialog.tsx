@@ -3,6 +3,7 @@ import { useConfirm } from "../../components/Confirm";
 import { useApp } from "../../api/AppState";
 import type { Project } from "../../api/types";
 import { Dialog } from "../../components/Dialog";
+import { t as tr } from "../../i18n";
 import { answerSummary } from "../../lib/interview";
 import { clearDraftEdit, InterviewDraft } from "./InterviewDraft";
 import { InterviewIdea } from "./InterviewIdea";
@@ -24,7 +25,7 @@ export function InterviewDialog({ project, open, idea, onIdeaChange, onStarted, 
   const answeredTurns = iv ? iv.turns.filter(t => t.answers !== undefined) : [];
 
   const cancel = async () => {
-    if (!await confirm({ title: "Konuşmayı sil", message: "Konuşma silinsin mi? Yazılan cevaplar kaybolur.", confirmLabel: "Sil", danger: true })) return;
+    if (!await confirm({ title: tr("interview.dialog.cancelTitle"), message: tr("interview.dialog.cancelMessage"), confirmLabel: tr("interview.dialog.delete"), danger: true })) return;
     setBusy(true);
     try {
       const r = await act("/api/project/interview/cancel", { name: project.name }, { quiet: true });
@@ -57,25 +58,25 @@ export function InterviewDialog({ project, open, idea, onIdeaChange, onStarted, 
 
   return (
     <Dialog open={open} onClose={onClose}>
-      <h2>{"Proje: " + project.name + " · Konuşarak tanımla"}</h2>
+      <h2>{tr("interview.dialog.title", { name: project.name })}</h2>
       {!iv ? (
         <InterviewIdea value={idea} onChange={onIdeaChange} onStart={start} onClose={onClose} />
       ) : (
         <>
           {project.brief ? (
             <details className="iv-hist">
-              <summary>Fikrin</summary>
+              <summary>{tr("interview.dialog.idea")}</summary>
               <div className="iv-idea-sum">{project.brief}</div>
             </details>
           ) : null}
           {answeredTurns.length > 0 && (
             <details className="iv-hist">
-              <summary>{"Geçmiş (" + answeredTurns.length + " tur)"}</summary>
+              <summary>{tr("interview.dialog.history", { count: answeredTurns.length })}</summary>
               {answeredTurns.map((turn, idx) => {
                 const byId = new Map((turn.answers ?? []).map(a => [a.questionId, a]));
                 return (
                   <div key={idx} className="iv-hturn">
-                    <div className="meta"><b>{(idx + 1) + ". tur"}</b></div>
+                    <div className="meta"><b>{tr("interview.dialog.turn", { n: idx + 1 })}</b></div>
                     {turn.questions.map(q => (
                       <div key={q.id} className="iv-hitem">
                         <span className="ivh">{q.header}</span>
@@ -92,11 +93,11 @@ export function InterviewDialog({ project, open, idea, onIdeaChange, onStarted, 
             <>
               <div className="iv-think">
                 <span className="spin" />
-                <span>Düşünüyor…</span>
+                <span>{tr("interview.dialog.thinking")}</span>
               </div>
               <div className="acts">
-                <button type="button" className="btn bad" disabled={busy} onClick={() => void cancel()}>Vazgeç</button>
-                <button type="button" className="btn" onClick={onClose}>Kapat</button>
+                <button type="button" className="btn bad" disabled={busy} onClick={() => void cancel()}>{tr("interview.dialog.cancel")}</button>
+                <button type="button" className="btn" onClick={onClose}>{tr("interview.dialog.close")}</button>
               </div>
             </>
           )}
@@ -108,11 +109,11 @@ export function InterviewDialog({ project, open, idea, onIdeaChange, onStarted, 
           )}
           {iv.status === "error" && (
             <>
-              <div className="iv-err">{iv.error || "Bir hata oluştu."}</div>
+              <div className="iv-err">{iv.error || tr("interview.dialog.genericError")}</div>
               <div className="acts">
-                <button type="button" className="btn pri" disabled={busy} onClick={() => void retry()}>Tekrar dene</button>
-                <button type="button" className="btn bad" disabled={busy} onClick={() => void cancel()}>Vazgeç</button>
-                <button type="button" className="btn" onClick={onClose}>Kapat</button>
+                <button type="button" className="btn pri" disabled={busy} onClick={() => void retry()}>{tr("interview.dialog.retry")}</button>
+                <button type="button" className="btn bad" disabled={busy} onClick={() => void cancel()}>{tr("interview.dialog.cancel")}</button>
+                <button type="button" className="btn" onClick={onClose}>{tr("interview.dialog.close")}</button>
               </div>
             </>
           )}

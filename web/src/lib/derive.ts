@@ -1,5 +1,6 @@
 import type { ApiState, Run } from "../api/types";
 import type { ViewId } from "./views";
+import { t } from "../i18n";
 
 export const runsActive = (s: ApiState): Run[] => s.runs.filter(r => r.status === "running" && s.running.includes(r.id));
 
@@ -27,17 +28,17 @@ export function navCounts(s: ApiState, usageWarnings = 0): Partial<Record<ViewId
 /** Count chip next to the page title ("6 görev"); null where the design shows none. */
 export function pageCount(s: ApiState, view: ViewId, projFilter: string): string | null {
   switch (view) {
-    case "board": return filteredTaskCount(s, validProjectFilter(s, projFilter)) + " görev";
-    case "live": return runsActive(s).filter(r => r.kind === "worker").length + " aktif çalışma";
-    case "projects": return Object.keys(s.projects).length + " proje";
-    case "teams": return Object.keys(s.teams).length + " takım";
-    case "skills": return Object.keys(s.skills).length + " beceri";
+    case "board": return t("shell.pageCount.board", { count: filteredTaskCount(s, validProjectFilter(s, projFilter)) });
+    case "live": return t("shell.pageCount.live", { count: runsActive(s).filter(r => r.kind === "worker").length });
+    case "projects": return t("shell.pageCount.projects", { count: Object.keys(s.projects).length });
+    case "teams": return t("shell.pageCount.teams", { count: Object.keys(s.teams).length });
+    case "skills": return t("shell.pageCount.skills", { count: Object.keys(s.skills).length });
     default: return null;
   }
 }
 
 export const PERMISSION_LABEL: Record<ApiState["settings"]["permission"], string> = {
-  edits: "Yalnız düzenleme", sandbox: "Korumalı alan", full: "Tam izin",
+  edits: t("shell.permission.edits"), sandbox: t("shell.permission.sandbox"), full: t("shell.permission.full"),
 };
 
 export const validProjectFilter = (s: ApiState, f: string): string => (f && Object.hasOwn(s.projects, f) ? f : "");
@@ -47,7 +48,7 @@ export const filteredTaskCount = (s: ApiState, f: string): number =>
 
 /** Second line of the pause bar; the "finishing" part is left out when nothing runs. */
 export const pauseHint = (todo: number, active: number): string =>
-  todo + " görev bekliyor" + (active ? " · " + active + " iş bitiyor, yenisi başlamaz" : "") + " · Devam edince kaldığı yerden sürer.";
+  t("shell.pauseBar.hint", { todo }) + (active ? t("shell.pauseBar.hintActive", { active }) : "") + t("shell.pauseBar.hintResume");
 
 /** Display name for an actor: the user's own name stands in for their internal id. */
 export const who = (s: ApiState, name: string): string => (name === s.me ? s.displayName : name);

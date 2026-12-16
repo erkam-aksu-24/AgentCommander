@@ -7,6 +7,7 @@ import { context7Server } from "../context7.js";
 import type { ModelInfo } from "../store.js";
 import { mergeEnv, runShort, spawnBuilt } from "./spawn.js";
 import type { BuiltArgs, EngineAdapter, EngineStatus, McpServer, RunRequest, Spawned } from "./types.js";
+import { t } from "../i18n/index.js";
 
 /** Variant / effort levels appended via `#` (e.g. `opencode/big-pickle#high`). */
 export const OPENCODE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
@@ -338,7 +339,7 @@ export const opencodeEngine: EngineAdapter = {
   permissions: ["edits", "full"] as const,
   managerCommands: "enforced",
   figma: false,
-  managerNote: "OpenCode komut kuralları komutun başına bakar; yönlendirme (>) gibi ekleri engellemez.",
+  get managerNote() { return t("http.engines.opencodeManagerNote"); },
 
   exe: opencodePath,
   split: splitOpencode,

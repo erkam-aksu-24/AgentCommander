@@ -1,5 +1,6 @@
 import { visibleInterval } from "../../hooks/useVisibleInterval";
 import { friendlyError } from "../../lib/errors";
+import { t } from "../../i18n";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export type DevDetect = { ok: boolean; reason?: string; pm?: string; framework?: string; scripts: string[]; script?: string; needsInstall?: boolean };
@@ -56,7 +57,7 @@ export function useDevServer(src: string): DevServer {
       if (!r.ok) setError(friendlyError(j.error || "", r.status).message);
       else if (j.status) setStatus(j.status);
       await load();
-    } catch { setError("Sunucuya ulaşılamadı"); } finally { setBusy(false); }
+    } catch { setError(t("live.dev.unreachable")); } finally { setBusy(false); }
   };
 
   return {

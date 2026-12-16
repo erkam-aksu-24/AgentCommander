@@ -9,6 +9,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { t } from "./i18n/index.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PY = process.env.STT_PYTHON ?? path.join(ROOT, "stt", ".venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
@@ -54,7 +55,7 @@ export function sttStart(): Promise<boolean> {
       try { msg = JSON.parse(line); } catch { continue; }
       if (msg.ready !== undefined) {
         if (msg.ready) { state = "ready"; device = msg.device ?? ""; settle(true); }
-        else { state = "failed"; lastError = msg.error ?? "model yüklenemedi"; settle(false); }
+        else { state = "failed"; lastError = msg.error ?? t("http.stt.modelLoadFailed"); settle(false); }
         continue;
       }
       const pd = msg.id !== undefined ? pending.get(msg.id) : undefined;
@@ -70,9 +71,9 @@ export function sttStart(): Promise<boolean> {
     child = null;
     const wasStarting = state === "starting";
     state = wasStarting ? "failed" : "off"; // a crash after start just restarts on the next request
-    if (wasStarting) lastError = why || errTail.trim().split("\n").pop() || "başlatılamadı";
+    if (wasStarting) lastError = why || errTail.trim().split("\n").pop() || t("http.stt.startFailed");
     settle(false);
-    for (const [id, pd] of pending) { clearTimeout(pd.timer); pd.reject(new Error("ses tanıma süreci kapandı")); pending.delete(id); }
+    for (const [id, pd] of pending) { clearTimeout(pd.timer); pd.reject(new Error(t("http.stt.closed"))); pending.delete(id); }
   };
   c.on("error", e => down(e.message));
   c.on("exit", () => down(""));
@@ -81,7 +82,7 @@ export function sttStart(): Promise<boolean> {
 
 /** Transcribes one recorded clip (webm/ogg/wav bytes). `fast` = live preview while still speaking (quicker, slightly less accurate). */
 export async function transcribe(audio: Buffer, ext = "webm", fast = false): Promise<string> {
-  if (!(await sttStart()) || !child) throw new Error(lastError || "ses tanıma hazır değil");
+  if (!(await sttStart()) || !child) throw new Error(lastError || t("http.stt.notReady"));
   // The worker handles one clip at a time. A live preview must never queue in front of a final clip,
   // and on CPU (~2x slower than real time) previews only pile up, so skip them there.
   if (fast && (device === "cpu" || pending.size > 0)) return "";
@@ -91,7 +92,7 @@ export async function transcribe(audio: Buffer, ext = "webm", fast = false): Pro
     await writeFile(file, audio);
     const id = nextId++;
     const text = await new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => { pending.delete(id); reject(new Error("ses tanıma zaman aşımı")); }, REQ_TIMEOUT_MS);
+      const timer = setTimeout(() => { pending.delete(id); reject(new Error(t("http.stt.timeout"))); }, REQ_TIMEOUT_MS);
       pending.set(id, { resolve, reject, timer });
       child!.stdin!.write(JSON.stringify({ id, path: file, prompt: PROMPT, fast }) + "\n");
     });

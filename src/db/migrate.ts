@@ -11,6 +11,7 @@ import { parseLegacy, retryFs, withLegacyLock } from "./legacy.js";
 import { readStateFile, writeStateFile } from "./sql/import.js";
 import { openDatabase } from "./sql/open.js";
 import { openSql } from "./sql/store.js";
+import { t } from "../i18n/index.js";
 
 const ALL = { messages: Number.MAX_SAFE_INTEGER, runs: Number.MAX_SAFE_INTEGER };
 
@@ -243,7 +244,7 @@ export async function migrateIfNeeded(dir: string, who: "dashboard" | "mcp"): Pr
   }
 
   if (who === "mcp") {
-    throw new Error("Paneli bir kez açın; durum yeni biçime taşınacak.");
+    throw new Error(t("db.openPanelOnce"));
   }
 
   return withLegacyLock(dir, async () => {

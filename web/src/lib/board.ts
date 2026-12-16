@@ -1,20 +1,23 @@
 import type { ApiState, Run, Task, TaskStatus } from "../api/types";
 import { validProjectFilter } from "./derive";
 import { waitingOn } from "./teams";
+import { t as tr } from "../i18n";
 
 export type Priority = NonNullable<Task["priority"]>;
 
 export const STATUSES: { id: TaskStatus; label: string }[] = [
-  { id: "todo", label: "Yapılacak" },
-  { id: "in_progress", label: "Devam" },
-  { id: "review", label: "İnceleme" },
-  { id: "blocked", label: "Engelli" },
-  { id: "done", label: "Bitti" },
+  { id: "todo", label: tr("board.status.todo") },
+  { id: "in_progress", label: tr("board.status.inProgress") },
+  { id: "review", label: tr("board.status.review") },
+  { id: "blocked", label: tr("board.status.blocked") },
+  { id: "done", label: tr("board.status.done") },
 ];
 
-export const PRIORITY_LABELS: Record<Priority, string> = { critical: "Kritik", high: "Yüksek", medium: "Orta", low: "Düşük" };
+export const PRIORITY_LABELS: Record<Priority, string> = { critical: tr("board.priority.critical"), high: tr("board.priority.high"), medium: tr("board.priority.medium"), low: tr("board.priority.low") };
 
-export const LEVEL_NAMES: Record<number, string> = { 1: "Çok basit", 2: "Basit", 3: "Orta", 4: "Zor", 5: "Çok zor", 6: "En zor" };
+export const LEVEL_NAMES: Record<number, string> = {
+  1: tr("board.level.n1"), 2: tr("board.level.n2"), 3: tr("board.level.n3"), 4: tr("board.level.n4"), 5: tr("board.level.n5"), 6: tr("board.level.n6"),
+};
 
 export const taskCode = (id: number): string => "#TSK-" + String(id).padStart(3, "0");
 
@@ -63,8 +66,8 @@ export type AddResult<T> = { kind: "add"; value: T } | { kind: "none" } | { kind
 export function addDep(s: ApiState, t: Task, input: string): AddResult<number[]> {
   const m = /\d+/.exec(input);
   const id = m ? Number(m[0]) : NaN;
-  if (!s.tasks.some(x => x.id === id)) return { kind: "error", message: "Görev bulunamadı. Listeden seçin." };
-  if (id === t.id) return { kind: "error", message: "Bir görev kendine bağlı olamaz." };
+  if (!s.tasks.some(x => x.id === id)) return { kind: "error", message: tr("board.errors.depNotFound") };
+  if (id === t.id) return { kind: "error", message: tr("board.errors.depSelf") };
   const cur = t.dependsOn || [];
   if (cur.includes(id)) return { kind: "none" };
   return { kind: "add", value: [...cur, id] };
@@ -73,10 +76,10 @@ export function addDep(s: ApiState, t: Task, input: string): AddResult<number[]>
 export function addSkill(s: ApiState, t: Task, input: string): AddResult<string[]> {
   const name = input.trim();
   if (!name) return { kind: "none" };
-  if (!Object.hasOwn(s.skills, name)) return { kind: "error", message: "Bilinmeyen beceri: " + name + ". Listeden seçin." };
+  if (!Object.hasOwn(s.skills, name)) return { kind: "error", message: tr("board.errors.unknownSkill", { name }) };
   const cur = t.skills || [];
   if (cur.includes(name)) return { kind: "none" };
-  if (cur.length >= 12) return { kind: "error", message: "Bir göreve en fazla 12 beceri atanır. Çok sayıda beceri için takım becerilerini kullanın." };
+  if (cur.length >= 12) return { kind: "error", message: tr("board.errors.skillLimit") };
   return { kind: "add", value: [...cur, name] };
 }
 
@@ -85,7 +88,7 @@ export type TaskDraft = { id: number; runId?: number; level?: string; model?: st
 
 /** Body that restarts the task with the changed level/model fields only. */
 export function applyDraftBody(d: TaskDraft): Record<string, string> {
-  const body: Record<string, string> = { status: "todo", note: "Seviye/model değiştirildi; çalışma durduruldu, yeni ayarla yeniden başlatılıyor." };
+  const body: Record<string, string> = { status: "todo", note: tr("board.levelChangedNote") };
   if (d.level !== undefined) body.level = d.level;
   if (d.model !== undefined) body.model = d.model;
   return body;
@@ -104,25 +107,25 @@ export type CardState = { cls: "wait" | "queue" | "run" | "review" | "blocked" |
 /** Footer status of a board card: waiting tasks are "Bekliyor", other todo ones "Sırada". */
 export function cardState(s: ApiState, t: Task): CardState {
   switch (t.status) {
-    case "todo": return waitingDeps(s, t).length || teamWaitFor(s, t).length ? { cls: "wait", label: "Bekliyor" } : { cls: "queue", label: "Sırada" };
-    case "in_progress": return isTaskRunning(s, t.id) ? { cls: "run", label: "Çalışıyor" } : { cls: "queue", label: "Devam ediyor" };
-    case "review": return { cls: "review", label: "Onay bekliyor" };
-    case "blocked": return { cls: "blocked", label: "Engelli" };
-    default: return { cls: "done", label: "Bitti" };
+    case "todo": return waitingDeps(s, t).length || teamWaitFor(s, t).length ? { cls: "wait", label: tr("board.cardState.waiting") } : { cls: "queue", label: tr("board.cardState.queued") };
+    case "in_progress": return isTaskRunning(s, t.id) ? { cls: "run", label: tr("board.cardState.running") } : { cls: "queue", label: tr("board.cardState.inProgress") };
+    case "review": return { cls: "review", label: tr("board.cardState.awaitingApproval") };
+    case "blocked": return { cls: "blocked", label: tr("board.cardState.blocked") };
+    default: return { cls: "done", label: tr("board.cardState.done") };
   }
 }
 
 /** The card's "Öncelik: Yüksek · …" line, without the last note (shown apart). */
 export function cardMeta(s: ApiState, t: Task, projFilter: string): string[] {
-  const out = ["Öncelik: " + PRIORITY_LABELS[priorityOf(t)]];
-  if (t.team) out.push("Takım: " + t.team);
-  if (t.project && !validProjectFilter(s, projFilter)) out.push("Proje: " + t.project);
+  const out = [tr("board.cardMeta.priority", { value: PRIORITY_LABELS[priorityOf(t)] })];
+  if (t.team) out.push(tr("board.cardMeta.team", { name: t.team }));
+  if (t.project && !validProjectFilter(s, projFilter)) out.push(tr("board.cardMeta.project", { name: t.project }));
   if (t.status === "todo") {
     const wt = waitingDeps(s, t);
-    if (wt.length) out.push("Bağımlılık: " + wt.map(taskCode).join(", ") + " bitince başlar");
+    if (wt.length) out.push(tr("board.cardMeta.dependency", { codes: wt.map(taskCode).join(", ") }));
     const tw = teamWaitFor(s, t);
-    if (tw.length) out.push("Takım bekliyor: " + tw.join(", "));
+    if (tw.length) out.push(tr("board.cardMeta.teamWaiting", { names: tw.join(", ") }));
   }
-  if (t.skills && t.skills.length) out.push("Beceri: " + t.skills.length);
+  if (t.skills && t.skills.length) out.push(tr("board.cardMeta.skills", { count: t.skills.length }));
   return out;
 }

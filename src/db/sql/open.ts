@@ -2,6 +2,7 @@
  * Opens or initializes a SQLite state database with required PRAGMAs and schema version checks.
  */
 import { DatabaseSync } from "node:sqlite";
+import { t } from "../../i18n/index.js";
 import { MIGRATIONS, SCHEMA_SQL, SCHEMA_VERSION } from "./schema.js";
 
 const WAIT_BUF = new Int32Array(new SharedArrayBuffer(4));
@@ -36,7 +37,7 @@ function migrate(db: DatabaseSync, file: string): void {
   try {
     for (let v = readUserVersion(db); v < SCHEMA_VERSION; v++) {
       const sql = MIGRATIONS[v];
-      if (!sql) throw new Error(`Veritabanı sürümü ${v} yükseltilemiyor: ${file}`);
+      if (!sql) throw new Error(t("db.cannotUpgrade", { version: v, file }));
       db.exec(sql);
       db.exec(`PRAGMA user_version = ${v + 1};`);
     }
@@ -64,7 +65,7 @@ export function openDatabase(file: string): DatabaseSync {
 
     const version = retryBusy(() => readUserVersion(db), deadline);
     if (version > SCHEMA_VERSION) {
-      throw new Error(`Bu veritabanı daha yeni bir sürümle oluşturulmuş: ${file}`);
+      throw new Error(t("db.newerVersion", { file }));
     }
 
     // Concurrent first-open processes can get immediate SQLITE_BUSY on WAL/schema setup; retry up to 8s.
@@ -78,7 +79,7 @@ export function openDatabase(file: string): DatabaseSync {
         try {
           const current = readUserVersion(db);
           if (current > SCHEMA_VERSION) {
-            throw new Error(`Bu veritabanı daha yeni bir sürümle oluşturulmuş: ${file}`);
+            throw new Error(t("db.newerVersion", { file }));
           }
           if (current === 0) {
             db.exec(SCHEMA_SQL);

@@ -5,6 +5,7 @@ import { INDEX_JS } from "../runtime.js";
 import { getEngine, listEngines, type EngineAdapter, type ManagerSetupState } from "../../engines/index.js";
 import { engineStatus, startLogin } from "../../engines/status.js";
 import type { ModelInfo } from "../../store.js";
+import { t } from "../../i18n/index.js";
 
 const EngineBody = z.object({});
 const missingSetup = (): ManagerSetupState => ({ state: "missing", legacy: [] });
@@ -26,7 +27,7 @@ async function engineView(e: EngineAdapter, force = false) {
   };
 }
 
-const unknownEngine = { error: "Bilinmeyen motor" };
+const unknownEngine = () => ({ error: t("http.unknownEngine") });
 
 export const enginesRoutes = new Hono<Env>();
 
@@ -37,28 +38,28 @@ enginesRoutes.get("/api/engines", async c =>
 enginesRoutes.post("/api/engines/:id/login", async c => {
   await readJson(c, EngineBody);
   const r = await startLogin(c.req.param("id"));
-  if (r === "unknown") return json(c, 404, unknownEngine);
-  if (r === "missing") return json(c, 409, { error: "Araç kurulu değil" });
-  if (r === "busy") return json(c, 409, { error: "Giriş penceresi zaten açık" });
+  if (r === "unknown") return json(c, 404, unknownEngine());
+  if (r === "missing") return json(c, 409, { error: t("http.engines.toolMissing") });
+  if (r === "busy") return json(c, 409, { error: t("http.engines.loginOpen") });
   return json(c, 202, { ok: true });
 });
 
 enginesRoutes.post("/api/engines/:id/refresh", async c => {
   await readJson(c, EngineBody);
   const e = getEngine(c.req.param("id"));
-  return e ? json(c, 200, await engineView(e, true)) : json(c, 404, unknownEngine);
+  return e ? json(c, 200, await engineView(e, true)) : json(c, 404, unknownEngine());
 });
 
 enginesRoutes.post("/api/engines/:id/manager-setup", async c => {
   await readJson(c, EngineBody);
   const e = getEngine(c.req.param("id"));
-  if (!e) return json(c, 404, unknownEngine);
-  if (!e.managerSetup) return json(c, 409, { error: "Bu motor ayrı bağlantı istemez" });
-  if ((await engineStatus(e.id)).state === "missing") return json(c, 409, { error: "Araç kurulu değil" });
+  if (!e) return json(c, 404, unknownEngine());
+  if (!e.managerSetup) return json(c, 409, { error: t("http.engines.noManagerSetup") });
+  if ((await engineStatus(e.id)).state === "missing") return json(c, 409, { error: t("http.engines.toolMissing") });
   try {
     await e.managerSetup.install(INDEX_JS);
   } catch {
-    return json(c, 500, { error: "Üst ajan bağlantısı kurulamadı" });
+    return json(c, 500, { error: t("http.engines.managerSetupFailed") });
   }
   return json(c, 200, await engineView(e));
 });

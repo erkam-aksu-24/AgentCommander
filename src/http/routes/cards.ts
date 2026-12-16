@@ -11,6 +11,7 @@ import { validateAnswers } from "../../interview.js";
 import { read } from "../../db/tx.js";
 import type { Store } from "../../db/api.js";
 import type { ChatProjectCard, Interview, Message } from "../../store.js";
+import { t } from "../../i18n/index.js";
 
 export const cardsRoutes = new Hono<Env>();
 
@@ -24,7 +25,6 @@ const ProjectCardBody = z.object({
   create: f.flag()
 });
 
-const ERR_CLOSED = "Bu sorular artık kapandı.";
 
 /** Message `id` and every message after it (oldest first). */
 function fromMessage(st: Store, id: number): { m?: Message; later: Message[] } {
@@ -40,8 +40,8 @@ cardsRoutes.post("/api/message/answer", async c => {
   const b = await readJson(c, AnswerBody);
   const r = await act(st => {
     const { m, later } = fromMessage(st, b.id);
-    if (m?.card?.type !== "questions") return { error: "Soru bulunamadı." };
-    if (m.card.answers || userWroteAfter(later, m)) return { error: ERR_CLOSED };
+    if (m?.card?.type !== "questions") return { error: t("http.cards.questionNotFound") };
+    if (m.card.answers || userWroteAfter(later, m)) return { error: t("http.cards.questionsClosed") };
     const checked = validateAnswers(m.card.questions, b.answers, false);
     if (!checked.ok) return { error: checked.error };
     const card = { ...m.card, answers: checked.value };
@@ -58,12 +58,12 @@ cardsRoutes.post("/api/message/project", async c => {
     const { m } = fromMessage(st, b.id);
     return m?.card?.type === "project" ? { card: m.card, exists: !!st.projects.get(m.card.name) } : null;
   });
-  if (!found) return bad(c, "Proje önerisi bulunamadı.");
-  if (found.card.status) return bad(c, "Bu öneri zaten sonuçlandı.");
+  if (!found) return bad(c, t("http.cards.proposalNotFound"));
+  if (found.card.status) return bad(c, t("http.cards.proposalSettled"));
   if (b.create) {
-    if (found.exists) return bad(c, "Bu adda bir proje zaten var: " + found.card.name);
+    if (found.exists) return bad(c, t("http.cards.projectExists", { name: found.card.name }));
     try { await fs.mkdir(found.card.path, { recursive: true }); } // the user confirmed this folder on the card
-    catch (e) { return bad(c, "Klasör oluşturulamadı: " + (e as Error).message); }
+    catch (e) { return bad(c, t("http.cards.folderCreateFailed", { error: (e as Error).message })); }
     const added = await addProject(found.card.name, found.card.path, {
       brief: found.card.brief,
       conventions: found.card.conventions,

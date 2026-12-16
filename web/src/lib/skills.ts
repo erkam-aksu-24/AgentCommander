@@ -1,5 +1,6 @@
 import type { Skill } from "../api/types";
 import { matchSkills, skillKb } from "./teams";
+import { t } from "../i18n";
 
 /** Skills shown per page of the library list. */
 export const SKILL_PAGE = 48;
@@ -11,9 +12,9 @@ export function filterSkills(skills: Record<string, Skill>, query: string, appli
   return appliedOnly ? matched.filter(isApplied) : matched;
 }
 
-export const countText = (matched: number, total: number): string => matched + " / " + total + " beceri";
+export const countText = (matched: number, total: number): string => t("skills.list.count", { matched, total });
 
-export const moreText = (remaining: number): string => "Daha fazla göster (" + remaining + " kaldı)";
+export const moreText = (remaining: number): string => t("skills.list.more", { remaining });
 
 export const skillKbOf = (k: Skill): number => skillKb(k.size);
 
@@ -35,7 +36,7 @@ export function needsSizeConfirm(k: Skill, patch: TargetPatch): boolean {
 }
 
 export const sizeConfirmText = (k: Skill): string =>
-  k.name + " " + skillKbOf(k) + " KB; hedef ajanların her istemine eklenir ve yer kaplar (istem sınırı küçüktür). Yine de eklensin mi?";
+  t("skills.list.sizeConfirm", { name: k.name, kb: skillKbOf(k) });
 
 export function toggleLevel(levels: number[] | undefined, n: number): number[] {
   const cur = levels ?? [];

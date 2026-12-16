@@ -5,6 +5,7 @@ import { PREVIEW_PORT, preview } from "../runtime.js";
 import { read } from "../../db/tx.js";
 import { fileDiff, listChanges, previewInfo, resolveSource } from "../../changes.js";
 import { detectDev, devStatus, startDev, stopDev } from "../../devserver.js";
+import { t } from "../../i18n/index.js";
 
 const PreviewSelectBody = z.object({
   src: f.text(80)
@@ -48,10 +49,10 @@ liveRoutes.get("/api/preview", c =>
 
 liveRoutes.post("/api/preview/select", async c => {
   const { src: srcId } = await readJson(c, PreviewSelectBody);
-  if (!preview.up) return bad(c, `Önizleme sunucusu çalışmıyor (port ${PREVIEW_PORT} kullanımda olabilir).`);
+  if (!preview.up) return bad(c, t("http.live.previewDown", { port: PREVIEW_PORT }));
   const r = await resolveSource(await readForSource(srcId), srcId);
   if ("error" in r) return bad(c, r.error);
-  if (r.head) return bad(c, "Bu çalışmanın klasörü artık yok; önizleme yapılamaz.");
+  if (r.head) return bad(c, t("http.live.previewGone"));
   const info = await previewInfo(r.dir);
   preview.dir = info.root; preview.src = srcId;
   return json(c, 200, { ok: true, url: `http://127.0.0.1:${PREVIEW_PORT}/`, label: r.label, hasIndex: info.hasIndex, ...(info.suggestedUrl ? { suggestedUrl: info.suggestedUrl } : {}) });
@@ -61,7 +62,7 @@ liveRoutes.post("/api/preview/select", async c => {
 async function devDir(srcId: string): Promise<{ dir: string } | { error: string }> {
   const r = await resolveSource(await readForSource(srcId), srcId);
   if ("error" in r) return r;
-  if (r.head) return { error: "Bu çalışmanın klasörü artık yok; dev sunucusu başlatılamaz." };
+  if (r.head) return { error: t("http.live.devGone") };
   return { dir: r.dir };
 }
 

@@ -1,10 +1,11 @@
+import { t } from "../i18n";
 /** Theme preference: "system" follows the OS, "dark"/"light" force one. Stored in localStorage; index.html applies it before first paint. */
 export type ThemePref = "system" | "dark" | "light";
 export const THEME_KEY = "ac-theme";
 export const THEME_OPTIONS: { id: ThemePref; label: string }[] = [
-  { id: "system", label: "Sistem" },
-  { id: "dark", label: "Koyu" },
-  { id: "light", label: "Açık" },
+  { id: "system", label: t("common.system") },
+  { id: "dark", label: t("shell.theme.dark") },
+  { id: "light", label: t("shell.theme.light") },
 ];
 
 /** Unknown, missing or corrupt stored values fall back to "system". */

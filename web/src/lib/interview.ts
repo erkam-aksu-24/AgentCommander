@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import type { DraftTeam, Interview, InterviewAnswer, InterviewQuestion } from "../api/types";
 
 export type AnswerDraft = Record<string, { selected: string[]; other: string }>;
@@ -45,26 +46,26 @@ export function answersBody(qs: InterviewQuestion[], d: AnswerDraft): InterviewA
 }
 
 export function answerSummary(_q: InterviewQuestion, a?: InterviewAnswer): string {
-  if (!a) return "(cevapsız)";
+  if (!a) return tr("interview.noAnswer");
   const parts: string[] = [];
   if (a.selected.length) parts.push(a.selected.join(", "));
   const other = a.other?.trim();
-  if (other) parts.push("Diğer: " + other);
-  return parts.length ? parts.join("; ") : "(cevapsız)";
+  if (other) parts.push(tr("interview.otherAnswer", { text: other }));
+  return parts.length ? parts.join("; ") : tr("interview.noAnswer");
 }
 
 export function interviewStatusText(iv: Interview): string {
-  if (iv.status === "thinking") return "düşünüyor…";
-  if (iv.status === "asking") return iv.turns.length + ". tur · soru bekliyor";
-  if (iv.status === "draft") return "taslak hazır";
-  return "hata";
+  if (iv.status === "thinking") return tr("interview.status.thinking");
+  if (iv.status === "asking") return tr("interview.status.asking", { count: iv.turns.length });
+  if (iv.status === "draft") return tr("interview.status.draft");
+  return tr("interview.status.error");
 }
 
 export function emptyDraftTeam(existing: DraftTeam[]): DraftTeam {
   const used = new Set(existing.map(t => t.name));
   let n = 1;
-  while (used.has("takim" + n)) n++;
-  return { name: "takim" + n, description: "", instructions: "", startAfter: [], talksTo: [], ownsApi: false, skills: [] };
+  while (used.has(tr("interview.teamDefaultPrefix") + n)) n++;
+  return { name: tr("interview.teamDefaultPrefix") + n, description: "", instructions: "", startAfter: [], talksTo: [], ownsApi: false, skills: [] };
 }
 
 export function removeDraftTeam(teams: DraftTeam[], index: number): DraftTeam[] {
@@ -111,20 +112,20 @@ export function addTeamSkill(t: DraftTeam, name: string): DraftTeam {
 
 export function draftTeamProblems(teams: DraftTeam[]): string[] {
   const probs: string[] = [];
-  if (teams.length > MAX_TEAMS) probs.push("En çok " + MAX_TEAMS + " takım.");
+  if (teams.length > MAX_TEAMS) probs.push(tr("interview.problems.maxTeams", { max: MAX_TEAMS }));
   const seen = new Set<string>();
   const dupes = new Set<string>();
   const byName = new Map<string, string[]>();
   for (const t of teams) {
     const trimmed = t.name.trim();
     if (!trimmed || !TEAM_NAME_RE.test(trimmed)) {
-      probs.push("Takım adı geçersiz: " + t.name);
+      probs.push(tr("interview.problems.invalidName", { name: t.name }));
       continue;
     }
     if (seen.has(trimmed)) {
       if (!dupes.has(trimmed)) {
         dupes.add(trimmed);
-        probs.push("Aynı adda iki takım: " + trimmed);
+        probs.push(tr("interview.problems.duplicate", { name: trimmed }));
       }
     } else {
       seen.add(trimmed);
@@ -145,7 +146,7 @@ export function draftTeamProblems(teams: DraftTeam[]): string[] {
   };
   for (const n of byName.keys()) {
     if (hasCycle(n)) {
-      probs.push("Başlama sırası döngü oluşturuyor.");
+      probs.push(tr("interview.problems.cycle"));
       break;
     }
   }

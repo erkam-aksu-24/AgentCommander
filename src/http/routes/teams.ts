@@ -5,6 +5,7 @@ import { DISPLAY_NAME, act } from "../runtime.js";
 import type { State } from "../../store.js";
 import { appendChannel, bridgeOwner, checkTeam, ensureBridge, readBridge } from "../../teams.js";
 import { read } from "../../db/tx.js";
+import { t } from "../../i18n/index.js";
 
 const TeamBody = z.object({
   name: f.text(40),
@@ -43,7 +44,7 @@ teamsRoutes.post("/api/team", async c => {
   }));
   const err = checkTeam(teams, knownSkills, { name, startAfter, skills });
   if (err) return bad(c, err);
-  if (!hasProject) return bad(c, "Bilinmeyen proje: " + project);
+  if (!hasProject) return bad(c, t("http.unknownProject", { name: project }));
   const existingPeers = await act(st => {
     const prev = st.teams.get(name);
     st.teams.put(name, {
@@ -98,7 +99,7 @@ teamsRoutes.get("/api/bridge", async c => {
 teamsRoutes.post("/api/bridge/say", async c => {
   const { a, b, text } = await readJson(c, BridgeSayBody);
   const ok = !!text && a !== b && await read(st => !!st.teams.get(a) && !!st.teams.get(b));
-  if (!ok) return bad(c, "Takımlar veya mesaj eksik.");
-  await appendChannel(a, b, `${DISPLAY_NAME} (kullanıcı)`, text);
+  if (!ok) return bad(c, t("http.teams.missing"));
+  await appendChannel(a, b, t("http.teams.userAuthor", { name: DISPLAY_NAME }), text);
   return json(c, 200, { ok: true });
 });

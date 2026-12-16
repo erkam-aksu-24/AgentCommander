@@ -6,6 +6,7 @@ import { emptyFeedText, feedFor, feedTitle, splitCode } from "../lib/message";
 import { questionsOpen } from "../lib/cards";
 import { ProjectProposalCard, QuestionsCard } from "./ChatCards";
 import { Composer } from "./Composer";
+import { localeTag, t } from "../i18n";
 
 const Body = ({ text }: { text: string }): ReactNode =>
   splitCode(text).map((p, i) => (p.code ? <code key={i}>{p.text}</code> : p.text));
@@ -37,7 +38,7 @@ export function RightPanel({ projFilter }: { projFilter: string }) {
 
   return (
     <aside className="right">
-      <div className="rh"><div className="l"><img src="/assets/chat.svg" alt="" width={14.17} height={14.17} />{feedTitle(projFilter)}</div><div className="live"><span className="dot g" />CANLI</div></div>
+      <div className="rh"><div className="l"><img src="/assets/chat.svg" alt="" width={14.17} height={14.17} />{feedTitle(projFilter)}</div><div className="live"><span className="dot g" />{t("shell.rightPanel.live")}</div></div>
       <div className="feed" ref={feedRef} onScroll={onScroll}>
         {s && !messages.length && <div className="empty">{emptyFeedText(projFilter)}</div>}
         {s && messages.map((m, i) => {
@@ -47,7 +48,7 @@ export function RightPanel({ projFilter }: { projFilter: string }) {
               <div className="h">
                 <div className={"who pal-" + paletteIndex(m.from)}>
                   {!mine && <span className="dot" />}
-                  <b>{mine ? "Siz (Operatör)" : m.from}</b>
+                  <b>{mine ? t("shell.rightPanel.me") : m.from}</b>
                   <span>{hms(m.at)}</span>
                 </div>
                 <span className="to">{"→ " + (m.to === s.me ? s.displayName : m.to)}</span>
@@ -61,7 +62,7 @@ export function RightPanel({ projFilter }: { projFilter: string }) {
       </div>
       <Composer project={projFilter} />
       <div className="locks">
-        <div className="lh"><div className="l"><img src="/assets/locks-header.svg" alt="" width={11.875} height={13.75} />Kilitler ve Notlar</div><span className="badge">{locks.length + " Aktif"}</span></div>
+        <div className="lh"><div className="l"><img src="/assets/locks-header.svg" alt="" width={11.875} height={13.75} />{t("shell.rightPanel.locksAndNotes")}</div><span className="badge">{t("shell.rightPanel.activeCount", { count: locks.length })}</span></div>
         <div className="lrows">
           {locks.map(([path, l]) => (
             <div key={path} className="lrow" title={l.reason || ""}>
@@ -70,21 +71,21 @@ export function RightPanel({ projFilter }: { projFilter: string }) {
             </div>
           ))}
           {notes.map(([name, n]) => (
-            <button key={name} type="button" className="nrow" title="Notu aç" onClick={() => setNoteName(name)}>
+            <button key={name} type="button" className="nrow" title={t("shell.rightPanel.openNote")} onClick={() => setNoteName(name)}>
               <img src="/assets/pin.svg" alt="" width={6.5} height={12.833} />
               <div className="tx"><div className="cl">{n.content}</div><div className="tm">{name + " · " + n.updatedBy + " · " + hm(n.updatedAt)}</div></div>
             </button>
           ))}
-          {!locks.length && !notes.length && <div className="empty">Aktif kilit veya not yok.</div>}
+          {!locks.length && !notes.length && <div className="empty">{t("shell.rightPanel.noLocks")}</div>}
         </div>
       </div>
       <Dialog open={!!note} onClose={() => setNoteName(null)}>
         {note && (
           <>
             <h2>{noteName}</h2>
-            <div className="meta">{note.updatedBy + " · " + new Date(note.updatedAt).toLocaleString("tr-TR")}</div>
+            <div className="meta">{note.updatedBy + " · " + new Date(note.updatedAt).toLocaleString(localeTag())}</div>
             <pre>{note.content}</pre>
-            <div className="acts"><button className="btn" onClick={() => setNoteName(null)}>Kapat</button></div>
+            <div className="acts"><button className="btn" onClick={() => setNoteName(null)}>{t("common.close")}</button></div>
           </>
         )}
       </Dialog>

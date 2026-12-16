@@ -6,6 +6,7 @@ import { useToast } from "../../components/Toast";
 import { LEVEL_NAMES, PRIORITY_LABELS, STATUSES, applyDraftBody, isTaskRunning, liveWorkerRun, priorityOf, taskCode, waitingDeps, type Priority, type TaskDraft } from "../../lib/board";
 import { who } from "../../lib/derive";
 import { hms, paletteIndex } from "../../lib/format";
+import { t as tr } from "../../i18n";
 import { TaskDeps } from "./TaskDeps";
 import { TaskSkills } from "./TaskSkills";
 
@@ -40,8 +41,8 @@ export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClo
   if (!t) {
     return (
       <>
-        <p>Görev bulunamadı.</p>
-        <button className="btn" onClick={onClose}>Kapat</button>
+        <p>{tr("board.taskDialog.notFound")}</p>
+        <button className="btn" onClick={onClose}>{tr("board.taskDialog.close")}</button>
       </>
     );
   }
@@ -62,7 +63,7 @@ export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClo
     const body = applyDraftBody(dr);
     setDraft(null);
     const r = await save(body);
-    if (r) toast(s.settings.paused ? "Kaydedildi; duraklatılmış, Devam et ile başlar" : "Kaydedildi; yeni ayarla başlıyor");
+    if (r) toast(s.settings.paused ? tr("board.taskDialog.savedPaused") : tr("board.taskDialog.savedApplying"));
   };
   const saveNote = async () => {
     if (!note.trim()) return;
@@ -70,22 +71,22 @@ export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClo
   };
   // Close first so the dialog never flashes "Görev bulunamadı." after the refresh.
   const remove = async () => {
-    if (!await confirm({ title: "Görevi sil", message: taskCode(t.id) + " silinsin mi? Bu geri alınamaz." + (live ? " Çalışan ajan durdurulur." : ""), confirmLabel: "Sil", danger: true })) return;
+    if (!await confirm({ title: tr("board.taskDialog.deleteTitle"), message: tr("board.taskDialog.deleteMessage", { code: taskCode(t.id) }) + (live ? tr("board.taskDialog.deleteRunning") : ""), confirmLabel: tr("board.taskDialog.delete"), danger: true })) return;
     onClose();
-    if (await act("/api/task/delete", { id: t.id }, { quiet: true })) toast("Görev silindi");
+    if (await act("/api/task/delete", { id: t.id }, { quiet: true })) toast(tr("board.taskDialog.deleted"));
   };
 
   return (
     <>
       <h2>{taskCode(t.id) + " " + t.title}</h2>
       <div className="meta">
-        Durum: <b>{stName}</b> · Atanan: <b>{t.assignee || "—"}</b> · Proje: <b>{t.project || "—"}</b> · Takım: <b>{t.team || "—"}</b> · Oluşturan: <b>{who(s, t.createdBy)}</b>
-        {t.dependsOn && t.dependsOn.length > 0 && <> · Bağımlı: <b>{"#" + t.dependsOn.join(", #")}</b>{waitingDeps(s, t).length ? " (bekliyor)" : " (hazır)"}</>}
+        {tr("board.taskDialog.statusLabel")} <b>{stName}</b> · {tr("board.taskDialog.assigneeLabel")} <b>{t.assignee || "—"}</b> · {tr("board.taskDialog.projectLabel")} <b>{t.project || "—"}</b> · {tr("board.taskDialog.teamLabel")} <b>{t.team || "—"}</b> · {tr("board.taskDialog.createdByLabel")} <b>{who(s, t.createdBy)}</b>
+        {t.dependsOn && t.dependsOn.length > 0 && <> · {tr("board.taskDialog.dependsLabel")} <b>{"#" + t.dependsOn.join(", #")}</b>{waitingDeps(s, t).length ? tr("board.taskDialog.depsWaiting") : tr("board.taskDialog.depsReady")}</>}
       </div>
       {t.needsApproval && t.status !== "done" && (
         <div className="meta tdlg-live">
-          Bu görevi bir ajan Tam izin modunda oluşturdu ya da değiştirdi; siz onaylayana kadar otomatik çalışmaz. Açıklamayı okuyup onaylayın.{" "}
-          <button className="btn sm ok" onClick={() => void act("/api/task/" + t.id + "/approve", {}, { quiet: true })}>Çalıştırmayı onayla</button>
+          {tr("board.taskDialog.needsApproval")}{" "}
+          <button className="btn sm ok" onClick={() => void act("/api/task/" + t.id + "/approve", {}, { quiet: true })}>{tr("board.taskDialog.allowRun")}</button>
         </div>
       )}
       {t.description && <pre>{t.description}</pre>}
@@ -94,12 +95,12 @@ export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClo
       {live && (
         <div className="meta tdlg-live">
           {dirty
-            ? "Değişiklik henüz uygulanmadı: \"Kaydet ve hemen uygula\" çalışan ajanı durdurur ve görevi yeni ayarla baştan başlatır."
-            : "Bu görev şu an çalışıyor. Seviye veya modeli değiştirirseniz Kaydet ile hemen yeni ayarla yeniden başlar."}
+            ? tr("board.taskDialog.liveDirty")
+            : tr("board.taskDialog.liveRunning")}
         </div>
       )}
-      {live && <button className="btn sm" onClick={() => { onClose(); onWatch(t.id); }}>Canlı izle</button>}
-      <h3>Geçmiş</h3>
+      {live && <button className="btn sm" onClick={() => { onClose(); onWatch(t.id); }}>{tr("board.taskDialog.watch")}</button>}
+      <h3>{tr("board.taskDialog.history")}</h3>
       {t.log.length
         ? t.log.map((l, i) => (
           <div key={i} className="msg">
@@ -107,41 +108,41 @@ export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClo
             <div className="b">{l.note}</div>
           </div>
         ))
-        : <div className="empty">Kayıt yok.</div>}
-      {runs.length > 0 && <h3>Ajan çalıştırmaları</h3>}
+        : <div className="empty">{tr("board.taskDialog.noLog")}</div>}
+      {runs.length > 0 && <h3>{tr("board.taskDialog.runsTitle")}</h3>}
       {runs.map(r => (
         <details key={r.id} open={r.status === "running"}>
-          <summary>{"Çalıştırma #" + r.id + " · " + r.agent + " · " + r.model + " · " + r.status + (r.branch ? " · dal " + r.branch : "")}</summary>
-          <div className="meta">{"Klasör: " + r.workdir}</div>
-          <pre>{r.output || "(henüz çıktı yok)"}</pre>
+          <summary>{tr("board.taskDialog.run", { id: r.id, agent: r.agent, model: r.model, status: r.status }) + (r.branch ? tr("board.taskDialog.runBranch", { branch: r.branch }) : "")}</summary>
+          <div className="meta">{tr("board.taskDialog.folder", { path: r.workdir })}</div>
+          <pre>{r.output || tr("board.taskDialog.noOutput")}</pre>
         </details>
       ))}
       <div className="acts">
-        <input className="inp tdlg-note" placeholder="Not ekle…" value={note} onChange={e => setNote(e.target.value)} />
+        <input className="inp tdlg-note" placeholder={tr("board.taskDialog.notePlaceholder")} value={note} onChange={e => setNote(e.target.value)} />
         <select className="sel tdlg-pri" value={priorityOf(t)} onChange={e => void save({ priority: e.target.value })}>
-          {(Object.keys(PRIORITY_LABELS) as Priority[]).map(k => <option key={k} value={k}>{"Öncelik: " + PRIORITY_LABELS[k]}</option>)}
+          {(Object.keys(PRIORITY_LABELS) as Priority[]).map(k => <option key={k} value={k}>{tr("board.taskDialog.priorityOption", { value: PRIORITY_LABELS[k] })}</option>)}
         </select>
         <select className="sel tdlg-lvl" value={dr?.level !== undefined ? dr.level : t.level ? String(t.level) : ""} onChange={e => setField("level", e.target.value)}>
-          <option value="">Seviye: otomatik (3)</option>
-          {[1, 2, 3, 4, 5, 6].map(n => <option key={n} value={String(n)}>{"Seviye " + n + " · " + LEVEL_NAMES[n]}</option>)}
+          <option value="">{tr("board.taskDialog.levelAuto")}</option>
+          {[1, 2, 3, 4, 5, 6].map(n => <option key={n} value={String(n)}>{tr("board.taskDialog.levelOption", { n, name: LEVEL_NAMES[n]! })}</option>)}
         </select>
         <select className="sel tdlg-mdl" value={curModel} onChange={e => setField("model", e.target.value)}>
-          <option value="">Model: seviyeye göre</option>
+          <option value="">{tr("board.taskDialog.modelAuto")}</option>
           {models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
           {curModel && !models.some(m => m.id === curModel) && <option value={curModel}>{curModel}</option>}
         </select>
-        {dirty && <button className="btn pri" onClick={() => void apply()}>Kaydet ve hemen uygula</button>}
-        {dirty && <button className="btn" onClick={() => setDraft(null)}>Vazgeç</button>}
+        {dirty && <button className="btn pri" onClick={() => void apply()}>{tr("board.taskDialog.applyNow")}</button>}
+        {dirty && <button className="btn" onClick={() => setDraft(null)}>{tr("board.taskDialog.cancel")}</button>}
         <select className="sel tdlg-team" value={t.team || ""} onChange={e => void save({ team: e.target.value })}>
-          <option value="">Takım: —</option>
-          {Object.keys(s.teams).map(n => <option key={n} value={n}>{"Takım: " + n}</option>)}
-          {t.team && !Object.keys(s.teams).includes(t.team) && <option value={t.team}>{"Takım: " + t.team}</option>}
+          <option value="">{tr("board.taskDialog.teamNone")}</option>
+          {Object.keys(s.teams).map(n => <option key={n} value={n}>{tr("board.taskDialog.teamOption", { name: n })}</option>)}
+          {t.team && !Object.keys(s.teams).includes(t.team) && <option value={t.team}>{tr("board.taskDialog.teamOption", { name: t.team })}</option>}
         </select>
-        <button className="btn" onClick={() => void saveNote()}>Notu kaydet</button>
-        <button className="btn ok" onClick={() => void save({ status: "done", note: "Onaylandı" })}>Onayla (bitti)</button>
-        <button className="btn" onClick={() => void save({ status: "todo", note: "Yeniden açıldı" })}>Yeniden aç</button>
-        <button className="btn bad" onClick={() => void remove()}>Sil</button>
-        <button className="btn" onClick={onClose}>Kapat</button>
+        <button className="btn" onClick={() => void saveNote()}>{tr("board.taskDialog.saveNote")}</button>
+        <button className="btn ok" onClick={() => void save({ status: "done", note: tr("board.approvedNote") })}>{tr("board.taskDialog.approveDone")}</button>
+        <button className="btn" onClick={() => void save({ status: "todo", note: tr("board.reopenedNote") })}>{tr("board.taskDialog.reopen")}</button>
+        <button className="btn bad" onClick={() => void remove()}>{tr("board.taskDialog.delete")}</button>
+        <button className="btn" onClick={onClose}>{tr("board.taskDialog.close")}</button>
       </div>
     </>
   );

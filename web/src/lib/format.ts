@@ -1,8 +1,10 @@
+import { localeTag } from "../i18n";
+
 export const hms = (iso: string): string =>
-  new Date(iso).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  new Date(iso).toLocaleTimeString(localeTag(), { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 
 export const hm = (iso: string): string =>
-  new Date(iso).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", hour12: false });
+  new Date(iso).toLocaleTimeString(localeTag(), { hour: "2-digit", minute: "2-digit", hour12: false });
 
 /** Elapsed time as m:ss; negative values count as zero. */
 export function fmtDur(ms: number): string {

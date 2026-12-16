@@ -13,6 +13,7 @@ import { humanNotes, insertManagerRun, memoryNote } from "./common.js";
 import { afterManagerGit } from "./housekeeping.js";
 import { buildOrFail, executeManager } from "./manager-runner.js";
 import { managerBackingOff, reviewAttempts, withManagerSlot } from "./state.js";
+import { t } from "../i18n/index.js";
 
 const TRIAGE_BATCH = 6; // blocked tasks the manager looks at in one run
 const TRIAGE_MAX = 3; // automatic diagnoses per task (each one may reopen it)
@@ -83,7 +84,7 @@ async function maybeStartReviewWithSlot(handOff: () => () => void) {
         byProj.set(key, group);
       }
       for (const [p, group] of byProj) {
-        addMessage(st, { from: "manager", to: "all", ...(p ? { project: p } : {}), text: `Otomatik inceleme #${group.join(", #")} için sonuç üretemedi; lütfen elle bakın.` });
+        addMessage(st, { from: "manager", to: "all", ...(p ? { project: p } : {}), text: t("chat.autoReviewFailed", { ids: group.join(", #") }) });
       }
     });
     await afterManagerGit(proj);

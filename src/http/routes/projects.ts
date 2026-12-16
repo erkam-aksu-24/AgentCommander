@@ -11,6 +11,7 @@ import { ensureBridge } from "../../teams.js";
 import { projectFile } from "../../chat.js";
 import { addProject } from "../projectreg.js";
 import { read } from "../../db/tx.js";
+import { t } from "../../i18n/index.js";
 
 const ProjectBody = z.object({
   name: f.text(60),
@@ -97,12 +98,12 @@ projectsRoutes.get("/api/project/roadmap", async c => {
   try {
     const txt = await fs.readFile(await projectFile(p.path, which), "utf8");
     return json(c, 200, { file: which, content: txt.replace(/^\uFEFF/, "").slice(0, 200_000) });
-  } catch { return json(c, 404, { error: `${which} henüz yok` }); }
+  } catch { return json(c, 404, { error: t("http.projects.fileNotYet", { file: which }) }); }
 });
 
 projectsRoutes.post("/api/project", async c => {
   const b = await readJson(c, ProjectBody);
-  if (!PROJECT_RE.test(b.name)) return bad(c, "Proje adı: harf, rakam, boşluk, . _ - (yalnızca noktadan oluşamaz)");
+  if (!PROJECT_RE.test(b.name)) return bad(c, t("http.projects.nameRule"));
   const r = await addProject(b.name, b.path, { brief: b.brief });
   return r.ok ? json(c, 200, { ok: true, git: r.git }) : bad(c, r.error);
 });
@@ -128,8 +129,8 @@ projectsRoutes.post("/api/project/interview/start", async c => {
   const prep = await act(st => {
     const p = st.projects.get(name);
     if (!p) return { ok: false as const, err: 404 as const, msg: "project not found" };
-    if (p.interview?.status === "thinking" || p.interview?.status === "asking") return { ok: false as const, err: 400 as const, msg: "Konuşma zaten sürüyor." };
-    if (!(idea ?? p.brief?.trim())) return { ok: false as const, err: 400 as const, msg: "Önce fikrinizi yazın." };
+    if (p.interview?.status === "thinking" || p.interview?.status === "asking") return { ok: false as const, err: 400 as const, msg: t("http.projects.interviewRunning") };
+    if (!(idea ?? p.brief?.trim())) return { ok: false as const, err: 400 as const, msg: t("http.projects.ideaFirst") };
     if (idea) p.brief = idea;
     const prev = p.interview;
     p.interview = { status: "thinking", turns: [], startedAt: now, updatedAt: now };
@@ -145,7 +146,7 @@ projectsRoutes.post("/api/project/interview/start", async c => {
       if (prep.prev) p.interview = prep.prev; else delete p.interview;
       st.projects.put(name, p);
     });
-    return bad(c, r.error ?? "Konuşma başlatılamadı.");
+    return bad(c, r.error ?? t("http.projects.interviewStartFailed"));
   }
   return json(c, 200, { ok: true });
 });
@@ -158,7 +159,7 @@ projectsRoutes.post("/api/project/interview/answer", async c => {
     const p = st.projects.get(name);
     if (!p) return { ok: false as const, err: 404 as const, msg: "project not found" };
     const iv = p.interview;
-    if (!iv || iv.status !== "asking" || !iv.turns.length) return { ok: false as const, err: 400 as const, msg: "Şu an cevap beklenmiyor." };
+    if (!iv || iv.status !== "asking" || !iv.turns.length) return { ok: false as const, err: 400 as const, msg: t("http.projects.noAnswerExpected") };
     const idx = iv.turns.length - 1;
     const last = iv.turns[idx]!;
     const checked = validateAnswers(last.questions, b.answers, finish);
@@ -187,7 +188,7 @@ projectsRoutes.post("/api/project/interview/answer", async c => {
       iv.updatedAt = prep.prevUpdatedAt;
       st.projects.put(name, p);
     });
-    return bad(c, r.error ?? "Konuşma turu başlatılamadı.");
+    return bad(c, r.error ?? t("http.projects.interviewTurnFailed"));
   }
   return json(c, 200, { ok: true });
 });
@@ -198,9 +199,9 @@ projectsRoutes.post("/api/project/interview/retry", async c => {
   if (!p) return json(c, 404, { error: "project not found" });
   const iv = p.interview;
   const stuckThinking = iv?.status === "thinking" && (iv.runId === undefined || !isRunning(iv.runId));
-  if (iv?.status !== "error" && !stuckThinking) return bad(c, "Tekrar denenecek bir hata yok.");
+  if (iv?.status !== "error" && !stuckThinking) return bad(c, t("http.projects.nothingToRetry"));
   const r = await startInterviewTurn(name);
-  return r.ok ? json(c, 200, { ok: true }) : bad(c, r.error ?? "Tekrar deneme başlatılamadı.");
+  return r.ok ? json(c, 200, { ok: true }) : bad(c, r.error ?? t("http.projects.retryFailed"));
 });
 
 projectsRoutes.post("/api/project/interview/apply", async c => {
@@ -212,8 +213,8 @@ projectsRoutes.post("/api/project/interview/apply", async c => {
     existingTeams: st.teams.all()
   }));
   if (!proj) return json(c, 404, { error: "project not found" });
-  if (proj.interview?.status !== "draft") return bad(c, "Uygulanacak bir taslak yok.");
-  if (typeof b.draft !== "object" || b.draft === null || Array.isArray(b.draft)) return bad(c, "Taslak eksik.");
+  if (proj.interview?.status !== "draft") return bad(c, t("http.projects.noDraft"));
+  if (typeof b.draft !== "object" || b.draft === null || Array.isArray(b.draft)) return bad(c, t("http.projects.draftMissing"));
   const d = InterviewDraftBody.parse(b.draft);
   const draft: InterviewDraft = {
     brief: d.brief,
@@ -234,16 +235,16 @@ projectsRoutes.post("/api/project/interview/apply", async c => {
     : [];
   const overwriteTeams = b.overwriteTeams ?? [];
   const fc = await checkInterviewFiles(proj.path, overwrite);
-  if (!fc.ok && "missing" in fc) return bad(c, `Proje klasörü bulunamadı: ${proj.path}`);
+  if (!fc.ok && "missing" in fc) return bad(c, t("http.projects.folderNotFound", { path: proj.path }));
   const exists = !fc.ok ? fc.exists : [];
   const existsTeams = conflictingTeams(existingTeams, teams, overwriteTeams);
   if (exists.length || existsTeams.length) {
-    return json(c, 409, { error: `Şu dosyalar/takımlar zaten var: ${[...exists, ...existsTeams].join(", ")}`, exists, existsTeams });
+    return json(c, 409, { error: t("http.projects.alreadyExist", { names: [...exists, ...existsTeams].join(", ") }), exists, existsTeams });
   }
   const wr = await writeInterviewFiles(proj.path, draft, overwrite);
   if (!wr.ok) {
-    if ("missing" in wr) return bad(c, `Proje klasörü bulunamadı: ${proj.path}`);
-    return json(c, 409, { error: `Şu dosyalar/takımlar zaten var: ${wr.exists.join(", ")}`, exists: wr.exists, existsTeams: [] });
+    if ("missing" in wr) return bad(c, t("http.projects.folderNotFound", { path: proj.path }));
+    return json(c, 409, { error: t("http.projects.alreadyExist", { names: wr.exists.join(", ") }), exists: wr.exists, existsTeams: [] });
   }
   const wrote = await act(st => {
     const p = st.projects.get(name);
@@ -317,12 +318,12 @@ projectsRoutes.post("/api/project/delete", async c => {
 projectsRoutes.post("/api/project/upload", async c => {
   const b = await readJson(c, ProjectUploadBody, Math.ceil(MAX_UPLOAD * 1.4));
   const name = b.name, filename = path.basename(b.filename);
-  if (!FILE_RE.test(filename)) return bad(c, "Desteklenen dosyalar: .md .txt .pdf .json .yaml .csv (ad: harf, rakam, boşluk, . _ - ( ))");
+  if (!FILE_RE.test(filename)) return bad(c, t("http.projects.uploadTypes"));
   const exists = await read(st => !!st.projects.get(name));
   if (!exists) return json(c, 404, { error: "project not found" });
   const data = typeof b.data === "string" ? Buffer.from(b.data, "base64") : Buffer.alloc(0);
-  if (!data.length) return bad(c, "Dosya boş.");
-  if (data.length > MAX_UPLOAD) return bad(c, "Dosya 25 MB'dan büyük.");
+  if (!data.length) return bad(c, t("http.projects.fileEmpty"));
+  if (data.length > MAX_UPLOAD) return bad(c, t("http.projects.fileTooBig"));
   const dir = inboxDir(name);
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, filename), data);
@@ -341,5 +342,5 @@ projectsRoutes.post("/api/project/file/delete", async c => {
 projectsRoutes.post("/api/project/plan", async c => {
   const { name } = await readJson(c, ProjectPlanBody);
   const r = await startPlan(name);
-  return r.ok ? json(c, 200, { ok: true }) : bad(c, r.error ?? "Plan başlatılamadı.");
+  return r.ok ? json(c, 200, { ok: true }) : bad(c, r.error ?? t("http.projects.planStartFailed"));
 });

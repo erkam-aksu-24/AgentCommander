@@ -9,6 +9,7 @@ import { loadSkillsForManager } from "../skills.js";
 import { failUnstartedRun, humanNotes, insertManagerRun, memoryNote, prepErrorText } from "./common.js";
 import { executeManager } from "./manager-runner.js";
 import { withManagerSlot } from "./state.js";
+import { t } from "../i18n/index.js";
 
 export async function listRequirementFiles(project: Project, inbox: string): Promise<{ path: string; kind: string }[]> {
   const out: { path: string; kind: string }[] = [];
@@ -30,7 +31,7 @@ export const inboxDir = (project: string) => path.join(COLLAB_DIR, "projects", p
 
 /** Manager plans a project: reads requirements, writes .agentcommander/ROADMAP.md, creates leveled tasks. */
 export function startPlan(projectName: string): Promise<{ ok: boolean; error?: string }> {
-  return withManagerSlot(() => ({ ok: false, error: "Üst ajan şu an başka bir işte; bitmesini bekleyin." }), handOff => planWithSlot(projectName, handOff));
+  return withManagerSlot(() => ({ ok: false, error: t("dispatch.plan.managerBusy") }), handOff => planWithSlot(projectName, handOff));
 }
 
 async function planWithSlot(projectName: string, handOff: () => () => void): Promise<{ ok: boolean; error?: string }> {
@@ -52,9 +53,9 @@ async function planWithSlot(projectName: string, handOff: () => () => void): Pro
       skills
     };
   });
-  if (s0.paused) return { ok: false, error: "Duraklatıldı. Önce üstteki \"Devam et\"e basın." };
+  if (s0.paused) return { ok: false, error: t("dispatch.plan.paused") };
   const project = s0.project;
-  if (!project) return { ok: false, error: "Proje bulunamadı." };
+  if (!project) return { ok: false, error: t("dispatch.plan.projectNotFound") };
   const inbox = inboxDir(project.name);
   await fs.mkdir(path.join(project.path, APP_DIR), { recursive: true });
   const files = await listRequirementFiles(project, inbox);
@@ -65,7 +66,7 @@ async function planWithSlot(projectName: string, handOff: () => () => void): Pro
     st.projects.put(projectName, p);
     return insertManagerRun(st, { kind: "plan", project: projectName, workdir: project.path });
   });
-  if (!run) return { ok: false, error: "Proje bulunamadı." };
+  if (!run) return { ok: false, error: t("dispatch.plan.projectNotFound") };
   let prompt: string;
   try {
     const planSkills = await loadSkillsForManager(s0);
@@ -87,12 +88,12 @@ async function planWithSlot(projectName: string, handOff: () => () => void): Pro
       const created = st.tasks.list({ project: projectName }).length - s0.before;
       if (p) {
         p.planStatus = ok && roadmap ? "ready" : "error"; p.plannedAt = new Date().toISOString();
-        p.planNote = ok && roadmap ? `${created} görev oluşturuldu.` : (roadmap ? out.slice(-400) : "Yol haritası dosyası oluşmadı. " + out.slice(-300));
+        p.planNote = ok && roadmap ? t("dispatch.plan.created", { count: created }) : (roadmap ? out.slice(-400) : t("dispatch.plan.noRoadmap", { out: out.slice(-300) }));
         st.projects.put(projectName, p);
       }
       addMessage(st, {
         from: "manager", to: "all", project: projectName,
-        text: ok && roadmap ? `"${projectName}" için plan hazır: ${created} görev oluşturuldu. Yol haritası: ${roadmapPath}` : `"${projectName}" planı tamamlanamadı: ${(p?.planNote ?? "").slice(0, 300)}`
+        text: ok && roadmap ? t("dispatch.plan.ready", { name: projectName, count: created, path: roadmapPath }) : t("dispatch.plan.failed", { name: projectName, note: (p?.planNote ?? "").slice(0, 300) })
       });
     });
   }, project.name, handOff());

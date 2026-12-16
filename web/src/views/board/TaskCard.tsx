@@ -4,7 +4,9 @@ import { usePrompt } from "../../components/Confirm";
 import { useEngines } from "../../api/useEngines";
 import type { Task } from "../../api/types";
 import { LEVEL_NAMES, cardMeta, cardState, lastNote, taskCode, taskRoute } from "../../lib/board";
+import { localeTag } from "../../i18n";
 import { engineLabel } from "../../lib/models";
+import { t as tr } from "../../i18n";
 
 type Props = {
   task: Task;
@@ -33,21 +35,21 @@ export function TaskCard({ task: t, projFilter, dragging, onOpen, onWatch, onDra
     onDragStart();
   };
   const stop = (fn: () => void) => (e: MouseEvent) => { e.stopPropagation(); fn(); };
-  const approve = () => void act("/api/task/" + t.id, { status: "done", note: "Onaylandı" }, { quiet: true });
+  const approve = () => void act("/api/task/" + t.id, { status: "done", note: tr("board.approvedNote") }, { quiet: true });
   const allowRun = () => void act("/api/task/" + t.id + "/approve", {}, { quiet: true });
   const sendBack = async () => {
-    const n = await prompt({ title: "Geri gönder", label: "Düzeltme notu", confirmLabel: "Geri gönder", placeholder: "Ne düzeltilmeli?" });
-    if (n) void act("/api/task/" + t.id, { status: "todo", note: "Revize: " + n }, { quiet: true });
+    const n = await prompt({ title: tr("board.card.sendBack"), label: tr("board.card.sendBackLabel"), confirmLabel: tr("board.card.sendBack"), placeholder: tr("board.card.sendBackPlaceholder") });
+    if (n) void act("/api/task/" + t.id, { status: "todo", note: tr("board.revisionNote", { note: n }) }, { quiet: true });
   };
 
   const cs = cardState(state, t);
   const note = lastNote(t);
   const route = taskRoute(state, t);
-  const routeText = route ? engineLabel(engines, route.engine) + " · " + route.model : "Seviye: otomatik";
+  const routeText = route ? engineLabel(engines, route.engine) + " · " + route.model : tr("board.card.routeAuto");
   const meta = cardMeta(state, t, projFilter);
   const action = cs.cls === "run"
-    ? <button type="button" className="lnk" onClick={stop(() => onWatch(t.id))}>Canlı izle</button>
-    : <button type="button" className="lnk" onClick={stop(open)}>{st === "review" ? "İncele" : "Ayrıntı aç"}</button>;
+    ? <button type="button" className="lnk" onClick={stop(() => onWatch(t.id))}>{tr("board.card.watch")}</button>
+    : <button type="button" className="lnk" onClick={stop(open)}>{st === "review" ? tr("board.card.review") : tr("board.card.details")}</button>;
 
   return (
     <div
@@ -56,29 +58,29 @@ export function TaskCard({ task: t, projFilter, dragging, onOpen, onWatch, onDra
     >
       <div className="r1">
         <span className="id">{taskCode(t.id)}</span>
-        {t.level ? <span className="lvc" title={"Seviye " + t.level}>{t.level + " " + LEVEL_NAMES[t.level]}</span> : null}
+        {t.level ? <span className="lvc" title={tr("board.card.levelTitle", { level: t.level })}>{t.level + " " + LEVEL_NAMES[t.level]}</span> : null}
       </div>
       <h4>{t.title}</h4>
       {st === "done"
-        ? <p className="meta">{"Tamamlandı: " + new Date(t.updatedAt).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" })}</p>
-        : <p className="meta">{meta.join(" · ")}{note && st !== "blocked" ? <span title={note.full}>{" · Son not: " + note.line}</span> : null}</p>}
-      {st === "blocked" && note ? <p className="bnote" title={note.full}>{"Engel: " + note.full}</p> : null}
-      <p className="route" title={t.assignee ? "Atanan: " + t.assignee : undefined}>{routeText}</p>
+        ? <p className="meta">{tr("board.card.completed", { date: new Date(t.updatedAt).toLocaleString(localeTag(), { dateStyle: "short", timeStyle: "short" }) })}</p>
+        : <p className="meta">{meta.join(" · ")}{note && st !== "blocked" ? <span title={note.full}>{tr("board.card.lastNote", { line: note.line })}</span> : null}</p>}
+      {st === "blocked" && note ? <p className="bnote" title={note.full}>{tr("board.card.blockedNote", { note: note.full })}</p> : null}
+      <p className="route" title={t.assignee ? tr("board.card.assignee", { name: t.assignee }) : undefined}>{routeText}</p>
       {cs.cls === "run" ? <div className="prog"><b /></div> : null}
       <div className="foot">
         <span className={"cst " + cs.cls}><i />{cs.label}</span>
         {action}
       </div>
       {t.needsApproval && st !== "done" ? (
-        <div className="acts" title="Bir ajan bu görevi Tam izin modunda oluşturdu; siz onaylayana kadar çalışmaz.">
-          <span className="meta">Onay bekliyor</span>
-          <button type="button" className="btn sm ok" onClick={stop(allowRun)}>Çalıştırmayı onayla</button>
+        <div className="acts" title={tr("board.card.needsApprovalHint")}>
+          <span className="meta">{tr("board.card.awaitingApproval")}</span>
+          <button type="button" className="btn sm ok" onClick={stop(allowRun)}>{tr("board.card.allowRun")}</button>
         </div>
       ) : null}
       {st === "review" ? (
         <div className="acts">
-          <button type="button" className="btn sm ok" onClick={stop(approve)}><img src="/assets/check.svg" alt="" width="9.5" height="7" />Onayla</button>
-          <button type="button" className="btn sm" onClick={stop(sendBack)}><img src="/assets/undo.svg" alt="" width="9.3" height="8.75" />Geri gönder</button>
+          <button type="button" className="btn sm ok" onClick={stop(approve)}><img src="/assets/check.svg" alt="" width="9.5" height="7" />{tr("board.card.approve")}</button>
+          <button type="button" className="btn sm" onClick={stop(sendBack)}><img src="/assets/undo.svg" alt="" width="9.3" height="8.75" />{tr("board.card.sendBack")}</button>
         </div>
       ) : null}
     </div>

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { t as tr } from "../../i18n";
 import { useApp } from "../../api/AppState";
 import type { Interview, Project } from "../../api/types";
 import { allAnswered, answersBody, pickOption, setOther, type AnswerDraft } from "../../lib/interview";
@@ -73,7 +74,7 @@ export function InterviewQuestions({ project, iv, onCancel, onClose }: {
                     <span className="iv-opt-body">
                       <span className="iv-opt-lbl">
                         {opt.label}
-                        {opt.recommended ? <span className="iv-rec"> (Önerilen)</span> : null}
+                        {opt.recommended ? <span className="iv-rec">{tr("interview.questions.recommended")}</span> : null}
                       </span>
                       {opt.description ? <span className="hint iv-opt-desc">{opt.description}</span> : null}
                     </span>
@@ -82,7 +83,7 @@ export function InterviewQuestions({ project, iv, onCancel, onClose }: {
               })}
             </div>
             <label className="iv-other">
-              <span>Diğer:</span>
+              <span>{tr("interview.questions.otherLabel")}</span>
               <input
                 type="text"
                 className="inp"
@@ -96,10 +97,10 @@ export function InterviewQuestions({ project, iv, onCancel, onClose }: {
         );
       })}
       <div className="acts">
-        <button type="button" className="btn pri" disabled={busy || !ready} onClick={() => void submit(false)}>Gönder</button>
-        <button type="button" className="btn" disabled={busy} onClick={() => void submit(true)}>Yeterli, yaz</button>
-        {onCancel ? <button type="button" className="btn bad" disabled={busy} onClick={() => void onCancel()}>Vazgeç</button> : null}
-        {onClose ? <button type="button" className="btn" onClick={onClose}>Kapat</button> : null}
+        <button type="button" className="btn pri" disabled={busy || !ready} onClick={() => void submit(false)}>{tr("interview.questions.submit")}</button>
+        <button type="button" className="btn" disabled={busy} onClick={() => void submit(true)}>{tr("interview.questions.enough")}</button>
+        {onCancel ? <button type="button" className="btn bad" disabled={busy} onClick={() => void onCancel()}>{tr("interview.questions.cancel")}</button> : null}
+        {onClose ? <button type="button" className="btn" onClick={onClose}>{tr("interview.questions.close")}</button> : null}
       </div>
     </div>
   );

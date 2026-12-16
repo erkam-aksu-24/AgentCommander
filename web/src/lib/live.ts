@@ -1,23 +1,24 @@
 import type { ApiState, ChangedFile } from "../api/types";
+import { t } from "../i18n";
 
 export type LiveMode = "both" | "changes" | "preview";
 export type Source = { id: string; label: string };
 
-export const NO_SOURCE_LABEL = "Kaynak yok: önce bir proje ekleyin";
-export const EMPTY_CHANGES = "Henüz değişiklik yok. Ajan dosya yazdıkça burada görünür.";
+export const NO_SOURCE_LABEL = t("live.sources.none");
+export const EMPTY_CHANGES = t("live.changes.empty");
 
 /** Sources in the old order: running workers, projects, then the last 12 finished runs (newest first). */
 export function watchSources(s: ApiState): Source[] {
-  const name = (id: number) => s.tasks.find(t => t.id === id)?.title.slice(0, 46) ?? "";
+  const name = (id: number) => s.tasks.find(x => x.id === id)?.title.slice(0, 46) ?? "";
   const out: Source[] = [];
   for (const r of s.runs) {
     if (r.kind === "worker" && r.status === "running" && s.running.includes(r.id)) {
-      out.push({ id: "run:" + r.id, label: "● Çalışıyor: #" + r.taskId + " " + name(r.taskId) + " (" + r.agent + ")" });
+      out.push({ id: "run:" + r.id, label: t("live.sources.running", { taskId: r.taskId, title: name(r.taskId), agent: r.agent }) });
     }
   }
-  for (const n of Object.keys(s.projects)) out.push({ id: "proj:" + n, label: "Proje: " + n + " (çalışma dizini)" });
+  for (const n of Object.keys(s.projects)) out.push({ id: "proj:" + n, label: t("live.sources.project", { name: n }) });
   const done = s.runs.filter(r => r.kind === "worker" && r.status !== "running" && (r.baseCommit || r.branch)).slice(-12).reverse();
-  for (const r of done) out.push({ id: "run:" + r.id, label: "Son: #" + r.taskId + " " + name(r.taskId) + " · çalışma " + r.id });
+  for (const r of done) out.push({ id: "run:" + r.id, label: t("live.sources.last", { taskId: r.taskId, title: name(r.taskId), run: r.id }) });
   return out;
 }
 
@@ -34,19 +35,19 @@ const MAX_DIFF_ROWS = 1500;
 export function diffRows(text: string, truncated: boolean): DiffRow[] {
   const lines = text.split("\n");
   const rows: DiffRow[] = lines.slice(0, MAX_DIFF_ROWS).map(l => {
-    const t = l === "" ? " " : l;
-    if (/^(\+\+\+|---|diff |index )/.test(l)) return { cls: "meta", text: t };
+    const txt = l === "" ? " " : l;
+    if (/^(\+\+\+|---|diff |index )/.test(l)) return { cls: "meta", text: txt };
     const c = l[0];
-    return { cls: c === "+" ? "add" : c === "-" ? "del" : c === "@" ? "hunk" : "ctx", text: t };
+    return { cls: c === "+" ? "add" : c === "-" ? "del" : c === "@" ? "hunk" : "ctx", text: txt };
   });
-  if (lines.length > MAX_DIFF_ROWS || truncated) rows.push({ cls: "meta", text: "… diff kısaltıldı" });
+  if (lines.length > MAX_DIFF_ROWS || truncated) rows.push({ cls: "meta", text: t("live.changes.truncated") });
   return rows;
 }
 
 export function changesSummary(files: ChangedFile[], live: boolean): string {
   const add = files.reduce((a, f) => a + f.add, 0);
   const del = files.reduce((a, f) => a + f.del, 0);
-  return files.length + " dosya · +" + add + " \u2212" + del + (live ? " · canlı" : "");
+  return t(live ? "live.changes.summaryLive" : "live.changes.summary", { count: files.length, add, del });
 }
 
 export function fileTag(status: string): { cls: string; tag: string } {
@@ -79,17 +80,17 @@ export function isOwnOrigin(url: string, own: string = typeof location !== "unde
   } catch { return false; }
 }
 
-export const OWN_ORIGIN_ERROR = "Panelin kendi adresi önizlenemez; çalışan uygulamanın adresini yazın";
+export const OWN_ORIGIN_ERROR = t("live.preview.ownOrigin");
 
 export function checkUrl(v: string, own?: string): string {
-  if (!/^https?:\/\//i.test(v)) return "Adres http:// veya https:// ile başlamalı";
+  if (!/^https?:\/\//i.test(v)) return t("live.preview.urlScheme");
   return isOwnOrigin(v, own) ? OWN_ORIGIN_ERROR : "";
 }
 
 export function urlPlaceholder(suggested: string): string {
-  return suggested ? "önerilen: " + suggested + " (uygulama çalışırken)" : "veya bir adres: http://localhost:5173";
+  return suggested ? t("live.preview.suggested", { url: suggested }) : t("live.preview.orType");
 }
 
 export function previewNote(hasIndex: boolean, suggested: string): string {
-  return !hasIndex && suggested ? "Statik sayfa yok. Uygulamayı çalıştırıp şu adresi yazın: " + suggested : "";
+  return !hasIndex && suggested ? t("live.preview.noStatic", { url: suggested }) : "";
 }

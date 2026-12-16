@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { t as tr } from "../../i18n";
 import { friendlyError } from "../../lib/errors";
 import { useConfirm } from "../../components/Confirm";
 import { useApp } from "../../api/AppState";
@@ -67,8 +68,8 @@ export function InterviewDraft({ project, iv, onCancel, onClose, onApplied }: {
     try {
       let { r, j } = await sendApply();
       if (r.status === 409) {
-        const msg = typeof j.error === "string" && j.error ? j.error : "Dosyalar veya takımlar zaten var";
-        if (!await confirm({ title: "Üzerine yazılsın mı?", message: msg + ". Üzerlerine yazılsın mı?", confirmLabel: "Üzerine yaz", danger: true })) return;
+        const msg = typeof j.error === "string" && j.error ? j.error : tr("interview.draft.conflictDefault");
+        if (!await confirm({ title: tr("interview.draft.overwriteTitle"), message: tr("interview.draft.overwriteMessage", { reason: msg }), confirmLabel: tr("interview.draft.overwrite"), danger: true })) return;
         ({ r, j } = await sendApply(j.exists ?? [], j.existsTeams ?? []));
       }
       if (!r.ok) {
@@ -80,7 +81,7 @@ export function InterviewDraft({ project, iv, onCancel, onClose, onApplied }: {
       clearAnswerDrafts(project.name);
       onApplied?.();
       await refresh();
-      toast("Proje tanımlandı; Planla'ya basabilirsiniz.");
+      toast(tr("interview.draft.applied"));
       onClose?.();
     } catch (e) {
       const f = friendlyError(e);
@@ -94,7 +95,7 @@ export function InterviewDraft({ project, iv, onCancel, onClose, onApplied }: {
     <div className="iv-draft">
       <div className="iv-field">
         <div className="iv-fh">
-          <label htmlFor={"iv-brief-" + project.name}>Brief</label>
+          <label htmlFor={"iv-brief-" + project.name}>{tr("interview.draft.brief")}</label>
           <span className="iv-cnt">{draft.brief.length + " / " + BRIEF_MAX}</span>
         </div>
         <textarea
@@ -107,7 +108,7 @@ export function InterviewDraft({ project, iv, onCancel, onClose, onApplied }: {
       </div>
       <div className="iv-field">
         <div className="iv-fh">
-          <label htmlFor={"iv-conv-" + project.name}>Kurallar</label>
+          <label htmlFor={"iv-conv-" + project.name}>{tr("interview.draft.rules")}</label>
           <span className="iv-cnt">{draft.conventions.length + " / " + CONVENTIONS_MAX}</span>
         </div>
         <textarea
@@ -142,7 +143,7 @@ export function InterviewDraft({ project, iv, onCancel, onClose, onApplied }: {
           onChange={e => setField("agents", e.target.value)}
         />
       </div>
-      <div className="hint">CLAUDE.md: @AGENTS.md satırıyla yazılır.</div>
+      <div className="hint">{tr("interview.draft.claudeHint")}</div>
       <InterviewTeams
         teams={teams}
         skills={state?.skills ?? {}}
@@ -156,9 +157,9 @@ export function InterviewDraft({ project, iv, onCancel, onClose, onApplied }: {
         </ul>
       )}
       <div className="acts">
-        <button type="button" className="btn pri" disabled={busy || teamProblems.length > 0} onClick={() => void apply()}>Kaydet ve dosyaları yaz</button>
-        {onCancel ? <button type="button" className="btn bad" disabled={busy} onClick={() => void onCancel()}>Vazgeç</button> : null}
-        {onClose ? <button type="button" className="btn" onClick={onClose}>Kapat</button> : null}
+        <button type="button" className="btn pri" disabled={busy || teamProblems.length > 0} onClick={() => void apply()}>{tr("interview.draft.save")}</button>
+        {onCancel ? <button type="button" className="btn bad" disabled={busy} onClick={() => void onCancel()}>{tr("interview.draft.cancel")}</button> : null}
+        {onClose ? <button type="button" className="btn" onClick={onClose}>{tr("interview.draft.close")}</button> : null}
       </div>
     </div>
   );

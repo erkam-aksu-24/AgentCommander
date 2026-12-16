@@ -4,6 +4,7 @@ import { useApp } from "../../api/AppState";
 import type { Project } from "../../api/types";
 import { interviewStatusText } from "../../lib/interview";
 import { PLAN_BADGE, projectTasks } from "../../lib/projects";
+import { t as tr } from "../../i18n";
 import { FilesSection } from "./FilesSection";
 import { InterviewDialog } from "./InterviewDialog";
 import { PlanSection } from "./PlanSection";
@@ -45,34 +46,34 @@ export function ProjectCard({ project, onShowOnBoard, onOpenDoc }: {
     <div className="proj">
       <div className="ph">
         <div>
-          <h3>{project.name}<span className={"bd " + (project.git ? "ok" : "")}>{project.git ? "git" : "git değil"}</span><span className={"bd " + pb.cls}>{pb.label}</span></h3>
+          <h3>{project.name}<span className={"bd " + (project.git ? "ok" : "")}>{project.git ? tr("projects.git") : tr("projects.notGit")}</span><span className={"bd " + pb.cls}>{pb.label}</span></h3>
           <div className="path">{project.path}</div>
         </div>
         <div className="row">
-          <button className="btn sm" onClick={() => onShowOnBoard(project.name)}>Panoda göster</button>
-          <button className="btn sm bad" onClick={async () => { if (await confirm({ title: "Projeyi kaldır", message: project.name + " listeden kaldırılsın mı? (klasör silinmez)", confirmLabel: "Kaldır", danger: true })) void act("/api/project/delete", { name: project.name }, { quiet: true }); }}>Kaldır</button>
+          <button className="btn sm" onClick={() => onShowOnBoard(project.name)}>{tr("projects.showOnBoard")}</button>
+          <button className="btn sm bad" onClick={async () => { if (await confirm({ title: tr("projects.card.removeTitle"), message: tr("projects.card.removeMessage", { name: project.name }), confirmLabel: tr("projects.card.remove"), danger: true })) void act("/api/project/delete", { name: project.name }, { quiet: true }); }}>{tr("projects.card.remove")}</button>
         </div>
       </div>
       <div className="row">
         <button type="button" className="btn sm" onClick={openInterview}>
-          {project.interview ? "Konuşmaya dön" : "Konuşarak tanımla"}
+          {project.interview ? tr("projects.card.backToChat") : tr("projects.card.defineByChat")}
         </button>
         {project.interview && <span className="empty">{interviewStatusText(project.interview)}</span>}
       </div>
       <div>
-        <div className="sec">1 · Ne istiyorsunuz?</div>
-        <textarea placeholder="Ne istediğinizi yazın: hedef, kullanıcılar, kısıtlar, teknoloji, teslim beklentisi…" value={brief ?? project.brief ?? ""} onChange={e => setBrief(e.target.value)} />
+        <div className="sec">{tr("projects.card.wantTitle")}</div>
+        <textarea placeholder={tr("projects.card.briefPlaceholder")} value={brief ?? project.brief ?? ""} onChange={e => setBrief(e.target.value)} />
         <div className="row after">
-          <button className="btn sm" onClick={async () => { const r = await act("/api/project/brief", { name: project.name, brief: brief ?? project.brief ?? "" }); if (r) setBrief(null); }}>Brief'i kaydet</button>
-          <span className="hint">İsteğe bağlı; gereksinim dosyaları varsa onlar esastır.</span>
+          <button className="btn sm" onClick={async () => { const r = await act("/api/project/brief", { name: project.name, brief: brief ?? project.brief ?? "" }); if (r) setBrief(null); }}>{tr("projects.card.saveBrief")}</button>
+          <span className="hint">{tr("projects.card.briefHint")}</span>
         </div>
       </div>
       <div>
-        <div className="sec">Kurallar ve standartlar (tüm ajanlara uygulanır)</div>
-        <textarea className="conv" placeholder="Örn: Dosya, sınıf ve değişken adları İngilizce olsun (Reservation.Core gibi). Test çerçevesi xUnit. Kısa, anlaşılır commit mesajları." value={conventions ?? project.conventions ?? ""} onChange={e => setConventions(e.target.value)} />
+        <div className="sec">{tr("projects.card.rulesTitle")}</div>
+        <textarea className="conv" placeholder={tr("projects.card.rulesPlaceholder")} value={conventions ?? project.conventions ?? ""} onChange={e => setConventions(e.target.value)} />
         <div className="row after">
-          <button className="btn sm" onClick={async () => { const r = await act("/api/project/brief", { name: project.name, conventions: conventions ?? project.conventions ?? "" }); if (r) setConventions(null); }}>Kuralları kaydet</button>
-          <span className="hint">Bağlayıcıdır: görev metniyle çelişirse kural geçer; üst ajan incelemede de buna bakar.</span>
+          <button className="btn sm" onClick={async () => { const r = await act("/api/project/brief", { name: project.name, conventions: conventions ?? project.conventions ?? "" }); if (r) setConventions(null); }}>{tr("projects.card.saveRules")}</button>
+          <span className="hint">{tr("projects.card.rulesHint")}</span>
         </div>
       </div>
       <FilesSection name={project.name} />

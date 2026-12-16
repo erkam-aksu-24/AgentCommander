@@ -8,6 +8,7 @@ import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { State } from "./store.js";
+import { t } from "./i18n/index.js";
 
 export interface Source {
   dir: string; base: string | null; head: string | null; git: boolean; live: boolean; label: string;
@@ -30,34 +31,34 @@ const isGit = async (dir: string) => { try { await git(dir, ["rev-parse", "--is-
 
 export async function resolveSource(s: Pick<State, "projects" | "runs">, src: string): Promise<Source | { error: string }> {
   const m = /^(proj|run):(.+)$/.exec(src);
-  if (!m) return { error: "Geçersiz kaynak." };
+  if (!m) return { error: t("changes.invalidSource") };
   if (m[1] === "proj") {
     const p = s.projects[m[2]!];
-    if (!p) return { error: "Proje bulunamadı." };
-    if (!(await exists(p.path))) return { error: "Proje klasörü bulunamadı: " + p.path };
+    if (!p) return { error: t("changes.projectNotFound") };
+    if (!(await exists(p.path))) return { error: t("changes.projectFolderNotFound", { path: p.path }) };
     return { dir: p.path, base: null, head: null, git: await isGit(p.path), live: true, label: p.name };
   }
   const run = s.runs.find(r => r.id === Number(m[2]) && r.kind === "worker");
-  if (!run) return { error: "Çalışma bulunamadı." };
+  if (!run) return { error: t("changes.runNotFound") };
   const proj = run.project ? s.projects[run.project] : undefined;
   const running = run.status === "running";
-  const label = `#${run.taskId} · çalışma ${run.id}`;
+  const label = t("changes.runLabel", { task: run.taskId, run: run.id });
   if (run.workdir && (await exists(run.workdir))) {
     if (proj && run.workdir !== proj.path && run.baseCommit) return { dir: run.workdir, base: run.baseCommit, head: null, git: true, live: running, label };
     const since = Date.parse(run.startedAt);
     return { dir: run.workdir, base: null, head: null, git: await isGit(run.workdir), live: running, label, ...(Number.isFinite(since) ? { sinceMs: since - 2000 } : {}) };
   }
   if (proj && run.branch && run.baseCommit && (await exists(proj.path))) {
-    try { await git(proj.path, ["rev-parse", "--verify", "--quiet", run.branch]); } catch { return { error: "Dal ve çalışma klasörü artık yok: " + run.branch }; }
+    try { await git(proj.path, ["rev-parse", "--verify", "--quiet", run.branch]); } catch { return { error: t("changes.branchGone", { branch: run.branch }) }; }
     return { dir: proj.path, base: run.baseCommit, head: run.branch, git: true, live: false, label };
   }
-  return { error: "Bu çalışmanın klasörü artık yok." };
+  return { error: t("changes.runFolderGone") };
 }
 
 const revs = (src: Source) => (src.head ? [src.base ?? "HEAD", src.head] : [src.base ?? "HEAD"]);
 
 export async function listChanges(src: Source): Promise<{ files: ChangedFile[]; truncated: boolean; note?: string }> {
-  if (!src.git) return { files: [], truncated: false, note: "Bu klasör bir git deposu değil; değişiklik izleme için git gerekir (önizleme yine çalışır)." };
+  if (!src.git) return { files: [], truncated: false, note: t("changes.notGit") };
   const byPath = new Map<string, ChangedFile>();
   let note: string | undefined;
   try {
@@ -74,7 +75,7 @@ export async function listChanges(src: Source): Promise<{ files: ChangedFile[]; 
       const f = byPath.get(p);
       if (f && st) f.status = st.charAt(0);
     }
-  } catch (e) { note = "Karşılaştırma yapılamadı (henüz commit yok olabilir): " + (e as Error).message.slice(0, 160); }
+  } catch (e) { note = t("changes.diffFailed", { error: (e as Error).message.slice(0, 160) }); }
   if (!src.head) {
     try {
       for (const p of (await git(src.dir, ["ls-files", "--others", "--exclude-standard"])).split("\n").filter(Boolean)) {
@@ -96,7 +97,7 @@ export async function listChanges(src: Source): Promise<{ files: ChangedFile[]; 
 export async function fileDiff(src: Source, file: string): Promise<{ diff: string; truncated: boolean } | { error: string }> {
   const { files } = await listChanges(src);
   const f = files.find(x => x.path === file);
-  if (!f) return { error: "Bu dosya değişiklik listesinde yok." };
+  if (!f) return { error: t("changes.fileNotChanged") };
   let text: string;
   if (f.status === "?") {
     try {
@@ -196,7 +197,7 @@ export async function staticFile(dir: string, pathname: string): Promise<{ statu
     if (path.relative(realRoot, real).split(path.sep).some(seg => seg.startsWith(".") && seg.toLowerCase() !== ".well-known")) return miss(403, "Forbidden");
     file = real;
     const fst = await fs.stat(file);
-    if (!fst.isFile() || fst.size > 25 * 1024 * 1024) return miss(404, "Dosya yok.");
+    if (!fst.isFile() || fst.size > 25 * 1024 * 1024) return miss(404, t("changes.fileMissing"));
     return { status: 200, type: TYPES[path.extname(file).toLowerCase()] ?? "application/octet-stream", body: await fs.readFile(file) };
-  } catch { return miss(404, segs.length ? "Dosya yok: /" + segs.join("/") : "Bu klasörde statik bir index.html yok. Uygulamayı çalıştırıp adresini (örn. http://127.0.0.1:5080) panelin üstündeki adres kutusuna yazın."); }
+  } catch { return miss(404, segs.length ? t("changes.previewFileMissing", { path: "/" + segs.join("/") }) : t("changes.previewNoIndex")); }
 }

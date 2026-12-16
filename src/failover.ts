@@ -8,6 +8,7 @@
 import { getEngine, quotaKey } from "./engines/index.js";
 import { resolveRoute, validModel, type Route } from "./models.js";
 import type { Engine, ModelInfo, Settings, TeamSlot } from "./store.js";
+import { t } from "./i18n/index.js";
 
 /** How long an engine stays "exhausted" after a quota/login failure. */
 export const COOLDOWN_MS = 30 * 60 * 1000;
@@ -59,7 +60,6 @@ export function fallbackSlot(route: Route, settings: Settings, known: Record<str
   return validModel(slot.engine, slot.model, known) ? slot : null;
 }
 
-const KIND_TR: Record<FailKind, string> = { quota: "kota/limit doldu", auth: "giriş yapılmamış" };
 
 /** If `route`'s quota is cooling down and the level has a usable fallback on a quota that is not, returns the fallback route. */
 export function applyFailover(route: Route, settings: Settings, known: Record<string, ModelInfo[]>, now = Date.now()): Route {
@@ -67,7 +67,7 @@ export function applyFailover(route: Route, settings: Settings, known: Record<st
   if (!kind) return route;
   const slot = fallbackSlot(route, settings, known);
   if (!slot || exhausted(slot, now)) return route; // nothing better to run on: try the primary again
-  return { engine: slot.engine, model: slot.model, level: route.level, why: `seviye ${route.level} yedeği (${keyOf(route)}: ${KIND_TR[kind]})`, fallbackFrom: route.engine };
+  return { engine: slot.engine, model: slot.model, level: route.level, why: t("dispatch.route.fallback", { level: route.level, key: keyOf(route), kind: failKindLabel(kind) }), fallbackFrom: route.engine };
 }
 
 /** resolveRoute + failover: what the dispatcher actually launches. */
@@ -88,4 +88,4 @@ export function planFailover(route: Route, output: string, settings: Settings, k
   return { kind, next: slot };
 }
 
-export const failKindLabel = (k: FailKind) => KIND_TR[k];
+export const failKindLabel = (k: FailKind) => t(`dispatch.failKind.${k}`);

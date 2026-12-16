@@ -11,6 +11,7 @@
  *  - The daily limit (settings.usageLimits) is the user's own soft cap in runs per day, not the provider's real quota.
  */
 import type { Engine, Run } from "./store.js";
+import { t } from "./i18n/index.js";
 
 export const QUOTA_RE = /\b429\b|rate[ _-]?limit|usage limit|quota|resource[_ ]exhausted|too many requests|out of credits|insufficient (?:credits|balance)|credit balance/i;
 
@@ -148,13 +149,13 @@ export function computeUsage(
     const okAfter = runs.some(r => engineOf(r) === u.engine && r.status === "ok" && Date.parse(r.endedAt ?? r.startedAt) > quotaAt);
     if (Number.isFinite(quotaAt) && now - quotaAt < QUOTA_RECENT_MS && !okAfter) {
       u.warning = "quota";
-      u.warningText = "Son çalışma kota / hız sınırı hatasıyla bitti. Bu motorun kredisi bitmiş olabilir.";
+      u.warningText = t("http.usage.quotaHit");
     } else if (u.limit && u.today.runs >= u.limit) {
       u.warning = "over";
-      u.warningText = `Bugünkü sınır doldu (${u.today.runs}/${u.limit} çalışma).`;
+      u.warningText = t("http.usage.limitReached", { runs: u.today.runs, limit: u.limit });
     } else if (u.limit && u.today.runs >= Math.ceil(u.limit * LIMIT_WARN_RATIO)) {
       u.warning = "near";
-      u.warningText = `Bugünkü sınıra yaklaşıldı (${u.today.runs}/${u.limit} çalışma).`;
+      u.warningText = t("http.usage.limitNear", { runs: u.today.runs, limit: u.limit });
     }
   }
 
