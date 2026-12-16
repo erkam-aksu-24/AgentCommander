@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { Hono, type Context } from "hono";
 import { text, type Env } from "../body.js";
 import { resolveWebFile } from "../../webstatic.js";
+import { injectToken, isNavigation } from "../apitoken.js";
 
 const ROUTES_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ASSET_DIR = path.resolve(ROUTES_DIR, "../../../public/assets");
@@ -32,6 +33,10 @@ async function serveWeb(c: Context): Promise<Response> {
   if (!f) return text(c, 404, "not found");
   try {
     const buf = await fs.readFile(f.file);
+    // The app shell carries the API token, but only for a browser's top-level page load (see apitoken.ts).
+    if (rel === "" && isNavigation(n => c.req.header(n))) {
+      return c.newResponse(injectToken(buf.toString("utf8")), 200, { "Content-Type": f.type, "Cache-Control": f.cache });
+    }
     return c.newResponse(new Uint8Array(buf), 200, { "Content-Type": f.type, "Cache-Control": f.cache });
   } catch {
     return text(c, 404, path.basename(f.file) === "index.html" ? "Arayüz derlenmemiş: npm run build" : "not found");
