@@ -28,6 +28,8 @@ export function spawnBuilt(
     shell: false,
     windowsHide: true,
     windowsVerbatimArguments: verbatim,
+    // POSIX: own process group, so stopping a run (proctree.killTree) also ends the tools the engine started
+    detached: process.platform !== "win32",
     stdio: [built.stdin !== undefined ? "pipe" : "ignore", "pipe", "pipe"],
     ...(env !== undefined ? { env: { ...process.env, ...env } } : {})
   });

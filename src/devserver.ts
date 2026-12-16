@@ -4,10 +4,11 @@
  * One server per preview source (`proj:<name>` / `run:<id>`). Only script names that exist in the folder's package.json can be run; the
  * command line is built here, never taken from request input.
  */
-import { spawn, execFile, execFileSync, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { promises as fs } from "node:fs";
 import net from "node:net";
 import path from "node:path";
+import { killTree } from "./proctree.js";
 
 export type PackageManager = "npm" | "pnpm" | "yarn" | "bun";
 export type Framework = "vite" | "next" | "nuxt" | "astro" | "sveltekit" | "cra" | "angular" | "remix" | "unknown";
@@ -157,17 +158,6 @@ async function freePort(prefer: number, taken: Set<number>): Promise<number> {
 interface Proc { child: ChildProcess; status: DevStatus; dir: string; timer?: NodeJS.Timeout }
 const procs = new Map<string, Proc>();
 
-/** `sync` is for process exit, where an async taskkill would never run. */
-function killTree(child: ChildProcess, sync = false) {
-  if (!child.pid || child.exitCode !== null) return;
-  if (process.platform === "win32") {
-    const args = ["/pid", String(child.pid), "/T", "/F"];
-    if (sync) { try { execFileSync("taskkill", args, { windowsHide: true, stdio: "ignore" }); } catch { /* already gone */ } }
-    else execFile("taskkill", args, { windowsHide: true }, () => undefined);
-  }
-  else { try { process.kill(-child.pid, "SIGTERM"); } catch { try { child.kill("SIGTERM"); } catch { /* gone */ } } }
-}
-
 /** Windows: npm/pnpm/yarn are .cmd shims, so run them through cmd.exe with a pre-quoted line (args here are built, never user text). */
 function spawnPm(pm: PackageManager, args: string[], cwd: string, env: NodeJS.ProcessEnv): ChildProcess {
   const opts = { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] as ["ignore", "pipe", "pipe"] };
@@ -235,7 +225,7 @@ export async function startDev(src: string, dir: string, script?: string): Promi
 export function stopDev(src: string, sync = false): boolean {
   const p = procs.get(src);
   if (!p) return false;
-  killTree(p.child, sync);
+  killTree(p.child, { sync, signal: "SIGTERM" });
   if (p.timer) clearInterval(p.timer);
   procs.delete(src);
   return true;
