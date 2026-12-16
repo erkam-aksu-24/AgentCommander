@@ -4,6 +4,7 @@ import { useToast } from "../components/Toast";
 import { commandHints } from "../features/commands/commands";
 import { useMic } from "../features/mic/useMic";
 import { composerPlaceholder } from "../lib/message";
+import { t } from "../i18n";
 
 export function Composer({ project }: { project: string }) {
   const { state, act } = useApp();
@@ -52,19 +53,19 @@ export function Composer({ project }: { project: string }) {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const t = text.trim();
+    const body = text.trim();
     mic.stop();
-    if (!t) return;
+    if (!body) return;
     setText("");
     const extra = project ? { project } : {};
-    if (t.startsWith("/")) void act("/api/command", { text: t, ...extra }, { quiet: true });
-    else void act("/api/message", { to: "manager", text: t, ...extra }, { quiet: true });
+    if (body.startsWith("/")) void act("/api/command", { text: body, ...extra }, { quiet: true });
+    else void act("/api/message", { to: "manager", text: body, ...extra }, { quiet: true });
   };
 
   return (
     <form className="compose" onSubmit={submit}>
-      <div className="row"><span className="cap">ÜST AJANA YAZIYORSUNUZ</span><span className="empty">komut için / yazın (örn. /durum)</span></div>
-      <div id={listId} className={"cmdhints" + (hints.length ? " show" : "")} role="listbox" aria-label="Komut önerileri" hidden={!hints.length}>
+      <div className="row"><span className="cap">{t("shell.composer.caption")}</span><span className="empty">{t("shell.composer.hintLine")}</span></div>
+      <div id={listId} className={"cmdhints" + (hints.length ? " show" : "")} role="listbox" aria-label={t("shell.composer.suggestions")} hidden={!hints.length}>
         {hints.map((h, i) => (
           <button
             key={h.label} type="button" role="option" id={optId(i)} tabIndex={-1} aria-selected={i === active}
@@ -75,15 +76,15 @@ export function Composer({ project }: { project: string }) {
         ))}
       </div>
       <div className="row2">
-        <textarea ref={inputRef} className="inp" name="text" aria-label="Üst ajana mesaj" aria-controls={hints.length ? listId : undefined} aria-activedescendant={active >= 0 ? optId(active) : undefined} rows={1} placeholder={mic.busy ? "Çözümleniyor…" : composerPlaceholder(project)} required maxLength={8000} autoComplete="off" value={text} onKeyDown={onKeyDown} onChange={e => { setText(e.target.value); setActive(-1); }} />
+        <textarea ref={inputRef} className="inp" name="text" aria-label={t("shell.composer.messageLabel")} aria-controls={hints.length ? listId : undefined} aria-activedescendant={active >= 0 ? optId(active) : undefined} rows={1} placeholder={mic.busy ? t("shell.composer.transcribing") : composerPlaceholder(project)} required maxLength={8000} autoComplete="off" value={text} onKeyDown={onKeyDown} onChange={e => { setText(e.target.value); setActive(-1); }} />
         <button
           className="mic" type="button" hidden={!mic.visible} disabled={mic.busy} onClick={mic.toggle}
-          aria-label={mic.listening ? "Dinlemeyi bitir" : "Sesle yaz"} aria-pressed={mic.listening}
-          title={mic.listening ? "Dinleniyor… bitirmek için tıklayın" : mic.whisper ? "Sesle yaz (Whisper)" : "Sesle yaz"}
+          aria-label={mic.listening ? t("shell.composer.stopListening") : t("shell.composer.dictate")} aria-pressed={mic.listening}
+          title={mic.listening ? t("shell.composer.listeningTitle") : mic.whisper ? t("shell.composer.dictateWhisper") : t("shell.composer.dictate")}
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4" /></svg>
         </button>
-        <button className="btn pri">Gönder<img src="/assets/send.svg" alt="" width={10.3} height={8.7} /></button>
+        <button className="btn pri">{t("common.send")}<img src="/assets/send.svg" alt="" width={10.3} height={8.7} /></button>
       </div>
     </form>
   );

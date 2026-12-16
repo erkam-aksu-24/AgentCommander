@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Dialog } from "./Dialog";
+import { t } from "../i18n";
 
 export type ConfirmOpts = { title?: string; message: string; confirmLabel?: string; cancelLabel?: string; danger?: boolean };
 export type PromptOpts = { title: string; label: string; confirmLabel?: string; placeholder?: string };
@@ -66,11 +67,11 @@ function ConfirmBody({ opts, onDone }: { opts: ConfirmOpts; onDone: (v: boolean)
   useEffect(() => { (opts.danger ? cancel : ok).current?.focus(); }, [opts.danger]);
   return (
     <>
-      <h2>{opts.title ?? "Onay"}</h2>
+      <h2>{opts.title ?? t("shell.confirm.title")}</h2>
       <p className="cdlg-msg">{opts.message}</p>
       <div className="row acts">
-        <button type="button" ref={cancel} className="btn" onClick={() => onDone(false)}>{opts.cancelLabel ?? "İptal"}</button>
-        <button type="button" ref={ok} className={"btn " + (opts.danger ? "danger" : "pri")} onClick={() => onDone(true)}>{opts.confirmLabel ?? "Tamam"}</button>
+        <button type="button" ref={cancel} className="btn" onClick={() => onDone(false)}>{opts.cancelLabel ?? t("common.cancel")}</button>
+        <button type="button" ref={ok} className={"btn " + (opts.danger ? "danger" : "pri")} onClick={() => onDone(true)}>{opts.confirmLabel ?? t("common.ok")}</button>
       </div>
     </>
   );
@@ -87,8 +88,8 @@ function PromptBody({ opts, onDone }: { opts: PromptOpts; onDone: (v: string | n
         <input className="inp" autoFocus value={text} placeholder={opts.placeholder} onChange={e => setText(e.target.value)} />
       </label>
       <div className="row acts">
-        <button type="button" className="btn" onClick={() => onDone(null)}>İptal</button>
-        <button className="btn pri" disabled={!text.trim()}>{opts.confirmLabel ?? "Tamam"}</button>
+        <button type="button" className="btn" onClick={() => onDone(null)}>{t("common.cancel")}</button>
+        <button className="btn pri" disabled={!text.trim()}>{opts.confirmLabel ?? t("common.ok")}</button>
       </div>
     </form>
   );

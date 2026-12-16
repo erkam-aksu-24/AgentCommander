@@ -1,13 +1,15 @@
+import { t } from "../i18n";
+
 export type ViewId = "board" | "live" | "projects" | "teams" | "team" | "skills" | "usage";
 
 export const VIEWS: { id: ViewId; label: string; title: string }[] = [
-  { id: "board", label: "Pano", title: "Görev panosu" },
-  { id: "live", label: "Canlı", title: "Canlı değişiklikler ve önizleme" },
-  { id: "projects", label: "Projeler", title: "Projeler" },
-  { id: "teams", label: "Takımlar", title: "Takımlar" },
-  { id: "team", label: "Modeller", title: "Modeller ve zorluk seviyeleri" },
-  { id: "skills", label: "Beceriler", title: "Beceriler" },
-  { id: "usage", label: "Kullanım", title: "Motor kullanımı ve kota uyarıları" },
+  { id: "board", label: t("shell.views.board.label"), title: t("shell.views.board.title") },
+  { id: "live", label: t("shell.views.live.label"), title: t("shell.views.live.title") },
+  { id: "projects", label: t("shell.views.projects.label"), title: t("shell.views.projects.title") },
+  { id: "teams", label: t("shell.views.teams.label"), title: t("shell.views.teams.title") },
+  { id: "team", label: t("shell.views.team.label"), title: t("shell.views.team.title") },
+  { id: "skills", label: t("shell.views.skills.label"), title: t("shell.views.skills.title") },
+  { id: "usage", label: t("shell.views.usage.label"), title: t("shell.views.usage.title") },
 ];
 
 /** "#team" -> "team"; anything that is not a view id -> null. */

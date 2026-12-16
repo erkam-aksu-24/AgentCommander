@@ -1,4 +1,5 @@
 import type { Message } from "../api/types";
+import { t } from "../i18n";
 
 const MAX_FEED = 200;
 
@@ -21,17 +22,17 @@ export function feedFor(messages: Message[], project: string): Message[] {
 
 /** Header title for the message panel. */
 export function feedTitle(project: string): string {
-  return project ? "Mesaj Akışı · " + project : "Mesaj Akışı";
+  return project ? t("shell.rightPanel.feedTitleProject", { project }) : t("shell.rightPanel.feedTitle");
 }
 
 /** Placeholder text for the message composer input. */
 export function composerPlaceholder(project: string): string {
-  return project ? project + " projesine yaz…" : "Üst ajana yazın…";
+  return project ? t("shell.composer.placeholderProject", { project }) : t("shell.composer.placeholder");
 }
 
 /** Empty-state text for the message feed. */
 export function emptyFeedText(project: string): string {
   return project
-    ? "Bu projenin konuşması henüz boş."
-    : "Henüz mesaj yok. Üst ajan plan ve inceleme sonuçlarını buraya yazar.";
+    ? t("shell.rightPanel.emptyProject")
+    : t("shell.rightPanel.empty");
 }

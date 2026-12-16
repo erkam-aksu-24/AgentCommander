@@ -8,6 +8,7 @@ import { RightPanel } from "./layout/RightPanel";
 import { Sidebar } from "./layout/Sidebar";
 import { TopDock } from "./layout/TopDock";
 import { parseViewHash, type ViewId } from "./lib/views";
+import { t } from "./i18n";
 
 // Each screen is its own chunk, loaded when first opened.
 const BoardView = lazy(() => import("./views/board/BoardView").then(m => ({ default: m.BoardView })));
@@ -69,7 +70,7 @@ export function App() {
 
   return (
     <div className="shell">
-      <a className="skip" href="#main" onClick={e => { e.preventDefault(); document.getElementById("main")?.focus(); }}>İçeriğe geç</a>
+      <a className="skip" href="#main" onClick={e => { e.preventDefault(); document.getElementById("main")?.focus(); }}>{t("shell.skipToContent")}</a>
       <TopDock view={view} onView={id => { location.hash = id; }} onNewProject={newProject} />
       <ConnectionBanner />
       <div className={"app" + (rightOpen ? "" : " noright")}>
