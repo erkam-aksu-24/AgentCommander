@@ -21,6 +21,7 @@ import { commitWorkerChanges } from "../worktrees.js";
 import { MAX_ATTEMPTS, PERMISSION_RE, PRIORITY_RANK, collabEnv, git, liveFlush, timeoutText, workerLabel } from "./common.js";
 import { spawnEngine } from "./spawn.js";
 import { handles, type Handle } from "./state.js";
+import { t } from "../i18n/index.js";
 
 async function prepareWorkdir(s: Pick<State, "projects" | "settings">, task: Task, runId: number, label: string): Promise<{ workdir: string; branch?: string; base?: string }> {
   const proj = s.projects[task.project ?? ""];
@@ -51,7 +52,7 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
     notes: st.notes.all()
   }));
   if (!s0.task) { // deleted between the claim and the start
-    await write(label, "worker", st => { st.runs.update(runId, { status: "error", endedAt: new Date().toISOString(), output: "Görev silindi; çalıştırma başlatılmadı.", stopped: true }); }).catch(() => undefined);
+    await write(label, "worker", st => { st.runs.update(runId, { status: "error", endedAt: new Date().toISOString(), output: t("dispatch.worker.taskDeleted"), stopped: true }); }).catch(() => undefined);
     return;
   }
   const task = s0.task;
@@ -69,22 +70,22 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
     const out = sp?.read() ?? "";
     for (const c of chanBefore) { // team messages the worker appended → show them in the dashboard feed
       const added = await channelSince(task.team ?? "", c.peer, c.size).catch(() => "");
-      if (added) await write("dispatcher", "system", st => { addMessage(st, { from: "dispatcher", to: "all", text: `Takım yazışması (${task.team} ↔ ${c.peer}):\n${added.slice(0, 700)}`, ...(task.project ? { project: task.project } : {}) }); }).catch(() => undefined);
+      if (added) await write("dispatcher", "system", st => { addMessage(st, { from: "dispatcher", to: "all", text: t("chat.teamChannel", { team: task.team ?? "undefined", peer: c.peer, text: added.slice(0, 700) }), ...(task.project ? { project: task.project } : {}) }); }).catch(() => undefined);
     }
     await write(label, "worker", st => {
       const now = new Date().toISOString();
       st.runs.update(runId, { status, endedAt: now, output: out, pid: undefined, ...(stopped ? { stopped: true } : {}) });
-      const t = orphan ? undefined : st.tasks.get(taskId);
-      if (t) {
+      const tk = orphan ? undefined : st.tasks.get(taskId);
+      if (tk) {
         let next: "review" | "blocked" | "todo" = taskStatus === "retry" ? "todo" : taskStatus;
         let tail = "";
         if (taskStatus === "retry") {
-          const n = st.runs.attempts(taskId, t.attemptsSince ?? 0); // includes this run
-          if (n >= MAX_ATTEMPTS) { next = "blocked"; tail = `\n${MAX_ATTEMPTS} deneme sonuçsuz kaldı; otomatik çalıştırma durdu. Görevi/açıklamayı elle gözden geçirin.`; }
-          else tail = `\nDeneme ${n}/${MAX_ATTEMPTS}; görev yeniden denenecek.`;
+          const n = st.runs.attempts(taskId, tk.attemptsSince ?? 0); // includes this run
+          if (n >= MAX_ATTEMPTS) { next = "blocked"; tail = "\n" + t("dispatch.worker.gaveUp", { max: MAX_ATTEMPTS }); }
+          else tail = "\n" + t("dispatch.worker.attempt", { n, max: MAX_ATTEMPTS });
         }
         st.tasks.update(taskId, { status: next, updatedAt: now, ...(next === "todo" ? { assignee: null } : {}) });
-        st.tasks.addLog(taskId, { by: label, at: now, note: note + tail + (branch ? `\n(git dalı: ${branch})` : "") });
+        st.tasks.addLog(taskId, { by: label, at: now, note: note + tail + (branch ? "\n" + t("dispatch.worker.branch", { branch }) : "") });
       }
     });
   };
@@ -133,44 +134,44 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
     handles.set(runId, handle);
     flush = liveFlush(label, runId, sp);
     const timer = setTimeout(() => { handle.timedOut = true; killTree(sp!.child); }, (RUN_TIMEOUT_S + 30) * 1000);
-    sp.child.on("error", e => { clearTimeout(timer); void finish("error", `${engineLabel} başlatılamadı: ${e.message}`, "blocked"); });
+    sp.child.on("error", e => { clearTimeout(timer); void finish("error", t("dispatch.startFailed", { engine: engineLabel, error: e.message }), "blocked"); });
     /** Quota/login failure with a usable fallback: the run does not count as an attempt and the task goes back to todo for the fallback. */
     const tryFailover = async (out: string, summary: string): Promise<boolean> => {
       const plan = planFailover(route, out, s0.settings, await knownModels().catch(() => ({})));
       if (!plan) return false;
       const nextLabel = getEngine(plan.next.engine)?.label ?? plan.next.engine;
-      await finish("error", `${engineLabel} (${route.model}): ${failKindLabel(plan.kind)}. Seviye ${route.level} yedeğine geçiliyor → ${nextLabel}: ${plan.next.model}. Bu çalışma deneme sayılmaz.\n${summary}`, "todo", branch, true);
+      await finish("error", t("dispatch.worker.failover", { engine: engineLabel, model: route.model, kind: failKindLabel(plan.kind), level: route.level, nextEngine: nextLabel, nextModel: plan.next.model, summary }), "todo", branch, true);
       return true;
     };
     sp.child.on("close", code => {
       clearTimeout(timer);
-      if (handle.stopped) return void finish("error", "Durduruldu (kullanıcı); kaldığı yerden yeniden denenecek.", "todo", branch, true);
+      if (handle.stopped) return void finish("error", t("dispatch.worker.stopped"), "todo", branch, true);
       const out = sp!.read().trim();
-      const summary = out.slice(-1500) || "(çıktı yok)";
+      const summary = out.slice(-1500) || t("dispatch.worker.noOutput");
       if (handle.timedOut) return void finish("error", `${timeoutText(RUN_TIMEOUT_S + 30)} (${engineLabel}: ${route.model})\n${summary}`, "retry", branch);
       if (code === 0 && /headless mode cannot prompt for/i.test(out)) {
-        void finish("error", `Bu gorev komut calistirma izni istedi ama izin modu buna izin vermiyor (${s0.settings.permission}). Takim > Izin modu'nu "Korumali alan" yapin ya da gorevi dosya duzenlemeye indirgeyin.\n${summary}`, "blocked", branch);
+        void finish("error", t("dispatch.worker.permissionPrompt", { permission: s0.settings.permission, summary }), "blocked", branch);
       } else if (code === 0) {
         clearExhausted(route);
-        const empty = out ? "" : "\nUyarı: ajan çıktı vermedi; izin reddedilmiş olabilir. Sonucu inceleyin.";
+        const empty = out ? "" : "\n" + t("dispatch.worker.emptyOutput");
         void (async () => {
           // workers are not told to commit: commit what they left on the task branch before the task goes to review
           const commit = branch ? await commitWorkerChanges(workdir, `#${task.id}: ${task.title.slice(0, 200)}`).catch(e => ({ error: (e as Error).message })) : null;
-          const commitNote = !commit ? "" : "sha" in commit ? `\nDeğişiklikler dala commit edildi (${commit.sha}).` : `\nUyarı: değişiklikler otomatik commit edilemedi: ${commit.error}`;
-          await finish("ok", `Tamamlandı (${engineLabel}: ${route.model}, ${route.why}) — inceleme bekliyor.\n${summary}${empty}${commitNote}`, "review", branch);
+          const commitNote = !commit ? "" : "sha" in commit ? "\n" + t("dispatch.worker.committed", { sha: commit.sha }) : "\n" + t("dispatch.worker.commitFailed", { error: commit.error });
+          await finish("ok", `${t("dispatch.worker.done", { engine: engineLabel, model: route.model, why: route.why })}\n${summary}${empty}${commitNote}`, "review", branch);
         })();
       } else {
         void (async () => {
           if (await tryFailover(out, summary).catch(() => false)) return;
-          const hint = /login|log in|sign in|auth|quota|429|rate limit|permission/i.test(out) ? `\nİpucu: ${engineLabel} girişi veya kotası sorunlu olabilir; Modeller > Zorluk → ajan'da bu seviyeye başka sağlayıcıdan bir yedek seçin.` : "";
+          const hint = /login|log in|sign in|auth|quota|429|rate limit|permission/i.test(out) ? "\n" + t("dispatch.worker.loginHint", { engine: engineLabel }) : "";
           // quota/login without a fallback, or a refused permission: retrying the same route cannot help → blocked at once
           const fatal = classifyFailure(out) !== null || PERMISSION_RE.test(out.slice(-3000));
-          await finish("error", `Çıkış kodu ${code} (${engineLabel}: ${route.model}).\n${summary}${hint}`, fatal ? "blocked" : "retry", branch);
+          await finish("error", `${t("dispatch.worker.exitCode", { code: String(code), engine: engineLabel, model: route.model })}\n${summary}${hint}`, fatal ? "blocked" : "retry", branch);
         })();
       }
     });
   } catch (e) {
-    await finish("error", `Hazırlık hatası: ${(e as Error).message}`, "blocked");
+    await finish("error", t("dispatch.prepError", { error: (e as Error).message }), "blocked");
   }
 }
 
@@ -182,13 +183,13 @@ export async function startWorkers(slots: number) {
   for (let i = 0; i < slots; i++) {
     const claimed = await write("dispatcher", "system", st => {
       const tasks = st.tasks.list();
-      const attempts = (t: Task) => st.runs.attempts(t.id, t.attemptsSince ?? 0);
-      for (const t of tasks) { // a task that failed review/ran 3 times stops here instead of burning more quota
-        if (t.status === "todo" && attempts(t) >= MAX_ATTEMPTS) {
+      const attempts = (tk: Task) => st.runs.attempts(tk.id, tk.attemptsSince ?? 0);
+      for (const tk of tasks) { // a task that failed review/ran 3 times stops here instead of burning more quota
+        if (tk.status === "todo" && attempts(tk) >= MAX_ATTEMPTS) {
           const now = new Date().toISOString();
-          st.tasks.update(t.id, { status: "blocked", updatedAt: now });
-          st.tasks.addLog(t.id, { by: "dispatcher", at: now, note: `${MAX_ATTEMPTS} deneme sonuçsuz kaldı; otomatik çalıştırma durdu. Görevi/açıklamayı elle gözden geçirin.` });
-          t.status = "blocked";
+          st.tasks.update(tk.id, { status: "blocked", updatedAt: now });
+          st.tasks.addLog(tk.id, { by: "dispatcher", at: now, note: t("dispatch.worker.gaveUp", { max: MAX_ATTEMPTS }) });
+          tk.status = "blocked";
         }
       }
       const view = { tasks, teams: st.teams.all() };
@@ -201,7 +202,7 @@ export async function startWorkers(slots: number) {
       const now = new Date().toISOString();
       st.tasks.update(pick.id, { assignee: label, status: "in_progress", updatedAt: now });
       const engineLabel = getEngine(route.engine)?.label ?? route.engine;
-      st.tasks.addLog(pick.id, { by: label, at: now, note: `Başladı (seviye ${route.level} → ${engineLabel}: ${route.model} — ${route.why})` });
+      st.tasks.addLog(pick.id, { by: label, at: now, note: t("dispatch.worker.started", { level: route.level, engine: engineLabel, model: route.model, why: route.why }) });
       const run = st.runs.insert({
         taskId: pick.id, agent: label, model: `${route.engine}:${route.model}`, engine: route.engine, kind: "worker",
         ...(pick.project ? { project: pick.project } : {}), startedAt: now, status: "running", workdir: "", output: ""

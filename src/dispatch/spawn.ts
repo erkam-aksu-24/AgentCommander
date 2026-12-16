@@ -3,6 +3,7 @@ import type { Engine, Permission } from "../store.js";
 import { getEngine, type McpServer, type RunRequest, type Spawned } from "../engines/index.js";
 import type { Ctx7Files } from "../context7.js";
 import { FIGMA_TOOLS } from "./mcpconfig.js";
+import { t } from "../i18n/index.js";
 
 export type ManagerOpts = { mcpConfig: string; servers?: Record<string, McpServer>; addDirs: string[]; readDirs?: string[]; commands: string[]; context7?: boolean; figma?: boolean };
 
@@ -63,6 +64,6 @@ export function engineArgs(
 
 export function spawnEngine(engine: Engine, o: RunOptions): Spawned {
   const adapter = getEngine(engine);
-  if (!adapter) throw new Error(`Bilinmeyen motor: ${engine}`);
+  if (!adapter) throw new Error(t("dispatch.unknownEngine", { engine }));
   return adapter.run(buildRunRequest(o));
 }

@@ -7,6 +7,7 @@ import { CONTEXT7_URL } from "../context7.js";
 import { COLLAB_DIR, type ModelInfo } from "../store.js";
 import { mergeEnv, runShort, spawnBuilt, type BuiltProcess } from "./spawn.js";
 import { MODEL_ID_RE, type BuiltArgs, type EngineAdapter, type EngineStatus, type McpServer, type RunRequest, type Spawned } from "./types.js";
+import { t } from "../i18n/index.js";
 
 /** Reasoning effort levels accepted by Codex `-c model_reasoning_effort=...`. */
 export const CODEX_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
@@ -197,9 +198,9 @@ function spawnCodex(exe: string, built: BuiltArgs, cwd: string, env?: Record<str
 
 /** Fixed UI strings for known `codex login status` lines. Raw CLI text is never exposed (it can carry a key fragment). */
 function codexLoginDetail(line: string): string | undefined {
-  if (/^Logged in using ChatGPT/i.test(line)) return "ChatGPT hesabıyla giriş yapılmış";
-  if (/^API key configured/i.test(line)) return "API anahtarıyla giriş yapılmış";
-  if (/^Logged in using (access token|personal access token|workload identity|Amazon Bedrock)/i.test(line)) return "Giriş yapılmış";
+  if (/^Logged in using ChatGPT/i.test(line)) return t("http.engines.codexChatGpt");
+  if (/^API key configured/i.test(line)) return t("http.engines.codexApiKey");
+  if (/^Logged in using (access token|personal access token|workload identity|Amazon Bedrock)/i.test(line)) return t("http.engines.codexLoggedIn");
   return undefined;
 }
 

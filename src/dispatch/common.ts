@@ -9,6 +9,7 @@ import type { Store } from "../db/api.js";
 import { write } from "../db/tx.js";
 import type { Route } from "../models.js";
 import { getEngine, type Spawned } from "../engines/index.js";
+import { t } from "../i18n/index.js";
 
 export const MAX_ATTEMPTS = 3;
 export const MANAGER_TIMEOUT_S = 1500;
@@ -17,7 +18,7 @@ export const INTERVIEW_DRAFT_TIMEOUT_S = 600;
 /** A worker that failed because a permission was refused: retrying the same run cannot help. */
 export const PERMISSION_RE = /permission denied|EACCES|headless mode cannot prompt for|not allowed by (the )?permission/i;
 /** Turkish failure note of a run killed by its timeout (distinct from an ordinary non-zero exit). */
-export const timeoutText = (seconds: number) => `Zaman aşımı: çalıştırma ${Math.round(seconds / 60)} dakika içinde bitmedi ve durduruldu.`;
+export const timeoutText = (seconds: number) => t("dispatch.timeout", { minutes: Math.round(seconds / 60) });
 /** The collab MCP server entry point (dist/index.js next to dist/dispatcher.js). */
 export const INDEX_JS = fileURLToPath(new URL("../index.js", import.meta.url));
 export const PRIORITY_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
@@ -64,7 +65,7 @@ export async function managerSetupError(engine: string): Promise<string | null> 
   const adapter = getEngine(engine);
   if (!adapter?.managerSetup) return null;
   const st = await adapter.managerSetup.status(INDEX_JS);
-  return st.state === "ok" ? null : `${adapter.label} üst ajan olarak bağlı değil: Modeller › Motorlar › Üst ajan için bağla.`;
+  return st.state === "ok" ? null : t("dispatch.managerNotConnected", { engine: adapter.label });
 }
 
 /** Terminal note appended to sandboxed agy manager prompts, listing writable absolute paths. */
@@ -77,7 +78,7 @@ export function managerSandboxNote(dirs: string[]): string {
 /** The manager's engine and model; throws when that engine is not registered or cannot manage. */
 export function managerRoute(settings: Pick<Settings, "manager">): { engine: Engine; model: string } {
   const { engine, model } = settings.manager;
-  if (!getEngine(engine)?.canManage) throw new Error(`Üst ajan motoru kullanılamıyor: ${engine}`);
+  if (!getEngine(engine)?.canManage) throw new Error(t("dispatch.managerEngineUnavailable", { engine }));
   return { engine, model };
 }
 
@@ -100,7 +101,7 @@ export function insertManagerRun(
   return { id: r.id, manager };
 }
 
-export const prepErrorText = (e: unknown) => `Hazırlık hatası: ${e instanceof Error ? e.message : String(e)}`;
+export const prepErrorText = (e: unknown) => t("dispatch.prepError", { error: e instanceof Error ? e.message : String(e) });
 
 /**
  * Marks a manager run record that never got a process (building its prompt threw after the record was inserted) as failed, so it

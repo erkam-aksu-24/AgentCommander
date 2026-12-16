@@ -11,6 +11,7 @@ import path from "node:path";
 import { COLLAB_DIR } from "./store.js";
 import { agyPath } from "./engines/agy.js";
 import type { McpServer } from "./engines/types.js";
+import { t } from "./i18n/index.js";
 
 export const CONTEXT7_URL = "https://mcp.context7.com/mcp";
 export const CONTEXT7_PROMPT =
@@ -44,14 +45,14 @@ function agy(args: string[]): Promise<{ ok: boolean; out: string }> {
 /** Registers (or enables) / disables the context7 server in the Antigravity CLI's own MCP list. */
 export async function ensureAgyContext7(enabled: boolean): Promise<{ ok: boolean; error?: string }> {
   const list = await agy(["mcp", "list"]);
-  if (!list.ok) return { ok: false, error: "agy bulunamadı veya MCP listesi alınamadı: " + list.out.slice(0, 200) };
+  if (!list.ok) return { ok: false, error: t("http.context7.agyListFailed", { out: list.out.slice(0, 200) }) };
   const has = /^context7\s/m.test(list.out);
   if (!enabled) {
     if (!has) return { ok: true };
     const r = await agy(["mcp", "disable", "context7"]);
-    return r.ok ? { ok: true } : { ok: false, error: "agy'de Context7 kapatılamadı: " + r.out.slice(0, 200) };
+    return r.ok ? { ok: true } : { ok: false, error: t("http.context7.agyDisableFailed", { out: r.out.slice(0, 200) }) };
   }
   const key = apiKey();
   const r = has ? await agy(["mcp", "enable", "context7"]) : await agy(["mcp", "add", ...(key ? ["--header", `Authorization: Bearer ${key}`] : []), "context7", CONTEXT7_URL]);
-  return r.ok ? { ok: true } : { ok: false, error: "agy'ye Context7 eklenemedi: " + r.out.slice(0, 200) };
+  return r.ok ? { ok: true } : { ok: false, error: t("http.context7.agyAddFailed", { out: r.out.slice(0, 200) }) };
 }

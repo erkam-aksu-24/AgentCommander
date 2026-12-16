@@ -9,6 +9,7 @@ import { INTERVIEW_DRAFT_TIMEOUT_S, INTERVIEW_TIMEOUT_S, collabEnv, insertManage
 import { runManager } from "./manager-runner.js";
 import { spawnEngine } from "./spawn.js";
 import { takeManagerSlot, withManagerSlot } from "./state.js";
+import { t } from "../i18n/index.js";
 
 function runInterview(projectName: string, runId: number, manager: Settings["manager"], prompt: string, cwd: string, mustDraft: boolean, isRetry: boolean, release: () => void) {
   const schema = JSON.stringify(INTERVIEW_SCHEMA);
@@ -26,12 +27,12 @@ function runInterview(projectName: string, runId: number, manager: Settings["man
       if (!p || !iv || iv.runId !== runId) return null; // cancelled, retried or restarted while running
       const now = new Date().toISOString();
       if (stopped) {
-        iv.status = "error"; iv.error = "Durduruldu."; delete iv.runId; iv.updatedAt = now;
+        iv.status = "error"; iv.error = t("interview.stopped"); delete iv.runId; iv.updatedAt = now;
         st.projects.put(projectName, p);
         return null;
       }
       if (!ok) {
-        iv.status = "error"; iv.error = "Çalıştırma başarısız: " + out.trim().slice(-300); delete iv.runId; iv.updatedAt = now;
+        iv.status = "error"; iv.error = t("interview.runFailed", { out: out.trim().slice(-300) }); delete iv.runId; iv.updatedAt = now;
         st.projects.put(projectName, p);
         return null;
       }
@@ -61,7 +62,7 @@ function runInterview(projectName: string, runId: number, manager: Settings["man
         return null;
       }
       if (!isRetry) return chain(mustDraft, true, checked.reason, mustDraft ? skillCatalog(skills) : "");
-      iv.status = "error"; iv.error = "Yapay zekanın cevabı anlaşılamadı: " + checked.reason; delete iv.runId; iv.updatedAt = now;
+      iv.status = "error"; iv.error = t("interview.unparsable", { reason: checked.reason }); delete iv.runId; iv.updatedAt = now;
       st.projects.put(projectName, p);
       return null;
     });
@@ -71,13 +72,13 @@ function runInterview(projectName: string, runId: number, manager: Settings["man
 
 /** Runs one discovery-interview turn with the manager model (JSON schema, no tools). Caller updates `interview` first. */
 export function startInterviewTurn(projectName: string): Promise<{ ok: boolean; error?: string }> {
-  return withManagerSlot(() => ({ ok: false, error: "Üst ajan şu an başka bir işte; biraz sonra tekrar deneyin." }), handOff => interviewTurnWithSlot(projectName, handOff));
+  return withManagerSlot(() => ({ ok: false, error: t("interview.managerBusy") }), handOff => interviewTurnWithSlot(projectName, handOff));
 }
 
 async function interviewTurnWithSlot(projectName: string, handOff: () => () => void): Promise<{ ok: boolean; error?: string }> {
   const proj = await read(st => st.projects.get(projectName));
-  if (!proj) return { ok: false, error: "Proje bulunamadı." };
-  if (!proj.interview) return { ok: false, error: "Aktif bir konuşma yok." };
+  if (!proj) return { ok: false, error: t("interview.projectNotFound") };
+  if (!proj.interview) return { ok: false, error: t("interview.noInterview") };
   let cwd = COLLAB_DIR;
   try { if ((await fs.stat(proj.path)).isDirectory()) cwd = proj.path; } catch { /* missing */ }
   const started = await write("manager", "manager", st => {
@@ -93,7 +94,7 @@ async function interviewTurnWithSlot(projectName: string, handOff: () => () => v
     const catalog = mustDraft ? skillCatalog(st.skills.all()) : "";
     return { runId: r.id, manager: settings.manager, mustDraft, prompt: interviewPrompt(p, iv, settings, mustDraft, undefined, catalog) };
   });
-  if (!started) return { ok: false, error: "Proje bulunamadı." };
+  if (!started) return { ok: false, error: t("interview.projectNotFound") };
   runInterview(projectName, started.runId, started.manager, started.prompt, cwd, started.mustDraft, false, handOff());
   return { ok: true };
 }

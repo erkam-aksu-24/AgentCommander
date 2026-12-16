@@ -9,6 +9,7 @@ import { CLAUDE_ALIASES, CLAUDE_EFFORTS, CLAUDE_MODELS, claudeLabel, claudePath,
 import { getEngine, listEngines } from "./engines/index.js";
 import { MODEL_ID_RE } from "./engines/types.js";
 import { LEVELS, LEVEL_LABELS, type Engine, type ModelInfo, type Settings } from "./store.js";
+import { t } from "./i18n/index.js";
 
 export { MODEL_ID_RE, fetchModels, parseModels, refreshModels };
 export { agyPath, CLAUDE_ALIASES, CLAUDE_EFFORTS, CLAUDE_MODELS, claudeLabel, claudePath, splitClaude };
@@ -51,12 +52,12 @@ export interface Route {
 export function resolveRoute(task: { model?: string; level?: number }, settings: Settings, known: Record<string, ModelInfo[]>): Route {
   const level = Math.min(6, Math.max(1, Math.round(task.level ?? 3)));
   const q = parseQualified(task.model);
-  if (q && validModel(q.engine, q.model, known)) return { ...q, level, why: "görevde belirtilen model" };
+  if (q && validModel(q.engine, q.model, known)) return { ...q, level, why: t("dispatch.route.taskModel") };
   for (const lv of [String(level), "3"]) {
     const slot = settings.team[lv];
-    if (slot && validModel(slot.engine, slot.model, known)) return { engine: slot.engine, model: slot.model, level, why: `seviye ${level}${lv === "3" && level !== 3 ? " (yedek: seviye 3)" : ""}` };
+    if (slot && validModel(slot.engine, slot.model, known)) return { engine: slot.engine, model: slot.model, level, why: lv === "3" && level !== 3 ? t("dispatch.route.levelViaDefault", { level }) : t("dispatch.route.level", { level }) };
   }
-  return { engine: "agy", model: "gemini-4-hydrogen-high", level, why: "yerleşik varsayılan" };
+  return { engine: "agy", model: "gemini-4-hydrogen-high", level, why: t("dispatch.route.builtIn") };
 }
 
 const MODEL_SUMMARY_LIMIT = 50;

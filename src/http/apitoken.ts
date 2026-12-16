@@ -15,13 +15,14 @@
  * read the page. This raises the bar for a misbehaving agent; the real boundary is sandbox mode.
  */
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { t } from "../i18n/index.js";
 
 export const TOKEN_HEADER = "x-ac-token";
 const TOKEN = randomBytes(32).toString("hex");
 const TOKEN_BUF = Buffer.from(TOKEN, "utf8");
 
 /** Shown by the panel (postJson): after a server restart the open page still holds the old token. */
-export const TOKEN_ERROR = "Oturum anahtarı geçersiz (sunucu yeniden başlamış olabilir). Sayfayı yenileyip tekrar deneyin.";
+export const TOKEN_ERROR = () => t("http.tokenInvalid");
 
 /** Methods that change state and therefore need the token. */
 export const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);

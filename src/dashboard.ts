@@ -20,6 +20,7 @@ import { activeBackend, read, setStoreRole, storeStatus, write } from "./db/tx.j
 import { claudeEngine, listEngines, setEnginesForTest, type EngineAdapter, type EngineStatus } from "./engines/index.js";
 import { setLoginLauncherForTest } from "./engines/status.js";
 import { stopAllDev } from "./devserver.js";
+import { t } from "./i18n/index.js";
 
 setStoreRole("dashboard");
 
@@ -76,7 +77,7 @@ const previewServer = http.createServer(async (req, res) => {
     const host = req.headers.host ?? "";
     if (host !== `127.0.0.1:${PREVIEW_PORT}` && host !== `localhost:${PREVIEW_PORT}`) return previewReply(res, 403, "bad host");
     if (req.method !== "GET" && req.method !== "HEAD") return previewReply(res, 405, "method not allowed");
-    if (!preview.dir) return previewReply(res, 404, "Henüz bir önizleme kaynağı seçilmedi. Panelde Canlı sekmesinden seçin.", "text/plain; charset=utf-8");
+    if (!preview.dir) return previewReply(res, 404, t("http.live.previewNoSource"), "text/plain; charset=utf-8");
     const u = new URL(req.url ?? "/", `http://${host}`);
     const r = await staticFile(preview.dir, u.pathname);
     res.writeHead(r.status, { "Content-Type": r.type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
@@ -112,7 +113,7 @@ const errorHandler = (err: unknown): Response => {
   if (err instanceof RequestError)
     return new Response("bad host", { status: 403, headers: { "Content-Type": "text/plain", "Cache-Control": "no-store", ...SECURITY_HEADERS } });
   console.error("Request failed:", err instanceof Error ? err.stack ?? err.message : String(err));
-  return new Response(JSON.stringify({ error: "Sunucu hatası (ayrıntı sunucu günlüğünde)." }), {
+  return new Response(JSON.stringify({ error: t("http.serverError") }), {
     status: 500,
     headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...SECURITY_HEADERS }
   });

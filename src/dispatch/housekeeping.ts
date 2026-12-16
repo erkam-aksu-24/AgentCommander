@@ -3,6 +3,7 @@ import { addMessage } from "../chat.js";
 import { read, write } from "../db/tx.js";
 import { abortCollabMerge, sweepWorktrees } from "../worktrees.js";
 import { isRunning, state } from "./state.js";
+import { t } from "../i18n/index.js";
 
 export const SWEEP_EVERY_MS = 60_000;
 
@@ -25,7 +26,7 @@ export async function afterManagerGit(project?: string) {
       if (branch) await write("dispatcher", "system", st => {
         const now = new Date().toISOString();
         const owner = st.runs.list({ kind: "worker", project: p.name }).find(r => r.branch === branch);
-        const note = `Üst ajanın yarım kalan birleştirmesi geri alındı (git merge --abort): ${branch}. Çakışma çözülmeden görev bitti sayılmamalı.`;
+        const note = t("dispatch.mergeAborted", { branch });
         if (owner && st.tasks.get(owner.taskId)) st.tasks.addLog(owner.taskId, { by: "dispatcher", at: now, note });
         addMessage(st, { from: "dispatcher", to: "all", project: p.name, text: note });
       }).catch(() => undefined);

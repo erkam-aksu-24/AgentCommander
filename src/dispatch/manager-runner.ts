@@ -11,6 +11,7 @@ import { MANAGER_TIMEOUT_S, collabEnv, failUnstartedRun, liveFlush, managerRoute
 import { writeManagerMcpConfig } from "./mcpconfig.js";
 import { spawnEngine } from "./spawn.js";
 import { handles, startManagerBackoff, type Handle } from "./state.js";
+import { t } from "../i18n/index.js";
 
 export async function runManager(
   kind: ManagerKind,
@@ -54,15 +55,15 @@ export async function runManager(
     clearStarting();
     flush = liveFlush("manager", runId, sp);
     const timer = setTimeout(() => { handle.timedOut = true; killTree(sp!.child); }, timeoutS * 1000);
-    sp.child.on("error", e => { clearTimeout(timer); void finish(false, `${label} başlatılamadı: ${e.message}`); });
+    sp.child.on("error", e => { clearTimeout(timer); void finish(false, t("dispatch.startFailed", { engine: label, error: e.message })); });
     sp.child.on("close", code => {
       clearTimeout(timer);
-      if (handle.stopped) return void finish(false, "Durduruldu (kullanıcı).", true);
+      if (handle.stopped) return void finish(false, t("dispatch.stoppedByUser"), true);
       if (handle.timedOut) return void finish(false, `${timeoutText(timeoutS)}\n${sp!.read().slice(-800)}`);
-      void finish(code === 0, code === 0 ? "" : `Çıkış kodu ${code}.\n${sp!.read().slice(-800)}`);
+      void finish(code === 0, code === 0 ? "" : `${t("dispatch.exitCode", { code: String(code) })}\n${sp!.read().slice(-800)}`);
     });
   } catch (e) {
-    await finish(false, `Hazırlık hatası: ${(e as Error).message}`);
+    await finish(false, t("dispatch.prepError", { error: (e as Error).message }));
   }
 }
 

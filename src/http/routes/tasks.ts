@@ -7,6 +7,7 @@ import { abandonTaskRuns } from "../../dispatcher.js";
 import { knownModels, parseQualified, validModel } from "../../models.js";
 import { MAX_SKILLS_PER_TASK } from "../../skills.js";
 import { read } from "../../db/tx.js";
+import { t } from "../../i18n/index.js";
 
 const TaskBody = z.object({
   title: f.text(200),
@@ -47,10 +48,10 @@ tasksRoutes.post("/api/task", async c => {
   const level = Number.isInteger(lv) && lv >= 1 && lv <= 6 ? lv : undefined;
   const model = b.model;
   const teamIn = b.team;
-  if (teamIn && !(await read(st => st.teams.get(teamIn)))) return bad(c, "Bilinmeyen takım: " + teamIn);
+  if (teamIn && !(await read(st => st.teams.get(teamIn)))) return bad(c, t("http.unknownTeam", { names: teamIn }));
   if (model) {
     const q = parseQualified(model);
-    if (!q || !validModel(q.engine, q.model, await knownModels())) return bad(c, "Bilinmeyen model: " + model);
+    if (!q || !validModel(q.engine, q.model, await knownModels())) return bad(c, t("http.unknownModel", { model }));
   }
   const id = await act(st => {
     const now = new Date().toISOString();
@@ -86,12 +87,12 @@ tasksRoutes.post("/api/task/delete", async c => {
 tasksRoutes.post("/api/task/:id{[0-9]+}/approve", async c => {
   const id = Number(c.req.param("id"));
   const r = await act(st => {
-    const t = st.tasks.get(id);
-    if (!t) return false;
-    if (t.needsApproval) {
+    const tk = st.tasks.get(id);
+    if (!tk) return false;
+    if (tk.needsApproval) {
       const now = new Date().toISOString();
       st.tasks.update(id, { needsApproval: undefined, updatedAt: now });
-      st.tasks.addLog(id, { by: HUMAN, at: now, note: "Onaylandı: otomatik çalıştırılabilir." });
+      st.tasks.addLog(id, { by: HUMAN, at: now, note: t("http.tasks.approvedNote") });
     }
     return true;
   });
@@ -111,37 +112,37 @@ tasksRoutes.post("/api/task/:id{[0-9]+}", async c => {
   const hasSkills = b.skills !== undefined;
   const skillNames = b.skills ?? [];
   if (hasSkills) {
-    if (skillNames.length > MAX_SKILLS_PER_TASK) return bad(c, `Bir göreve en fazla ${MAX_SKILLS_PER_TASK} beceri atanır.`);
+    if (skillNames.length > MAX_SKILLS_PER_TASK) return bad(c, t("http.tasks.tooManySkills", { max: MAX_SKILLS_PER_TASK }));
     if (skillNames.length) {
       const known = await read(st => st.skills.all());
       const unknown = skillNames.filter(n => !known[n]);
-      if (unknown.length) return bad(c, "Bilinmeyen beceri: " + unknown.join(", "));
+      if (unknown.length) return bad(c, t("http.unknownSkill", { names: unknown.join(", ") }));
     }
   }
   const hasDeps = Array.isArray(b.dependsOn);
   const depIds = hasDeps ? [...new Set((b.dependsOn as unknown[]).map(Number).filter(n => Number.isInteger(n) && n > 0))] : [];
   const hasTeam = typeof b.team === "string", teamV = trimText(b.team, 40);
-  if (hasTeam && teamV && !(await read(st => st.teams.get(teamV)))) return bad(c, "Bilinmeyen takım: " + teamV);
+  if (hasTeam && teamV && !(await read(st => st.teams.get(teamV)))) return bad(c, t("http.unknownTeam", { names: teamV }));
   const hasModel = typeof b.model === "string", modelV = trimText(b.model, 200);
   if (hasModel && modelV) {
     const q = parseQualified(modelV);
-    if (!q || !validModel(q.engine, q.model, await knownModels())) return bad(c, "Bilinmeyen model: " + modelV);
+    if (!q || !validModel(q.engine, q.model, await knownModels())) return bad(c, t("http.unknownModel", { model: modelV }));
   }
   const r = await act(st => {
-    const t = st.tasks.get(id);
-    if (!t) return { err: 404 as const, msg: "task not found" };
+    const tk = st.tasks.get(id);
+    if (!tk) return { err: 404 as const, msg: "task not found" };
     if (hasDeps && depIds.length) {
       const allTasks = st.tasks.list();
       const missing = depIds.filter(d => !allTasks.some(x => x.id === d));
-      if (missing.length) return { err: 400 as const, msg: "Bilinmeyen görev: #" + missing.join(", #") };
-      if (depIds.includes(id)) return { err: 400 as const, msg: "Bir görev kendine bağlı olamaz." };
+      if (missing.length) return { err: 400 as const, msg: t("http.tasks.unknownTasks", { ids: missing.join(", #") }) };
+      if (depIds.includes(id)) return { err: 400 as const, msg: t("http.tasks.selfDependency") };
       const cyc = depsCreateCycle(allTasks, id, depIds);
-      if (cyc !== null) return { err: 400 as const, msg: "Bu bağımlılık döngü oluşturur (#" + cyc + ")." };
+      if (cyc !== null) return { err: 400 as const, msg: t("http.tasks.dependencyCycle", { id: cyc }) };
     }
     if (status && status !== "in_progress") abandonTaskRuns(id); // stop the old worker BEFORE the task becomes todo again, so the dispatcher cannot start a new run that this would then kill
     const now = new Date().toISOString();
     const patch: Partial<Omit<Task, "id" | "log">> = { updatedAt: now };
-    if (status === "todo" && t.status !== "todo") patch.attemptsSince = st.runs.nextId(); // a human reopened it: fresh attempts
+    if (status === "todo" && tk.status !== "todo") patch.attemptsSince = st.runs.nextId(); // a human reopened it: fresh attempts
     if (status) patch.status = status;
     if (prio) patch.priority = prio as (typeof PRIORITIES)[number];
     if (hasLevel) patch.level = b.level === "" || b.level === null ? undefined : lvN;

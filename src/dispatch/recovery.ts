@@ -7,6 +7,7 @@ import { migrateLegacySkills } from "../skills.js";
 import { killStaleRun } from "../proctree.js";
 import { pruneWorktrees } from "../worktrees.js";
 import { state } from "./state.js";
+import { t } from "../i18n/index.js";
 
 export function recoverAfterRestart(): void {
   void migrateLegacySkills("dispatcher").catch(() => undefined);
@@ -22,19 +23,19 @@ export function recoverAfterRestart(): void {
     for (const r of st.runs.list({ status: "running" })) {
       if (r.pid) stale.push({ pid: r.pid, engine: r.engine ?? r.model.split(":")[0] ?? "" });
       const now = new Date().toISOString();
-      st.runs.update(r.id, { status: "error", endedAt: now, output: r.output + "\n[panel yeniden başlatıldı]" });
+      st.runs.update(r.id, { status: "error", endedAt: now, output: r.output + t("dispatch.recovery.runOutput") });
       if (r.kind === "worker") {
-        const t = st.tasks.get(r.taskId);
-        if (t && t.status === "in_progress") {
-          st.tasks.update(t.id, { status: "todo", assignee: null });
-          st.tasks.addLog(t.id, { by: "dispatcher", at: now, note: "Panel yeniden başlatıldığı için görev geri alındı." });
+        const tk = st.tasks.get(r.taskId);
+        if (tk && tk.status === "in_progress") {
+          st.tasks.update(tk.id, { status: "todo", assignee: null });
+          st.tasks.addLog(tk.id, { by: "dispatcher", at: now, note: t("dispatch.recovery.taskNote") });
         }
       }
       if (r.kind === "plan" && r.project) {
         const p = st.projects.get(r.project);
         if (p?.planStatus === "planning") {
           p.planStatus = "error";
-          p.planNote = "Panel yeniden başlatıldı; planı tekrar başlatın.";
+          p.planNote = t("dispatch.recovery.planNote");
           st.projects.put(r.project, p);
         }
       }
@@ -42,7 +43,7 @@ export function recoverAfterRestart(): void {
     for (const [name, p] of Object.entries(st.projects.all())) {
       const iv = p.interview;
       if (iv?.status === "thinking") {
-        iv.status = "error"; iv.error = "Panel yeniden başlatıldı; Tekrar dene."; delete iv.runId; iv.updatedAt = new Date().toISOString();
+        iv.status = "error"; iv.error = t("dispatch.recovery.interview"); delete iv.runId; iv.updatedAt = new Date().toISOString();
         st.projects.put(name, p);
       }
     }
