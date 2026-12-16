@@ -26,6 +26,7 @@ import { PANEL, type Backend, type Dict, type HistoryWindow, type MessageQuery, 
 import { collectAppends, flushAppends } from "../appendQueue.js";
 import { inTransaction, runInTransaction } from "../guard.js";
 import { isBusy, openDatabase } from "./open.js";
+import { setLocale } from "../../i18n/index.js";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -555,12 +556,15 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
   const settings = {
     get(): Settings {
       const row = stmt("SELECT json FROM settings WHERE id = 1").get();
-      if (!row) return defaultSettings();
       const d = defaultSettings();
+      if (!row) { setLocale(d.uiLanguage); return d; }
       const old = (JSON.parse(row.json as string) ?? {}) as Partial<Settings>;
-      return { ...d, ...old, team: { ...d.team, ...(old.team ?? {}) }, fallback: { ...d.fallback, ...(old.fallback ?? {}) }, manager: { ...d.manager, ...(old.manager ?? {}) } };
+      const s: Settings = { ...d, ...old, team: { ...d.team, ...(old.team ?? {}) }, fallback: { ...d.fallback, ...(old.fallback ?? {}) }, manager: { ...d.manager, ...(old.manager ?? {}) } };
+      setLocale(s.uiLanguage); // keeps the server's message language in step with the stored UI language (see src/i18n)
+      return s;
     },
     set(s: Settings): void {
+      setLocale(s.uiLanguage);
       stmt("INSERT INTO settings (id, json) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json").run(JSON.stringify(s));
     }
   };
@@ -849,6 +853,7 @@ export function openSql(dir: string): Backend {
   mkdirSync(dir, { recursive: true });
   const db = openDatabase(path.join(dir, "state.db"));
   const { store, stmt, clearStmts } = createSqlStore(db);
+  store.settings.get(); // sets the server message language (settings.uiLanguage) before the first t()
 
   const trimTable = (table: "messages" | "runs", limit: number): void => {
     stmt(`DELETE FROM ${table} WHERE id <= (SELECT MAX(id) FROM ${table}) - ?`).run(limit);

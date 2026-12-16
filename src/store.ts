@@ -53,8 +53,10 @@ export interface Settings {
   sandboxAllow?: string[];
   /** Give the manager (headless Claude) the Figma MCP server, and only that one. Uses the Figma login Claude Code already has. */
   managerFigma?: boolean;
-  /** Language for roadmap, task text, notes and reports. */
+  /** Language for roadmap, task text, notes and reports (what agents write). */
   language: "tr" | "en";
+  /** Language of the dashboard and of the server's own user-facing messages (src/i18n). Separate from `language`. */
+  uiLanguage: "tr" | "en";
   /** Command prefixes the manager may run while reviewing (e.g. dotnet, npm). Each becomes Bash(<cmd>:*). */
   managerCommands: string[];
   /** User's own soft cap: runs per day per engine id. The usage view warns near and at the cap (see usage.ts). Not the provider's real quota. */
@@ -81,7 +83,7 @@ export const defaultSettings = (): Settings => ({
     "5": { engine: "claude", model: "opus-high" },
     "6": { engine: "agy", model: "gemini-4-neon-xhigh" }
   },
-  manager: { engine: "claude", model: "sonnet" }, parallel: 2, autoReview: true, worktrees: true, permission: "sandbox", paused: false, context7: false, language: "tr", managerCommands: ["git", "dotnet", "npm", "node", "python", "pytest", "go", "cargo"], models: []
+  manager: { engine: "claude", model: "sonnet" }, parallel: 2, autoReview: true, worktrees: true, permission: "sandbox", paused: false, context7: false, language: "tr", uiLanguage: "tr", managerCommands: ["git", "dotnet", "npm", "node", "python", "pytest", "go", "cargo"], models: []
 });
 export interface Task {
   id: number; title: string; description: string; status: TaskStatus; project?: string; priority?: "low" | "medium" | "high" | "critical";

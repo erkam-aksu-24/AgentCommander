@@ -17,6 +17,9 @@ import { Client } from "@modelcontextprotocol/client";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { openSql } from "../src/db/sql/store.js";
 import type { ChatCard } from "../src/store.js";
+import { lookup } from "../src/i18n/core.js";
+import { en } from "../src/i18n/locales/en/index.js";
+import { tr } from "../src/i18n/locales/tr/index.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DASHBOARD_JS = path.join(ROOT, "dist", "dashboard.js");
@@ -695,6 +698,20 @@ try {
     assert.equal(stLong.json.settings.team["2"].model, longOcModel);
     assert.deepEqual(stLong.json.settings.manager, { engine: "opencode", model: longOcModel });
     assert.deepEqual((await post("/api/settings", { manager: { engine: "claude", model: "haiku" } })).json, { ok: true });
+
+    // UI language (separate from the agents' `language`): defaults to tr, round-trips, and server messages follow it
+    assert.equal(st.json.settings.uiLanguage, "tr");
+    const parallelErr = (cat: typeof tr) => lookup(cat, "http.system.parallelRange");
+    assert.deepEqual((await post("/api/settings", { parallel: 9 })).json, { error: parallelErr(tr) });
+    assert.deepEqual((await post("/api/settings", { uiLanguage: "en" })).json, { ok: true });
+    assert.equal((await get("/api/state")).json.settings.uiLanguage, "en");
+    assert.equal((await get("/api/state")).json.settings.language, "en", "uiLanguage leaves the agent language alone");
+    assert.deepEqual((await post("/api/settings", { parallel: 9 })).json, { error: parallelErr(en) });
+    assert.deepEqual((await post("/api/settings", { uiLanguage: "xx" })).json, { ok: true }); // unknown value: ignored
+    assert.equal((await get("/api/state")).json.settings.uiLanguage, "en");
+    assert.deepEqual((await post("/api/settings", { uiLanguage: "tr" })).json, { ok: true });
+    assert.equal((await get("/api/state")).json.settings.uiLanguage, "tr");
+    assert.deepEqual((await post("/api/settings", { parallel: 9 })).json, { error: parallelErr(tr) });
   });
 
   await test("S11", async () => {

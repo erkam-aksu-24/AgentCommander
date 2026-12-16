@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { micFix, micPunct } from "./textfix";
+import { micFix, micFixFor, micPunct } from "./textfix";
 
 describe("micFix", () => {
   it("maps spoken English terms back", () => {
@@ -20,5 +20,12 @@ describe("micPunct", () => {
     expect(micPunct("tırnak aç merhaba tırnak kapat")).toBe('"merhaba"');
     expect(micPunct("iki nokta üst üste liste")).toBe(": liste");
     expect(micPunct("bitti nokta")).toBe("bitti.");
+  });
+});
+
+describe("micFixFor", () => {
+  it("applies the Turkish corrections only for Turkish", () => {
+    expect(micFixFor("komit at nokta", "tr")).toBe(micFix("komit at nokta"));
+    expect(micFixFor("komit at nokta", "en")).toBe("komit at nokta");
   });
 });
