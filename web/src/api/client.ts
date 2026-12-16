@@ -32,13 +32,14 @@ if (typeof window !== "undefined" && typeof window.fetch === "function") {
 }
 
 /** `error` is a message for people; `detail` keeps the raw failure (status, network text) when it differs. */
-export type PostResult = { ok: true; data: any } | { ok: false; error: string; detail?: string };
+export type PostResult<T = unknown> = { ok: true; data: T } | { ok: false; error: string; detail?: string };
 
-export async function postJson(path: string, body: unknown): Promise<PostResult> {
+/** `T` is the caller's expectation of the success body; it is not validated. */
+export async function postJson<T = unknown>(path: string, body: unknown): Promise<PostResult<T>> {
   try {
     const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
-    if (r.ok) return { ok: true, data: j };
+    if (r.ok) return { ok: true, data: j as T };
     const f = friendlyError(typeof j.error === "string" ? j.error : "", r.status);
     return { ok: false, error: f.message, detail: f.detail };
   } catch (e) {

@@ -21,7 +21,7 @@
     "test:devserver": "tsx scripts/devserver-test.ts",
     "export-state": "tsx scripts/export-state.ts",
     "test:failover": "tsx scripts/failover-test.ts",
-    "lint": "eslint src web/src scripts test vitest.config.ts",
+    "lint": "eslint --max-warnings 0 src web/src scripts test vitest.config.ts",
     "test:unit:web": "vitest run --project web",
     "test:unit:server": "vitest run --project server",
     "test:dispatcher": "tsx scripts/dispatcher-test.ts",
