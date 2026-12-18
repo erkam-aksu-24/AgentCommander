@@ -21,6 +21,7 @@ export default {
     team: { label: "Models", title: "Models and difficulty levels" },
     skills: { label: "Skills", title: "Skills" },
     usage: { label: "Usage", title: "Engine usage and quota alerts" },
+    settings: { label: "Settings", title: "Settings" },
   },
   permission: { edits: "Edit only", sandbox: "Sandbox", full: "Full access" },
   pageCount: {
@@ -33,7 +34,8 @@ export default {
   dock: {
     newProject: "Add new project",
     nav: "Main navigation",
-    permissionTitle: "Permission mode (change it in the Models tab)",
+    permissionTitle: "Permission mode (change it in Settings)",
+    settings: "Settings",
   },
   sidebar: {
     workspace: "WORKSPACE",

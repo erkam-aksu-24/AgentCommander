@@ -1,6 +1,6 @@
 import { t } from "../i18n";
 
-export type ViewId = "board" | "live" | "projects" | "teams" | "team" | "skills" | "usage";
+export type ViewId = "board" | "live" | "projects" | "teams" | "team" | "skills" | "usage" | "settings";
 
 export const VIEWS: { id: ViewId; label: string; title: string }[] = [
   { id: "board", label: t("shell.views.board.label"), title: t("shell.views.board.title") },
@@ -12,8 +12,15 @@ export const VIEWS: { id: ViewId; label: string; title: string }[] = [
   { id: "usage", label: t("shell.views.usage.label"), title: t("shell.views.usage.title") },
 ];
 
+/** Settings is not a tab: it opens from the gear in the top dock. */
+export const SETTINGS_VIEW: { id: ViewId; label: string; title: string } = {
+  id: "settings", label: t("shell.views.settings.label"), title: t("shell.views.settings.title"),
+};
+
+const ALL_VIEWS = [...VIEWS, SETTINGS_VIEW];
+
 /** "#team" -> "team"; anything that is not a view id -> null. */
 export function parseViewHash(hash: string): ViewId | null {
   const id = hash.replace(/^#/, "");
-  return VIEWS.find(v => v.id === id)?.id ?? null;
+  return ALL_VIEWS.find(v => v.id === id)?.id ?? null;
 }

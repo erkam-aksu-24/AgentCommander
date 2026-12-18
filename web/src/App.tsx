@@ -17,6 +17,7 @@ const ModelsView = lazy(() => import("./views/models/ModelsView").then(m => ({ d
 const TeamsView = lazy(() => import("./views/teams/TeamsView").then(m => ({ default: m.TeamsView })));
 const SkillsView = lazy(() => import("./views/skills/SkillsView").then(m => ({ default: m.SkillsView })));
 const LiveView = lazy(() => import("./views/live/LiveView").then(m => ({ default: m.LiveView })));
+const SettingsView = lazy(() => import("./views/settings/SettingsView").then(m => ({ default: m.SettingsView })));
 const UsageView = lazy(() => import("./views/usage/UsageView").then(m => ({ default: m.UsageView })));
 
 function initialRightOpen(): boolean {
@@ -60,6 +61,7 @@ export function App() {
     skills: <SkillsView />,
     live: <LiveView />,
     usage: <UsageView />,
+    settings: <SettingsView />,
   };
 
   // "Yeni proje ekle" opens the projects view and puts the cursor in the new project form.

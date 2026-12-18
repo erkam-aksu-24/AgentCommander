@@ -24,6 +24,7 @@ export default {
     team: { label: "Modeller", title: "Modeller ve zorluk seviyeleri" },
     skills: { label: "Beceriler", title: "Beceriler" },
     usage: { label: "Kullanım", title: "Motor kullanımı ve kota uyarıları" },
+    settings: { label: "Ayarlar", title: "Ayarlar" },
   },
   permission: { edits: "Yalnız düzenleme", sandbox: "Korumalı alan", full: "Tam izin" },
   pageCount: {
@@ -36,7 +37,8 @@ export default {
   dock: {
     newProject: "Yeni proje ekle",
     nav: "Ana gezinme",
-    permissionTitle: "İzin modu (Modeller sekmesinden değiştirilir)",
+    permissionTitle: "İzin modu (Ayarlar'dan değiştirilir)",
+    settings: "Ayarlar",
   },
   sidebar: {
     workspace: "ÇALIŞMA ALANI",

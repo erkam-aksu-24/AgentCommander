@@ -13,6 +13,8 @@
 .permbadge{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border:1px solid var(--line);border-radius:var(--pill);background:var(--chip);color:var(--fg);font:500 12px/16.75px var(--sans);white-space:nowrap}
 .permbadge i{width:8px;height:8px;border-radius:var(--pill);background:var(--grn)}
 .permbadge.p-edits i{background:var(--sky)}.permbadge.p-full i{background:var(--rose)}
+.gear{width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:var(--pill);background:var(--card);color:var(--mut2);cursor:pointer;flex:none}
+.gear:hover{color:var(--fg);background:var(--card2)}.gear.on{background:var(--btn);color:var(--on-pri);border-color:transparent}.gear:focus-visible{outline:2px solid var(--ind2);outline-offset:2px}
 .bname{font:500 13px/18.25px var(--sans);color:var(--fg);white-space:nowrap}
 .avatar{width:32px;height:32px;border-radius:12px;background:var(--btn);color:var(--on-pri);display:inline-flex;align-items:center;justify-content:center;font:500 13px/18.25px var(--mono);flex:none}
 @media(max-width:1180px){.bname{display:none}}

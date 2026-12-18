@@ -5,6 +5,7 @@ describe("views", () => {
   it("parses known view hashes", () => {
     expect(parseViewHash("#team")).toBe("team");
     expect(parseViewHash("#board")).toBe("board");
+    expect(parseViewHash("#settings")).toBe("settings");
   });
 
   it("rejects empty and unknown hashes", () => {

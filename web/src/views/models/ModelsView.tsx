@@ -1,19 +1,13 @@
-import { EnginesBox } from "./EnginesBox";
 import { LevelTable } from "./LevelTable";
-import { LiveRuns } from "./LiveRuns";
-import { ManagerBox, WorkBox } from "./SettingsBoxes";
+import { ManagerBox } from "./SettingsBoxes";
 
+/** Models tab: only the manager agent and the level → engine/model table. Everything else lives in Settings. */
 export function ModelsView() {
   return (
     <div className="scroll">
       <section className="view on">
-        <div className="models-top">
-          <EnginesBox />
-          <ManagerBox />
-        </div>
-        <WorkBox />
+        <ManagerBox />
         <LevelTable />
-        <LiveRuns />
       </section>
     </div>
   );

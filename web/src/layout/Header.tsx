@@ -4,14 +4,14 @@ import { Dialog } from "../components/Dialog";
 import { useToast } from "../components/Toast";
 import { openQuestionCount } from "../lib/cards";
 import { headerMetrics, pageCount, runsActive } from "../lib/derive";
-import { VIEWS, type ViewId } from "../lib/views";
+import { SETTINGS_VIEW, VIEWS, type ViewId } from "../lib/views";
 import { t } from "../i18n";
 import { pct } from "../lib/format";
 
 type Props = { view: ViewId; projFilter: string; rightOpen: boolean; onToggleRight: () => void; slotRef: Ref<HTMLDivElement> };
 
 // The design leaves the metrics out where the row needs room for the view's own buttons.
-const NO_METRICS: ViewId[] = ["skills", "usage"];
+const NO_METRICS: ViewId[] = ["skills", "usage", "settings"];
 
 export function Header({ view, projFilter, rightOpen, onToggleRight, slotRef }: Props) {
   const { state: s, act } = useApp();
@@ -40,7 +40,7 @@ export function Header({ view, projFilter, rightOpen, onToggleRight, slotRef }: 
   return (
     <div className="hdr">
       <div className="ttl">
-        <h2>{VIEWS.find(v => v.id === view)?.title}</h2>
+        <h2>{[...VIEWS, SETTINGS_VIEW].find(v => v.id === view)?.title}</h2>
         {count ? <span className="cnt">{count}</span> : null}
       </div>
       <div className="hacts">
