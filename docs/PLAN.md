@@ -27,6 +27,12 @@ Küçük düzeltmeler:
 - "Engelli" yerine "Takıldı" / "Engellendi".
 - Seviye 1–6'nın kartta ve Pano'da açıklanması.
 - Sekme yapısının sadeleştirilmesi; çift "Yeni proje ekle" girişinin birleştirilmesi.
+- **Sağ paneldeki "Kilitler ve Notlar" bölümünü kaldır.** Her zaman görünüyor, projeye göre süzülmüyor ve çoğunlukla boş;
+  sohbet alanına yer açılsın.
+- **Kilitler yalnızca varken görünsün:** aktif kilit varsa ilgili görev kartında rozet ya da Canlı sekmesinde bir satır.
+  Üst çubuktaki "Kilitler" metriği de yalnızca sıfırdan büyükken görünsün.
+- Notlar için ayrı bir arayüz yapılmayacak: notlar (üst ajanın `/compact` özeti, planlar, kararlar) doğrudan B2 hafıza
+  sistemine taşınacak.
 
 ## B. Farklılaştırıcı özellikler
 
