@@ -1,0 +1,80 @@
+# Yapılacaklar Planı
+
+Bu liste, ürün değerlendirmesi (UI/UX, rakip analizi ve mühendislik denetimi) ve sonraki tartışmalar sonucunda kararlaştırıldı.
+Her madde uygulamaya geçmeden önce ayrıca ayrıntılı olarak planlanacak; plan onaylanmadan kodlamaya başlanmaz.
+
+## Yapıldı (inceleniyor)
+
+- **Ayarlar sayfası:** üst çubuğa çark simgesi eklendi. Modeller sekmesinde yalnızca üst ajan seçimi ve seviye tablosu kaldı;
+  motorlar, çalışma ayarları, izin modu, dil, tema ve çalışan işler Ayarlar sayfasına taşındı.
+  - Açık soru: "Çalışan işler" listesi Ayarlar'da mı kalsın, Canlı sekmesine mi taşınsın?
+
+## A. Değerlendirmeden çıkan 10 iş
+
+1. **İlk çalıştırma sihirbazı:** kurulu motorlara göre seviye tablosunu otomatik düzelt; atanmış motor yoksa yedeğe geç;
+   hata mesajlarına çözüm eylemi ekle (ör. `spawn agy ENOENT` yerine "Antigravity kurulu değil → Modeller'de değiştir").
+2. **Pano düzeltmesi:** mesaj paneli açıkken kolonların sıkışıp taşması (`web/src/theme/board.css`, `.col` / `.board`).
+3. **Test/lint/build kapısı:** her görev sonunda projeye tanımlı komutlar çalışsın; geçmezse otomatik yeniden deneme.
+4. **Diff ve inceleme arayüzü:** onaylamadan önce diff görünsün; satır yorumu, "değişiklik iste" akışı.
+5. **Kartta canlı log ve gerçek ilerleme:** sahte ilerleme animasyonu kalksın; geçen süre, son çıktı satırı, değişen dosya sayısı.
+6. **GitHub entegrasyonu:** PR açma ve CI durumunu geri bildirme.
+7. **Token/maliyet takibi:** motor çıktılarından okunabilen kadarı; proje ve gün bazında bütçe ve durdurma.
+8. **Linux/macOS desteği:** başlatıcı, klasör seçici, yol kuralları.
+9. **Güvenli komut izin listesi:** varsayılan modda `npm test`, `git` gibi komutlara izin; "Tam izin" son çare olsun.
+10. **Worktree/dal temizliği:** bloke ve terk edilmiş görevlerin worktree ve `collab/*` dalları için temizleme düğmesi ve yaş sınırı.
+
+Küçük düzeltmeler:
+- "Engelli" yerine "Takıldı" / "Engellendi".
+- Seviye 1–6'nın kartta ve Pano'da açıklanması.
+- Sekme yapısının sadeleştirilmesi; çift "Yeni proje ekle" girişinin birleştirilmesi.
+
+## B. Farklılaştırıcı özellikler
+
+### 1. Ajan profilleri
+Takımlar'ın gelişmiş hâli. Bir profil şunları taşır: motor, model, izin modu, skill'ler, talimat, alt ajan izni.
+Seviye tablosu "seviye → model" yerine "seviye → profil" de diyebilir; mevcut model eşlemesi, yalnızca model alanı dolu
+bir profil olarak çalışmaya devam eder (geriye dönük uyum).
+
+### 2. Hafıza sistemi
+TencentDB Agent Memory'den **esinlenilecek**, bağımlılık olarak kullanılmayacak. Kendi SQLite depomuz üzerinde yazılacak;
+önce metin araması (FTS), anlamsal arama gerekirse sonra.
+
+- **Katmanlar:** L0 ham kayıt (mesaj, görev logu, diff, test sonucu) · L1 atomik bilgi (karar, kısıt, istek) ·
+  L2 senaryo (modül/özellik blokları) · L3 profil (kullanıcı ve proje profili).
+- **Kanıt bağı zorunlu:** her kayıt kaynağını (görev, mesaj, diff) gösterir; özet, ham kaydı silmez.
+- **Hafıza ajanı:** motoru ve modeli kullanıcı seçer (Modeller sekmesinde, üst ajanın yanında). Kayıtları **otomatik** üretir:
+  çıkarma, sıkıştırma, birleştirme, bayatlık işareti. Tetikleyiciler ayarlanabilir (her N konuşma, boşta kalma, en az aralık).
+- **Panelde görünür:** kullanıcı kaydı görür, sabitler, düzeltir, siler.
+- **Yedek:** hafıza ajanı seçilmemişse kural tabanlı kayıt (kullanıcı istekleri ve görev sonuçları olduğu gibi).
+- **Güvenlik:** işçi çıktısı hafızaya talimat olarak değil veri olarak girer; kullanıcının söyledikleri ile ajanın ürettikleri ayrı etiketlenir.
+- **Sınır:** CLI motorlarının kendi context penceresini yönetemeyiz; kazanç, her göreve küçük ve ilgili bir hafıza parçası vermektir.
+
+### 3. Genel ve proje hafızası
+- **Genel hafıza:** kullanıcının çalışma kuralları ve tercihleri ("kodlamadan önce plan yaz, onaylat", "yorum satırı ekle",
+  "şu kurallara uy") ve kullanıcı profili.
+  - Her kural bir hedef rol taşır: üst ajan, işçi ya da belirli seviyeler.
+  - Her isteme girdiği için kısa tutulur; sayı ve uzunluk sınırı vardır.
+  - Proje bilgisi genel hafızaya girmez.
+- **Proje hafızası:** proje açıkken söylenenler proje **kimliğiyle** (ad değil) etiketlenir.
+  - Kalıcı (karar, kısıt, istek, modül blokları) ve geçici (aktif görev notları) olarak ayrılır.
+  - Geçici kayıtlar görev bitince sıkıştırılır; tekrar eden ya da sabitlenen kayıtlar kalıcıya terfi eder.
+- **Kapsam kuralı:** proje açıksa varsayılan proje hafızasıdır. "Her projede", "bundan sonra hep" gibi ifadeler ya da aynı
+  kuralın iki projede tekrar etmesi kaydı genele taşır. Kayıt bildiriminde "Genel yap" tek tık seçeneği olur.
+- **Çakışma:** proje kuralı genel kuralı geçersiz kılar; panel çakışmayı gösterir.
+- **Uygulama garantisi:** kurallar incelemede kabul kriteri olarak denetlenir; biçim kuralları linter/formatlayıcı ayarı olarak önerilir.
+
+### 4. Doğrulanan plan adımı
+Plan şeması kodla zorlanır: zorunlu alanlar, kabul kriteri, bağımlılık döngüsü kontrolü.
+
+### 5. Kanıt kaydı
+Görev sonunda: satır satır açıklama, diff, test sonucu ve kabul kriteri yan yana. Açıklama ajanın iddiası, diff ve test
+sonucu makinenin kanıtıdır; ikisi birlikte gösterilir.
+
+### 6. İstek → görev → kanıt zinciri
+Kullanıcının sohbette söylediği her istek bir kayıt olur, göreve bağlanır, hangi görevin onu karşıladığı panelde görünür.
+
+### 7. Motorun yerleşik alt ajanları
+Açıp kapatma ayarı; varsayılan kapalı. Açıksa kartta alt ajan sayısı görünür. Token takibi gelmeden açılmaz.
+
+### 8. Ölçüm
+Aynı projeyi üç yolla çalıştırıp süre, maliyet ve başarıyı karşılaştırma: hafızalı, hafızasız ve "Claude Code + elle agy".
