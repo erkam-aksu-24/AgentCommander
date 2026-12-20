@@ -93,10 +93,6 @@ export default {
     emptyProject: "This project's conversation is empty so far.",
     empty: "No messages yet. The manager agent posts plans and review results here.",
     me: "You (Operator)",
-    locksAndNotes: "Locks and notes",
-    activeCount: "{count} active",
-    openNote: "Open note",
-    noLocks: "No active locks or notes.",
   },
   composer: {
     caption: "YOU ARE WRITING TO THE MANAGER AGENT",

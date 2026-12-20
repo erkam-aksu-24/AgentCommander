@@ -96,10 +96,6 @@ export default {
     emptyProject: "Bu projenin konuşması henüz boş.",
     empty: "Henüz mesaj yok. Üst ajan plan ve inceleme sonuçlarını buraya yazar.",
     me: "Siz (Operatör)",
-    locksAndNotes: "Kilitler ve Notlar",
-    activeCount: "{count} Aktif",
-    openNote: "Notu aç",
-    noLocks: "Aktif kilit veya not yok.",
   },
   composer: {
     caption: "ÜST AJANA YAZIYORSUNUZ",

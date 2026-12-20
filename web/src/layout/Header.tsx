@@ -50,7 +50,7 @@ export function Header({ view, projFilter, rightOpen, onToggleRight, slotRef }: 
             <span>{t("shell.header.queue")} <b>{m.todo}</b></span>
             <span>{t("shell.header.load")} <b className="s">{paused || s.settings.parallel === 0 ? t("shell.header.stopped") : m.busy + "/" + s.settings.parallel}</b> · <b className="s">{pct(s.cpu)}</b></span>
             <span>{t("shell.header.approval")} <b className="a">{m.review}</b></span>
-            <span>{t("shell.header.lock")} <b className="r">{m.locks}</b></span>
+            {m.locks > 0 && <span>{t("shell.header.lock")} <b className="r">{m.locks}</b></span>}
           </div>
         )}
         <button type="button" className={"btn pausebtn" + (paused ? " on" : "")} title={t("shell.header.pauseTitle")} onClick={onPauseClick}>

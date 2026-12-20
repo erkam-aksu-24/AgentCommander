@@ -59,10 +59,9 @@ label.chk{display:flex;gap:6px;align-items:center;font:400 12px/16px var(--sans)
 /* a11y: one clear keyboard focus ring for every control (inputs keep their border highlight on top of it) */
 :focus-visible{outline:2px solid var(--ind2);outline-offset:2px}
 .inp:focus-visible,.sel:focus-visible,textarea:focus-visible{outline-offset:1px}
-.mc-trigger:focus-visible,.card:focus-visible,.nrow:focus-visible,.wfile:focus-visible{outline:2px solid var(--ind2);outline-offset:-2px}
+.mc-trigger:focus-visible,.card:focus-visible,.wfile:focus-visible{outline:2px solid var(--ind2);outline-offset:-2px}
 /* clickable rows/chips that used to be div/span are real buttons now: strip the native look */
-button.nrow,button.wfile,button.bd.rm,.cmdhints button{font:inherit;text-align:left;color:inherit;margin:0}
-button.nrow{width:100%}
+button.wfile,button.bd.rm,.cmdhints button{font:inherit;text-align:left;color:inherit;margin:0}
 button.wfile{width:100%;background:none;border:0;border-radius:0}
 button.wfile.sel{background:color-mix(in srgb,var(--ind) 16%,transparent)}
 button.bd.rm{border:0;cursor:pointer}button.bd.rm:hover{filter:brightness(1.25)}
@@ -83,5 +82,5 @@ dialog.small .acts{justify-content:flex-end}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}}
 /* icons drawn for the dark palette get a CSS filter (tokens.css) so they stay visible on the light theme */
 img[src$="/chat.svg"],img[src$="/pause.svg"],img[src$="/sync.svg"],img[src$="/undo.svg"]{filter:var(--ico-soft)}
-img[src$="/check.svg"],img[src$="/play.svg"],img[src$="/info.svg"],img[src$="/lock-file.svg"],img[src$="/locks-header.svg"],img[src$="/pin.svg"]{filter:var(--ico-acc)}
+img[src$="/check.svg"],img[src$="/play.svg"],img[src$="/info.svg"],img[src$="/lock-file.svg"]{filter:var(--ico-acc)}
 img[src$="/plus-dark.svg"]{filter:var(--ico-inv)}

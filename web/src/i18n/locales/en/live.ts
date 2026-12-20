@@ -26,6 +26,10 @@ export default {
     cannotOpen: "Couldn't open the preview",
     unreachable: "Couldn't reach the preview server",
   },
+  locks: {
+    heading: "Active file locks",
+    count: { one: "{count} lock", other: "{count} locks" },
+  },
   dev: {
     starting: "Starting…",
     running: "Running",

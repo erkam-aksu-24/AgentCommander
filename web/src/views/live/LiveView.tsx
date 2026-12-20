@@ -3,6 +3,7 @@ import { useApp } from "../../api/AppState";
 import { NO_SOURCE_LABEL, checkUrl, pickSource, urlPlaceholder, watchSources, type LiveMode } from "../../lib/live";
 import { ChangesPane } from "./ChangesPane";
 import { DevServerBar } from "./DevServerBar";
+import { LocksBox } from "./LocksBox";
 import { useDevServer } from "./useDevServer";
 import { PreviewPane } from "./PreviewPane";
 import { useLiveChanges } from "./useLiveChanges";
@@ -94,6 +95,7 @@ export function LiveView() {
               </div>
             )}
           </form>
+          <LocksBox locks={state?.locks} />
           <div className={"wgrid" + (mode === "both" ? "" : " one")}>
             {mode !== "preview" && <ChangesPane changes={changes} />}
             {mode !== "changes" && <PreviewPane url={preview.url} reloadKey={reloadKey} />}

@@ -25,6 +25,10 @@ export default {
     cannotOpen: "Önizleme açılamadı",
     unreachable: "Önizleme sunucusuna ulaşılamadı",
   },
+  locks: {
+    heading: "Aktif dosya kilitleri",
+    count: { other: "{count} kilit" },
+  },
   dev: {
     starting: "Başlatılıyor…",
     running: "Çalışıyor",
