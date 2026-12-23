@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useApp } from "../../api/AppState";
 import { useToast } from "../../components/Toast";
 import type { TaskStatus } from "../../api/types";
-import { STATUSES, dropTarget, liveWorkerRun, tasksFor } from "../../lib/board";
+import { STATUSES, colClass, dropTarget, liveWorkerRun, tasksFor } from "../../lib/board";
 import { Loading } from "../../components/Loading";
 import { Dialog } from "../../components/Dialog";
 import { t as tr } from "../../i18n";
@@ -41,43 +41,49 @@ export function BoardView({ projFilter }: { projFilter: string }) {
     <div className="scroll">
       <section className="view on">
         <QuickTaskForm projFilter={projFilter} />
-        <div className="board">
-          {STATUSES.map(s => {
-            const list = tasks.filter(t => t.status === s.id);
-            return (
-              <div
-                key={s.id}
-                className={"col st-" + s.id + (overCol === s.id ? " over" : "")}
-                data-status={s.id}
-                onDragOver={e => { if (dragId.current == null) return; e.preventDefault(); setOverCol(s.id); }}
-                onDragLeave={() => setOverCol(c => (c === s.id ? null : c))}
-                onDrop={e => {
-                  e.preventDefault();
-                  setOverCol(null);
-                  const t = dropTarget(dragId.current, state.tasks, s.id);
-                  dragId.current = null;
-                  setDragging(null);
-                  if (t) void act("/api/task/" + t.id, { status: s.id, note: tr("board.movedNote", { status: s.label }) }, { quiet: true });
-                }}
-              >
-                <div className="colh"><span className="l">{s.label}</span><span className="c">{list.length}</span></div>
-                <div className="cards">
-                  {list.length
-                    ? list.map(t => <TaskCard
-                      key={t.id}
-                      task={t}
-                      projFilter={projFilter}
-                      dragging={dragging === t.id}
-                      onOpen={setOpenTaskId}
-                      onWatch={watchRun}
-                      onDragStart={() => { dragId.current = t.id; setDragging(t.id); }}
-                      onDragEnd={() => { dragId.current = null; setDragging(null); setOverCol(null); }}
-                    />)
-                    : s.id === "todo" ? <div className="drop">{tr("board.emptyTodo")}</div> : null}
+        <div className="boardwrap">
+          <div className="board">
+            {STATUSES.map(s => {
+              const list = tasks.filter(t => t.status === s.id);
+              return (
+                <div
+                  key={s.id}
+                  className={colClass(s.id, list.length, overCol === s.id)}
+                  data-status={s.id}
+                  onDragOver={e => { if (dragId.current == null) return; e.preventDefault(); setOverCol(s.id); }}
+                  onDragLeave={e => {
+                    // Also fires when moving onto a child of the column; clearing then would make a strip flicker open and shut.
+                    if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+                    setOverCol(c => (c === s.id ? null : c));
+                  }}
+                  onDrop={e => {
+                    e.preventDefault();
+                    setOverCol(null);
+                    const t = dropTarget(dragId.current, state.tasks, s.id);
+                    dragId.current = null;
+                    setDragging(null);
+                    if (t) void act("/api/task/" + t.id, { status: s.id, note: tr("board.movedNote", { status: s.label }) }, { quiet: true });
+                  }}
+                >
+                  <div className="colh"><span className="l">{s.label}</span><span className="c">{list.length}</span></div>
+                  <div className="cards">
+                    {list.length
+                      ? list.map(t => <TaskCard
+                        key={t.id}
+                        task={t}
+                        projFilter={projFilter}
+                        dragging={dragging === t.id}
+                        onOpen={setOpenTaskId}
+                        onWatch={watchRun}
+                        onDragStart={() => { dragId.current = t.id; setDragging(t.id); }}
+                        onDragEnd={() => { dragId.current = null; setDragging(null); setOverCol(null); }}
+                      />)
+                      : s.id === "todo" ? <div className="drop">{tr("board.emptyTodo")}</div> : null}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       </section>
       <Dialog open={openTaskId !== null} onClose={() => setOpenTaskId(null)}>
