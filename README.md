@@ -48,7 +48,7 @@ Sunucuyu durdurmak için sol alttaki dişli simgesi. Günlükler: `%USERPROFILE%
 1. **Modeller** sekmesi: motorları bağlayın; her zorluk seviyesi (1 çok basit … 6 en zor) için motor (Claude, Antigravity, Codex, OpenCode) ve model seçin; üst ajanın motorunu ve modelini, paralel işçi sayısını, izin modunu ayarlayın.
 2. **Projeler** sekmesi: klasörü ekleyin, ne istediğinizi yazın, PDF/MD gereksinimleri yükleyin (klasördeki `.md`/`.pdf` dosyaları da otomatik okunur) → **Planla**.
    Yol haritası `<proje>\.agentcommander\ROADMAP.md` olarak yazılır (eski projelerdeki `.collab\` klasörü yedek olarak okunmaya devam eder) ve panelde açılır; görevler Pano'ya düşer.
-3. **Pano**: görevler seviyeye göre otomatik çalışır; kartlara tıklayınca geçmiş ve ajan çıktısı görünür.
+3. **Pano**: görevler seviyeye göre otomatik çalışır; kartlara tıklayınca geçmiş ve ajan çıktısı görünür. Çalışan görevin kartında aşama, geçen süre, son çıktı satırı ve değişen dosyalar canlı görünür; 3 dakika çıktı gelmezse kart bunu yazar (iş durdurulmaz).
 4. **⏸ Duraklat** (üst çubuk): yeni iş, inceleme ve plan başlamaz. Çalışan iş varsa sorar: *bitsinler* (önerilen) ya da *şimdi durdur* (yarım işler yapılacaklara döner, başarısız deneme sayılmaz). **▶ Devam et** her şeyi kaldığı yerden sürdürür. Durum kaydedilir; pencereyi kapatmak veya sunucuyu yeniden başlatmak duraklamayı bozmaz.
 
 5. **Takımlar** ve **Beceriler** (skill'ler): görevleri adlandırılmış takımlara verebilir, her takıma skill, talimat, başlama sırası ve diğer takımlarla köprü tanımlayabilirsiniz.

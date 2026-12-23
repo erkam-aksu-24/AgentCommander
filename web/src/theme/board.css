@@ -33,10 +33,15 @@
 .card .route{font:400 12px/16px var(--mono);color:var(--mut2);overflow-wrap:anywhere}
 .card .gate{font:500 12px/16px var(--sans);overflow-wrap:anywhere}.gate.run{color:var(--sky)}.gate.ok{color:var(--grn)}.gate.bad{color:var(--rose)}.gate.warn{color:var(--amb)}
 .bnote{font:400 12px/16px var(--sans);color:var(--rose);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
-.prog{height:4px;background:var(--side);border-radius:var(--pill);overflow:hidden;position:relative}
-.prog b{position:absolute;top:0;bottom:0;width:40%;background:var(--sky);border-radius:var(--pill);animation:slide 1.4s ease-in-out infinite}
-@keyframes slide{0%{left:-40%}100%{left:100%}}
-@media (prefers-reduced-motion:reduce){.prog b{animation:none;width:100%}}
+/* a live run: last output line, changed files, bar while its checks run (their number is known) */
+.runinfo{display:flex;flex-direction:column;gap:6px;min-width:0}
+.card .runinfo p{font:400 12px/16px var(--sans);color:var(--mut2)}
+.card .runinfo .line{font:400 12px/16px var(--mono);color:var(--fg2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .runinfo .quiet{color:var(--amb)}
+.runinfo .add{color:var(--grn)}.runinfo .del{color:var(--rose)}
+.prog{height:4px;background:var(--side);border-radius:var(--pill);overflow:hidden}
+.prog b{display:block;height:100%;background:var(--sky);border-radius:var(--pill);transition:width .3s}
+.cst time{font:400 12px/16px var(--mono)}
 .foot{border-top:1px solid var(--line);padding-top:8px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 8px}
 .cst{display:inline-flex;align-items:center;gap:6px;font:400 12px/16px var(--sans);color:var(--mut2);white-space:nowrap}
 .cst i{width:7px;height:7px;border-radius:var(--pill);background:var(--mut)}

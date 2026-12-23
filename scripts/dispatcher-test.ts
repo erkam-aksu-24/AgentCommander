@@ -1,6 +1,6 @@
 /**
  * Dispatcher reliability: single manager slot, worker retry/timeout semantics, worktree lifecycle + merge verification, process trees,
- * worker auto-commit on the task branch, automatic checks (gate), an engine that is not installed, work sent back from review, final approval by the user.
+ * worker auto-commit on the task branch, automatic checks (gate), an engine that is not installed, work sent back from review, final approval by the user, live progress of a Claude run.
  * Run: npx tsx scripts/dispatcher-test.ts   (needs git on PATH; uses a temp COLLAB_DIR and fake engines, starts no real agent)
  */
 import { strict as assert } from "node:assert";
@@ -445,6 +445,57 @@ if (process.platform !== "win32") {
   await set({ paused: true, autoReview: false });
   assert.match(prompts.at(-1)!, /the USER gives the final approval[\s\S]*Do NOT merge the branch/);
   assert.doesNotMatch(prompts.at(-1)!, /git merge --no-ff <branch>/);
+  groups++;
+}
+
+// ---------------------------------------------------------------- 10. live progress of a real Claude adapter run ----
+{
+  const { COUNT_EVERY_MS, runProgress } = await import("../src/dispatch/progress.js");
+  // stands in for the claude CLI: edits a file, reports it as an event, waits for the test, then finishes
+  const go = path.join(dir, "go10"), cli = path.join(dir, "claude10.cjs");
+  writeFileSync(cli, `
+    const fs = require("node:fs"), path = require("node:path");
+    const ev = o => process.stdout.write(JSON.stringify(o) + "\\n");
+    ev({ type: "system", subtype: "init" });
+    fs.writeFileSync("live10.txt", "one\\ntwo");
+    ev({ type: "assistant", message: { content: [{ type: "tool_use", name: "Write", input: { file_path: path.join(process.cwd(), "live10.txt"), content: "quota 429" } }] } });
+    const t = setInterval(() => {
+      if (!fs.existsSync(${JSON.stringify(go)})) return;
+      clearInterval(t);
+      ev({ type: "assistant", message: { content: [{ type: "text", text: "All done" }] } });
+      ev({ type: "result", subtype: "success", is_error: false, result: "All done" });
+    }, 50);`);
+  const claudeLike = { ...claudeEngine, validModel: () => true, models: async () => [{ id: "m", name: "m" }], status: async () => ({ state: "ready" as const }), exe: () => process.execPath, buildArgs: () => ({ args: [cli] }) };
+  setEnginesForTest([fake as never, claudeLike as never]);
+  const id = await write("test", "system", st => {
+    const now = new Date().toISOString();
+    const p = st.projects.get("p")!; delete p.finalApproval; p.gate = { enabled: true, commands: ["node -v", "node -v"] }; st.projects.put("p", p);
+    for (const x of st.tasks.list()) if (x.status !== "done") st.tasks.delete(x.id);
+    st.settings.set({ ...st.settings.get(), paused: false, worktrees: true, autoReview: false });
+    return st.tasks.insert({ title: "live", description: "", status: "todo", project: "p", model: "claude:m", assignee: null, createdBy: "t", createdAt: now, updatedAt: now, log: [] }).id;
+  });
+  const run = async () => (await read(st => st.runs.list({ kind: "worker", taskId: id }))).at(-1);
+  await waitFor("the step is in the run record while it works", async () => /→ Write live10\.txt/.test((await run())?.output ?? ""), 30_000);
+  const r = (await run())!;
+  assert.equal(r.status, "running");
+  assert.equal(runProgress(false)[r.id]!.phase, "run");
+  assert.equal(runProgress(false)[r.id]!.files, undefined, "nothing is counted unless the panel asks");
+  runProgress(true);
+  await waitFor("files counted", () => !!runProgress(false)[r.id]?.files, 15_000);
+  const seen = runProgress(false)[r.id]!;
+  assert.deepEqual(seen.files, { count: 1, add: 2, del: 0 });
+  assert.ok(Date.now() - seen.activeAt < 60_000);
+  assert.ok(COUNT_EVERY_MS >= 5_000);
+  writeFileSync(go, "");
+  await waitFor("live run in review", async () => { const x = await read(st => st.tasks.get(id)); return x!.status === "review"; }, 30_000);
+  const done = (await run())!;
+  assert.match(done.output, /→ Write live10\.txt\nAll done/);
+  assert.equal(done.gate?.status, "passed");
+  assert.equal(done.gate?.at, undefined);
+  const note = (await read(st => st.tasks.get(id)))!.log.at(-1)!.note;
+  assert.match(note, /All done/);
+  assert.doesNotMatch(note, /→ Write/, "the summary is the final message, not the steps");
+  assert.deepEqual(runProgress(true), {}, "an ended run leaves nothing behind");
   groups++;
 }
 

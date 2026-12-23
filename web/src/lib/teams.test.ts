@@ -7,7 +7,7 @@ function stateWith(partial: Record<string, unknown>): ApiState {
     nextMessageId: 1, nextTaskId: 1, messages: [], tasks: [], notes: {}, locks: {}, agents: {}, cursors: {},
     profiles: {}, skills: {}, projects: {}, teams: {}, runs: [], nextRunId: 1,
     settings: { manager: { model: "opus" }, parallel: 2, paused: false },
-    dir: "", me: "you", displayName: "You", version: "1", buildId: 1, cpu: 0, now: Date.now(), running: [], managerBusy: false,
+    dir: "", me: "you", displayName: "You", version: "1", buildId: 1, cpu: 0, now: Date.now(), running: [], managerBusy: false, live: {},
     ...partial,
   } as unknown as ApiState;
 }

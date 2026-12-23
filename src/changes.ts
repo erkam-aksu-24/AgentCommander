@@ -82,7 +82,7 @@ export async function listChanges(src: Source): Promise<{ files: ChangedFile[]; 
         let add = 0;
         try {
           const st = await fs.stat(path.join(src.dir, p));
-          if (st.size <= MAX_UNTRACKED) { const buf = await fs.readFile(path.join(src.dir, p)); add = buf.includes(0) ? 0 : buf.toString("utf8").split("\n").length; }
+          if (st.size <= MAX_UNTRACKED) { const buf = await fs.readFile(path.join(src.dir, p)); add = buf.includes(0) ? 0 : buf.toString("utf8").replace(/\n$/, "").split("\n").length; }
         } catch { /* gone */ }
         byPath.set(p, { path: p, status: "?", add, del: 0, mtime: 0 });
       }

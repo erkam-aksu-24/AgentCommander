@@ -114,9 +114,11 @@ function runStep(line: string, dir: string, hooks: GateHooks, timeoutMs: number)
 /** Installs missing dependencies, then runs the commands in order and stops at the first failure. null = stopped by the user. */
 export async function runGate(dir: string, commands: string[], hooks: GateHooks, timeoutMs = GATE_STEP_TIMEOUT_MS): Promise<RunGate | null> {
   const steps: RunGate["steps"] = [];
-  const run = async (command: string): Promise<StepResult | null> => {
+  const install = await installCommands(dir);
+  const first = install.length ? 1 : 0; // both install attempts count as one step
+  const run = async (command: string, step: number): Promise<StepResult | null> => {
     if (hooks.stopped()) return null;
-    hooks.onProgress({ status: "running", command, steps: [...steps] });
+    hooks.onProgress({ status: "running", command, steps: [...steps], at: { step, total: first + commands.length } });
     const r = await runStep(command, dir, hooks, timeoutMs);
     steps.push({ command, ok: r.ok, ms: r.ms });
     return hooks.stopped() ? null : r;
@@ -124,15 +126,14 @@ export async function runGate(dir: string, commands: string[], hooks: GateHooks,
   const failure = (status: "failed" | "error", command: string, r: StepResult): RunGate =>
     ({ status, command, ...(r.timedOut ? { timedOut: true } : {}), output: r.tail, steps });
 
-  const install = await installCommands(dir);
   for (const [i, command] of install.entries()) {
-    const r = await run(command);
+    const r = await run(command, 1);
     if (!r) return null;
     if (r.ok) break;
     if (i === install.length - 1) return failure("error", command, r);
   }
-  for (const command of commands) {
-    const r = await run(command);
+  for (const [i, command] of commands.entries()) {
+    const r = await run(command, first + i + 1);
     if (!r) return null;
     if (!r.ok) return failure("failed", command, r);
   }

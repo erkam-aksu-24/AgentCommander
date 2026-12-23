@@ -6,6 +6,7 @@ import { useToast } from "../../components/Toast";
 import { LEVEL_NAMES, PRIORITY_LABELS, STATUSES, applyDraftBody, isTaskRunning, liveWorkerRun, priorityOf, taskCode, waitingDeps, type Priority, type TaskDraft } from "../../lib/board";
 import { who } from "../../lib/derive";
 import { hms, paletteIndex } from "../../lib/format";
+import { RunLog } from "./RunLog";
 import { t as tr } from "../../i18n";
 import { TaskDeps } from "./TaskDeps";
 import { TaskSkills } from "./TaskSkills";
@@ -115,7 +116,7 @@ export function TaskDialog({ taskId, onClose, onWatch, onReview, onApprove }: { 
         <details key={r.id} open={r.status === "running"}>
           <summary>{tr("board.taskDialog.run", { id: r.id, agent: r.agent, model: r.model, status: r.status }) + (r.branch ? tr("board.taskDialog.runBranch", { branch: r.branch }) : "")}</summary>
           <div className="meta">{tr("board.taskDialog.folder", { path: r.workdir })}</div>
-          <pre>{r.output || tr("board.taskDialog.noOutput")}</pre>
+          <RunLog text={r.output || tr("board.taskDialog.noOutput")} follow={r.status === "running"} />
         </details>
       ))}
       <div className="acts">

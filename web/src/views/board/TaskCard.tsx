@@ -6,8 +6,10 @@ import type { Task } from "../../api/types";
 import { LEVEL_NAMES, cardMeta, cardState, lastNote, taskCode, taskGate, taskRoute } from "../../lib/board";
 import { localeTag } from "../../i18n";
 import { engineLabel } from "../../lib/models";
+import { progressOf } from "../../lib/progress";
 import { taskOpinion } from "../../lib/review";
 import { t as tr } from "../../i18n";
+import { Elapsed, LiveProgress } from "./LiveProgress";
 
 type Props = {
   task: Task;
@@ -47,6 +49,7 @@ export function TaskCard({ task: t, projFilter, dragging, onOpen, onWatch, onRev
   const cs = cardState(state, t);
   const note = lastNote(t);
   const gate = taskGate(state, t);
+  const progress = progressOf(state, t.id);
   const opinion = taskOpinion(state, t);
   const route = taskRoute(state, t);
   const routeText = route ? engineLabel(engines, route.engine) + " · " + route.model : tr("board.card.routeAuto");
@@ -72,9 +75,9 @@ export function TaskCard({ task: t, projFilter, dragging, onOpen, onWatch, onRev
       <p className="route" title={t.assignee ? tr("board.card.assignee", { name: t.assignee }) : undefined}>{routeText}</p>
       {gate ? <p className={"gate " + gate.cls} title={gate.label}>{gate.label}</p> : null}
       {opinion ? <p className="gate ok" title={opinion.note}>{tr("board.card.recommended")}</p> : null}
-      {cs.cls === "run" ? <div className="prog"><b /></div> : null}
+      {progress ? <LiveProgress progress={progress} /> : null}
       <div className="foot">
-        <span className={"cst " + cs.cls}><i />{cs.label}</span>
+        <span className={"cst " + (progress ? "run" : cs.cls)}><i />{progress ? <>{progress.label}<Elapsed since={progress.startedAt} /></> : cs.label}</span>
         {action}
       </div>
       {t.needsApproval && st !== "done" ? (

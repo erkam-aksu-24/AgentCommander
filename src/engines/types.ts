@@ -42,7 +42,13 @@ export function quotaKey(engine: Pick<EngineInfo, "id" | "quotaScope">, model: s
   const slash = model.indexOf("/");
   return slash > 0 ? `${engine.id}:${model.slice(0, slash)}` : engine.id;
 }
-export interface Spawned { child: ChildProcess; read: () => string; result: () => Promise<string | null> }
+export interface Spawned {
+  child: ChildProcess;
+  read: () => string;
+  result: () => Promise<string | null>;
+  /** Set when read() also holds the steps on the way: how the run ended, without them. Summaries and failure checks use this. */
+  outcome?: () => string;
+}
 export interface EngineStatus { state: "missing" | "logged-out" | "ready"; detail?: string }
 export type ManagerSetupState = { state: "ok" | "missing" | "stale"; legacy: string[] };
 export interface EngineAdapter extends EngineInfo {
