@@ -29,6 +29,11 @@ export function tasksFor(s: ApiState, projFilter: string): Task[] {
   return f ? s.tasks.filter(t => t.project === f) : s.tasks;
 }
 
+/** Class of a board column. "empty" lets a narrow board shrink it to a strip; "todo" never shrinks, as it shows the "no tasks" hint. */
+export function colClass(status: TaskStatus, count: number, over: boolean): string {
+  return "col st-" + status + (count === 0 && status !== "todo" ? " empty" : "") + (over ? " over" : "");
+}
+
 /** Dependencies that exist but are not done yet. */
 export function waitingDeps(s: ApiState, t: Task): number[] {
   return (t.dependsOn || []).filter(id => s.tasks.some(x => x.id === id && x.status !== "done"));

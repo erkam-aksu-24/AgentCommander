@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ApiState, Run, Task } from "../api/types";
 import {
-  addDep, addSkill, applyDraftBody, cardMeta, cardState, dropTarget, isTaskRunning, lastNote, liveWorkerRun, priorityOf,
+  addDep, addSkill, applyDraftBody, cardMeta, cardState, colClass, dropTarget, isTaskRunning, lastNote, liveWorkerRun, priorityOf,
   taskCode, taskRoute, tasksFor, teamWaitFor, waitingDeps,
 } from "./board";
 
@@ -124,5 +124,16 @@ describe("board", () => {
     const s = stateWith({ projects: { p: {} } });
     expect(cardMeta(s, task({ project: "p", priority: "high" }), "")).toEqual(["Öncelik: Yüksek", "Proje: p"]);
     expect(cardMeta(s, task({ project: "p" }), "p")).toEqual(["Öncelik: Orta"]);
+  });
+});
+
+describe("colClass", () => {
+  it("marks empty columns, but never todo", () => {
+    expect(colClass("blocked", 0, false)).toBe("col st-blocked empty");
+    expect(colClass("blocked", 2, false)).toBe("col st-blocked");
+    expect(colClass("todo", 0, false)).toBe("col st-todo");
+  });
+  it("marks the column a card is dragged over", () => {
+    expect(colClass("done", 0, true)).toBe("col st-done empty over");
   });
 });
