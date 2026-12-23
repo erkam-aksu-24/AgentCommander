@@ -19,9 +19,9 @@ import { read, write } from "./db/tx.js";
 import { t } from "./i18n/index.js";
 
 /** Runs git without a shell; resolves with exit code and output, never rejects. */
-function gitRun(cwd: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+export function gitRun(cwd: string, args: string[], timeout = 60_000): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise(resolve =>
-    execFile("git", args, { cwd, windowsHide: true, timeout: 60_000 }, (err, stdout, stderr) => {
+    execFile("git", args, { cwd, windowsHide: true, timeout }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as { code?: unknown }).code === "number" ? (err as { code: number }).code : -1) : 0;
       resolve({ code, stdout: String(stdout), stderr: String(stderr) });
     }));
@@ -52,7 +52,7 @@ export async function isMerged(repo: string, branch: string): Promise<boolean | 
 }
 
 /** Uncommitted (tracked or untracked, not ignored) changes in a worktree; null when git cannot tell. */
-async function isDirty(dir: string): Promise<boolean | null> {
+export async function isDirty(dir: string): Promise<boolean | null> {
   const r = await gitRun(dir, ["status", "--porcelain"]);
   return r.code === 0 ? r.stdout.trim().length > 0 : null;
 }

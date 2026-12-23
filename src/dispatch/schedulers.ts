@@ -7,6 +7,7 @@ import path from "node:path";
 import { COLLAB_DIR, type Project, type Task, type Team } from "../store.js";
 import { addMessage } from "../chat.js";
 import { read, write } from "../db/tx.js";
+import type { Store } from "../db/api.js";
 import { reviewPrompt, triagePrompt } from "../prompts.js";
 import { gateReviewNote } from "../gate.js";
 import { loadSkillsForManager } from "../skills.js";
@@ -37,6 +38,10 @@ export function batchScope(proj: string | undefined, tasks: Task[], projects: Re
   };
 }
 
+/** The manager already recommended this task's newest work; it now waits for the user, who has the last word in the project. */
+const recommended = (st: Store, task: Task): boolean =>
+  !!task.opinion && !!task.project && !!st.projects.get(task.project)?.finalApproval && task.opinion.runId === (st.runs.list({ kind: "worker", taskId: task.id }).at(-1)?.id ?? 0);
+
 export function maybeStartReview(): Promise<void> {
   if (managerBackingOff()) return Promise.resolve();
   return withManagerSlot(() => undefined, handOff => maybeStartReviewWithSlot(handOff));
@@ -46,7 +51,7 @@ async function maybeStartReviewWithSlot(handOff: () => () => void) {
   const snap = await read(st => {
     const settings = st.settings.get();
     if (!settings.autoReview) return null;
-    const eligible = st.tasks.list({ status: "review" }).filter(t => (reviewAttempts.get(t.id) ?? 0) < 2);
+    const eligible = st.tasks.list({ status: "review" }).filter(t => (reviewAttempts.get(t.id) ?? 0) < 2 && !recommended(st, t));
     if (!eligible.length) return null;
     const projects = st.projects.all();
     const { proj, tasks } = projectBatch(eligible, projects, 8);
@@ -74,7 +79,7 @@ async function maybeStartReviewWithSlot(handOff: () => () => void) {
   const scope = batchScope(proj, tasks, projects, teams);
   const prompt = await buildOrFail(run.id, async () => reviewPrompt(tasks, settings, scope.projects, notes, await loadSkillsForManager(snap), scope.teams, memory, snap.checks));
   void executeManager("review", prompt, run.id, cwd, [...dirs.filter(d => d !== cwd), ...(Object.keys(scope.teams).length ? [path.join(COLLAB_DIR, "bridges")] : [])], run.manager, settings.managerCommands, async () => {
-    const after = await read(st => new Map(ids.map(id => [id, st.tasks.get(id)] as const)));
+    const after = await read(st => new Map(ids.map(id => { const tk = st.tasks.get(id); return [id, tk && recommended(st, tk) ? undefined : tk] as const; })));
     for (const id of ids) if (after.get(id)?.status === "review") reviewAttempts.set(id, (reviewAttempts.get(id) ?? 0) + 1);
     const stuck = ids.filter(id => (reviewAttempts.get(id) ?? 0) >= 2 && after.get(id)?.status === "review");
     if (stuck.length) await write("manager", "manager", st => {

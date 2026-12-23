@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../../api/AppState";
+import { postJson } from "../../api/client";
 import { useToast } from "../../components/Toast";
 import type { TaskStatus } from "../../api/types";
 import { STATUSES, colClass, dropTarget, liveWorkerRun, tasksFor } from "../../lib/board";
@@ -8,16 +9,18 @@ import { Dialog } from "../../components/Dialog";
 import { t as tr } from "../../i18n";
 import { QuickTaskForm } from "./QuickTaskForm";
 import { TaskCard } from "./TaskCard";
+import { ReviewDialog } from "./ReviewDialog";
 import { TaskDialog } from "./TaskDialog";
 
 export function BoardView({ projFilter }: { projFilter: string }) {
-  const { state, act } = useApp();
+  const { state, act, refresh } = useApp();
   const toast = useToast();
   // The dragged id lives in a ref so a state refresh mid-drag cannot clear it.
   const dragId = useRef<number | null>(null);
   const [dragging, setDragging] = useState<number | null>(null);
   const [overCol, setOverCol] = useState<TaskStatus | null>(null);
   const [openTaskId, setOpenTaskId] = useState<number | null>(null);
+  const [review, setReview] = useState<{ id: number; notice?: string } | null>(null);
   // A card that remounts mid-drag fires dragend on a detached node React never sees,
   // so window listeners make sure the drag state is always cleared.
   useEffect(() => {
@@ -36,6 +39,14 @@ export function BoardView({ projFilter }: { projFilter: string }) {
     try { localStorage.setItem("watchSrc", "run:" + run.id); } catch { /* storage unavailable */ }
     location.hash = "live";
   };
+  // Approving merges the task's branch. When that is not possible the review window opens and says why.
+  const approve = async (id: number) => {
+    const r = await postJson<{ merged?: boolean }>(`/api/task/${id}/review/approve`, {});
+    if (r.ok) toast(r.data.merged ? tr("board.review.mergedToast") : tr("board.review.approvedToast"));
+    else { setOpenTaskId(null); setReview({ id, notice: r.error }); }
+    await refresh();
+  };
+  const openReview = (id: number) => { setOpenTaskId(null); setReview({ id }); };
   const tasks = tasksFor(state, projFilter);
   return (
     <div className="scroll">
@@ -62,7 +73,8 @@ export function BoardView({ projFilter }: { projFilter: string }) {
                     const t = dropTarget(dragId.current, state.tasks, s.id);
                     dragId.current = null;
                     setDragging(null);
-                    if (t) void act("/api/task/" + t.id, { status: s.id, note: tr("board.movedNote", { status: s.label }) }, { quiet: true });
+                    if (t && t.status === "review" && s.id === "done") void approve(t.id);
+                  else if (t) void act("/api/task/" + t.id, { status: s.id, note: tr("board.movedNote", { status: s.label }) }, { quiet: true });
                   }}
                 >
                   <div className="colh"><span className="l">{s.label}</span><span className="c">{list.length}</span></div>
@@ -75,6 +87,8 @@ export function BoardView({ projFilter }: { projFilter: string }) {
                         dragging={dragging === t.id}
                         onOpen={setOpenTaskId}
                         onWatch={watchRun}
+                      onReview={openReview}
+                      onApprove={id => void approve(id)}
                         onDragStart={() => { dragId.current = t.id; setDragging(t.id); }}
                         onDragEnd={() => { dragId.current = null; setDragging(null); setOverCol(null); }}
                       />)
@@ -87,7 +101,10 @@ export function BoardView({ projFilter }: { projFilter: string }) {
         </div>
       </section>
       <Dialog open={openTaskId !== null} onClose={() => setOpenTaskId(null)}>
-        {openTaskId !== null && <TaskDialog taskId={openTaskId} onClose={() => setOpenTaskId(null)} onWatch={watchRun} />}
+        {openTaskId !== null && <TaskDialog taskId={openTaskId} onClose={() => setOpenTaskId(null)} onWatch={watchRun} onReview={openReview} onApprove={id => void approve(id)} />}
+      </Dialog>
+      <Dialog open={review !== null} onClose={() => setReview(null)} className="review">
+        {review !== null && <ReviewDialog key={review.id} taskId={review.id} notice={review.notice} onClose={() => setReview(null)} onDetails={() => { setReview(null); setOpenTaskId(review.id); }} />}
       </Dialog>
     </div>
   );

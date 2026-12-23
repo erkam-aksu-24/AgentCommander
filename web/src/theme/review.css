@@ -1,0 +1,30 @@
+/* Review window: files on the left, the diff with line comments in the middle, the request and the decision below. */
+dialog.review{width:min(1400px,96vw);max-height:94vh}
+.rv{display:flex;flex-direction:column;gap:8px}
+.rv h2{margin:0;overflow-wrap:anywhere}
+.rv .gate.run{color:var(--sky)}
+.rvn{padding:7px 10px;border-radius:var(--r-in);background:var(--info-bg);color:var(--info-fg);font:400 12.5px/18px var(--sans);overflow-wrap:anywhere;white-space:pre-wrap}
+.rvn.ok{background:var(--ok-bg);color:var(--ok-fg)}.rvn.warn{background:var(--warn-bg);color:var(--warn-fg)}.rvn.bad{background:var(--bad-bg);color:var(--bad-fg)}
+.rvd{display:flex;flex-direction:column;gap:4px}.rvd pre{max-height:180px;overflow:auto}
+.rvg{display:grid;grid-template-columns:minmax(200px,280px) minmax(0,1fr);gap:10px;height:max(260px,calc(94vh - 400px))}
+.rvf,.rvx{background:var(--side);border:1px solid var(--line);border-radius:var(--r-in);overflow:auto;min-width:0}
+.rvf{padding:4px 0}.rvf .wfile{width:100%;padding:4px 10px;border:0;background:none;text-align:left}.rvf .wfile:hover{background:var(--card2)}.rvf .wfile.sel{background:color-mix(in srgb,var(--ind) 16%,transparent)}
+.rvf .nm{direction:rtl;text-align:left}
+.rvf .cn{border-radius:var(--pill);padding:0 6px;background:var(--warn-bg);color:var(--warn-fg);font:500 11px/16px var(--sans)}
+.rvf .empty,.rvx>.empty{padding:10px 12px}
+.rvt{min-width:max-content;font:400 12.5px/20px var(--mono);color:var(--fg)}
+.rvl{display:flex;white-space:pre;tab-size:4}
+.rvl .no{flex:none;display:grid;grid-template-columns:46px 46px;position:sticky;left:0;border:0;border-right:1px solid var(--line);padding:0;background:var(--side);color:var(--mut);font:inherit;font-size:11.5px;cursor:pointer}
+.rvl .no span{padding-right:8px;text-align:right}
+.rvl .no:hover:not(:disabled),.rvl .no:focus-visible{background:var(--btn);color:var(--on-pri)}.rvl .no:disabled{cursor:default}
+.rvl .sg{flex:none;width:20px;text-align:center}
+.rvl .tx{padding-right:16px}
+.rvl.add{background:color-mix(in srgb,var(--grn) 14%,transparent)}.rvl.add .sg{color:var(--grn)}
+.rvl.del{background:color-mix(in srgb,var(--rose) 14%,transparent)}.rvl.del .sg{color:var(--rose)}
+.rvl.hunk{color:var(--sky);background:color-mix(in srgb,var(--sky) 10%,transparent)}.rvl.meta{color:var(--mut)}.rvl.hunk .tx,.rvl.meta .tx{padding-left:12px}
+.rvc{position:sticky;left:12px;width:min(640px,70vw);margin:4px 12px 8px;padding:8px 10px;border:1px solid var(--line3);border-left:3px solid var(--amb);border-radius:var(--r-in);background:var(--card);font:400 13px/19px var(--sans);white-space:pre-wrap;overflow-wrap:anywhere}
+.rvc textarea{width:100%;min-height:64px;margin-bottom:6px}
+.rvs h3{margin:4px 0}
+.rvi{display:flex;gap:8px;align-items:baseline;padding:3px 0;font:400 12.5px/18px var(--sans)}.rvi .lnk{flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;font-family:var(--mono);font-size:12px}.rvi span{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.rvm{width:100%;min-height:54px}
+@media(max-width:800px){.rvg{grid-template-columns:1fr;grid-template-rows:auto minmax(260px,1fr);height:auto}.rvf{max-height:140px}.rvx{max-height:60vh}}

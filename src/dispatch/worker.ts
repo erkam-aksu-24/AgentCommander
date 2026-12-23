@@ -3,6 +3,7 @@
  * headlessly and move the task on (review / todo for a retry or a fallback / blocked). After a successful run in a worktree, what the
  * worker left uncommitted is committed onto the task branch (commitWorkerChanges) so the merge check can verify it. If the project has
  * automatic checks (gate.ts), they run then, inside the same run: a failed command sends the task back like any failed attempt.
+ * A task sent back from review, or by failed checks, continues on top of that attempt's branch instead of starting over.
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -15,13 +16,14 @@ import { RUN_TIMEOUT_S, getEngine, type Spawned } from "../engines/index.js";
 import { engineStatus } from "../engines/status.js";
 import { OUTPUT_CAP } from "../engines/spawn.js";
 import { gateActive, gateRetryNote, runGate } from "../gate.js";
+import { reworkNote } from "../review.js";
 import { workerPrompt, type BridgeCtx, type WorkerTeamCtx } from "../prompts.js";
 import { loadWorkerSkills, skillDir } from "../skills.js";
 import { peersOf, bridgeOwner, readBridge, channelSince, teamWaiting } from "../teams.js";
 import { prepareContext7Files } from "../context7.js";
 import { prepareAgySettings, neutralCwd } from "../sandbox.js";
 import { killTree } from "../proctree.js";
-import { commitWorkerChanges, isCleanWorktree, resetWorktree } from "../worktrees.js";
+import { commitWorkerChanges, isCleanWorktree, isManagedWorktree, resetWorktree } from "../worktrees.js";
 import { MAX_ATTEMPTS, PERMISSION_RE, PRIORITY_RANK, collabEnv, git, liveFlush, timeoutText, workerLabel } from "./common.js";
 import { spawnEngine } from "./spawn.js";
 import { handles, type Handle } from "./state.js";
@@ -60,14 +62,18 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
     skills: st.skills.all(),
     notes: st.notes.all(),
     // newest attempt whose checks finished: if they failed, this run continues from its work
-    checked: st.runs.list({ kind: "worker", taskId }).filter(r => r.id < runId && r.gate && r.gate.status !== "running").at(-1)
+    checked: st.runs.list({ kind: "worker", taskId }).filter(r => r.id < runId && r.gate && r.gate.status !== "running").at(-1),
+    runs: st.runs.list({ kind: "worker", taskId })
   }));
   if (!s0.task) { // deleted between the claim and the start
     await write(label, "worker", st => { st.runs.update(runId, { status: "error", endedAt: new Date().toISOString(), output: t("dispatch.worker.taskDeleted"), stopped: true }); }).catch(() => undefined);
     return;
   }
   const task = s0.task;
-  const failedCheck = s0.checked?.gate?.status === "failed" ? s0.checked : undefined;
+  const rework = task.rework;
+  // checks that failed before the reviewed work was made are history
+  const failedCheck = s0.checked?.gate?.status === "failed" && s0.checked.id > (rework?.runId ?? 0) ? s0.checked : undefined;
+  const earlier = failedCheck ?? (rework && s0.runs.find(r => r.id === rework.runId));
   let finished = false;
   let gate: RunGate | undefined;
   let gateOut = "";
@@ -99,13 +105,20 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
           if (n >= MAX_ATTEMPTS) { next = "blocked"; tail = "\n" + t("dispatch.worker.gaveUp", { max: MAX_ATTEMPTS }); }
           else tail = "\n" + t("dispatch.worker.attempt", { n, max: MAX_ATTEMPTS });
         }
-        st.tasks.update(taskId, { status: next, updatedAt: now, ...(next === "todo" ? { assignee: null } : {}) });
+        st.tasks.update(taskId, { status: next, updatedAt: now, ...(next === "todo" ? { assignee: null } : {}), ...(next === "review" ? { rework: undefined } : {}) });
         st.tasks.addLog(taskId, { by: label, at: now, note: note + tail + (branch ? "\n" + t("dispatch.worker.branch", { branch }) : "") });
       }
     });
   };
   try {
-    const { workdir, branch, base, resumed } = await prepareWorkdir(s0, task, runId, label, failedCheck?.branch);
+    // what the earlier attempt left uncommitted belongs to its work as well
+    if (earlier?.branch && isManagedWorktree(earlier.workdir)) await commitWorkerChanges(earlier.workdir, `#${task.id}: ${task.title.slice(0, 200)}`).catch(() => null);
+    const { workdir, branch, base, resumed } = await prepareWorkdir(s0, task, runId, label, earlier?.branch);
+    const inPlace = !!earlier && !earlier.branch && earlier.workdir === workdir; // no worktree: the work is in the project folder itself
+    const extra = [
+      rework ? reworkNote(rework, !!resumed || inPlace) : "",
+      failedCheck ? gateRetryNote(failedCheck.gate!, !!resumed) : ""
+    ].filter(Boolean).join("\n\n");
     await write(label, "worker", st => { st.runs.update(runId, { workdir, ...(branch ? { branch } : {}), ...(base ? { baseCommit: base } : {}) }); });
     const { inline: skills, index } = await loadWorkerSkills(s0, task, route.level);
     const proj = s0.projects[task.project ?? ""];
@@ -137,7 +150,7 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
     const engineLabel = getEngine(route.engine)?.label ?? route.engine;
     sp = spawnEngine(route.engine, {
       model: route.model,
-      prompt: workerPrompt(label, task, workdir, skills, failedCheck ? gateRetryNote(failedCheck.gate!, !!resumed) : "", proj?.conventions, s0.settings.language, !!ctx7, tc, sbxAgy, s0.notes),
+      prompt: workerPrompt(label, task, workdir, skills, extra, proj?.conventions, s0.settings.language, !!ctx7, tc, sbxAgy, s0.notes),
       cwd: runCwd,
       permission: s0.settings.permission,
       addDirs: sbxAgy ? [] : [...new Set(dirs)],

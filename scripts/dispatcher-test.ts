@@ -1,6 +1,6 @@
 /**
  * Dispatcher reliability: single manager slot, worker retry/timeout semantics, worktree lifecycle + merge verification, process trees,
- * worker auto-commit on the task branch, automatic checks (gate), an engine that is not installed.
+ * worker auto-commit on the task branch, automatic checks (gate), an engine that is not installed, work sent back from review, final approval by the user.
  * Run: npx tsx scripts/dispatcher-test.ts   (needs git on PATH; uses a temp COLLAB_DIR and fake engines, starts no real agent)
  */
 import { strict as assert } from "node:assert";
@@ -399,6 +399,52 @@ if (process.platform !== "win32") {
   await waitFor("fallback → review", async () => (await task(fb)).status === "review", 30_000);
   assert.equal((await read(st => st.runs.list({ kind: "worker", taskId: fb }))).at(-1)!.engine, "fake");
   assert.equal(await read(st => st.runs.attempts(fb, 0)), 1, "only the fallback's run counts");
+  groups++;
+}
+
+// ---------------------------------------------------------------- 9. sent back from review, final approval by the user ----
+{
+  setEnginesForTest([fake as never]);
+  const set = (patch: Record<string, unknown>) => write("test", "system", st => { st.settings.set({ ...st.settings.get(), ...patch }); });
+  const task = async (id: number) => (await read(st => st.tasks.get(id)))!;
+  const runs = (id: number) => read(st => st.runs.list({ kind: "worker", taskId: id }));
+  await set({ paused: true, worktrees: true, autoReview: false });
+  behaviour = { code: 0, out: "done", writeFile: "w9.txt" };
+  const id = await write("test", "system", st => {
+    const now = new Date().toISOString();
+    return st.tasks.insert({ title: "rework", description: "", status: "todo", project: "p", model: "fake:m", assignee: null, createdBy: "t", createdAt: now, updatedAt: now, log: [] }).id;
+  });
+  await set({ paused: false });
+  await waitFor("first version in review", async () => (await task(id)).status === "review", 30_000);
+  const r1 = (await runs(id))[0]!;
+  writeFileSync(path.join(r1.workdir, "left9.txt"), "left behind\n"); // e.g. the reviewer touched the folder: it is carried over too
+
+  behaviour = { code: 0, out: "done", writeFile: "fix9.txt" };
+  await write("test", "system", st => { st.tasks.update(id, { status: "todo", rework: { runId: r1.id, by: "you", note: "Rename it", comments: [{ file: "w9.txt", line: 1, side: "new", code: "work", text: "say more" }] } }); });
+  await waitFor("second version in review", async () => (await runs(id)).length === 2 && (await task(id)).status === "review", 30_000);
+  await set({ paused: true });
+  const r2 = (await runs(id)).at(-1)!;
+  assert.match(git(proj, "ls-tree", "--name-only", r2.branch!), /fix9\.txt[\s\S]*left9\.txt[\s\S]*w9\.txt/, "continues from the reviewed work");
+  assert.equal(r2.baseCommit, r1.baseCommit);
+  assert.match(prompts.at(-1)!, /do not start over[\s\S]*Rename it[\s\S]*w9\.txt:1 `work`\s+say more/);
+  assert.equal((await task(id)).rework, undefined, "the request is done once the task is back in review");
+
+  // final approval by the user: a task the manager recommended is not reviewed again, new work is
+  await write("test", "system", st => {
+    st.projects.put("p", { ...st.projects.get("p")!, finalApproval: true });
+    for (const x of st.tasks.list()) if (x.id !== id && x.status !== "done") st.tasks.delete(x.id);
+    st.tasks.update(id, { opinion: { runId: r2.id, by: "manager", at: new Date().toISOString(), note: "good" } });
+  });
+  const reviews = () => spawned.filter(k => k === "manager").length;
+  const before = reviews();
+  await set({ autoReview: true, paused: false });
+  await sleep(4_000); // more than one dispatcher tick
+  assert.equal(reviews(), before, "already recommended: it waits for the user");
+  await write("test", "system", st => { st.tasks.update(id, { opinion: { runId: r1.id, by: "manager", at: new Date().toISOString(), note: "old" } }); });
+  await waitFor("review of newer work", () => reviews() > before, 15_000);
+  await set({ paused: true, autoReview: false });
+  assert.match(prompts.at(-1)!, /the USER gives the final approval[\s\S]*Do NOT merge the branch/);
+  assert.doesNotMatch(prompts.at(-1)!, /git merge --no-ff <branch>/);
   groups++;
 }
 

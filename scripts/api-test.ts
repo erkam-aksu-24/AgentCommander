@@ -1365,6 +1365,85 @@ try {
     }
   });
 
+  // Review (R1): diff, approve = merge, send back with comments; with "final approval" on, the manager can only recommend.
+  await test("R1", async () => {
+    const repo = path.join(srv.dir, "r1-proj");
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    mkdirSync(repo);
+    git("init", "-q", "-b", "main"); git("config", "user.email", "t@example.invalid"); git("config", "user.name", "t");
+    writeFileSync(path.join(repo, "a.txt"), "one\n"); git("add", "-A"); git("commit", "-q", "-m", "base");
+    const base = git("rev-parse", "HEAD");
+    git("checkout", "-q", "-b", "collab/r1"); writeFileSync(path.join(repo, "b.txt"), "two\n"); git("add", "-A"); git("commit", "-q", "-m", "work"); git("checkout", "-q", "main");
+    const now = new Date().toISOString();
+    const db = openSql(srv.dir);
+    let id = 0, plain = 0;
+    try {
+      await db.write("t", undefined, st => {
+        st.projects.put("r1", { name: "r1", path: repo, git: true });
+        id = st.tasks.insert({ title: "R1 task", description: "", status: "review", project: "r1", assignee: "w", createdBy: "t", createdAt: now, updatedAt: now, log: [] }).id;
+        st.runs.insert({ taskId: id, agent: "w", model: "m", kind: "worker", project: "r1", startedAt: now, status: "ok", workdir: path.join(srv.dir, "nowhere"), branch: "collab/r1", baseCommit: base, output: "" });
+        plain = st.tasks.insert({ title: "R1 plain", description: "", status: "review", assignee: null, createdBy: "t", createdAt: now, updatedAt: now, log: [] }).id;
+      });
+    } finally { db.close(); }
+    const task = async (n: number) => ((await get("/api/state")).json.tasks as { id: number; status: string; rework?: unknown; opinion?: { note: string }; log: { note: string }[] }[]).find(t => t.id === n)!;
+
+    const info = await get(`/api/task/${id}/review`);
+    assert.equal(info.status, 200);
+    assert.equal(info.json.mode, "branch");
+    assert.deepEqual((info.json.files as { path: string }[]).map(f => f.path), ["b.txt"]);
+    const head = info.json.head as string;
+    assert.match((await get(`/api/task/${id}/review/diff?file=b.txt&head=${head}`)).json.diff as string, /\+two/);
+    assert.equal((await get(`/api/task/${id}/review/diff?file=a.txt&head=${head}`)).status, 404, "R1 only changed files");
+    assert.equal((await get("/api/task/99999/review")).status, 404);
+    assert.equal((await get("/api/task/x/review")).status, 404);
+
+    // the manager's "done" becomes a recommendation while the user has the final approval
+    assert.equal((await post("/api/project/final-approval", { name: "yok", on: true })).status, 404);
+    assert.deepEqual((await post("/api/project/final-approval", { name: "r1", on: true })).json, { ok: true });
+    const mgr = new Client({ name: "api-r1", version: "1.0.0" });
+    await mgr.connect(new StdioClientTransport({
+      command: process.execPath, args: [path.join(ROOT, "dist", "index.js")],
+      env: { ...getDefaultEnvironment(), COLLAB_DIR: srv.dir, AGENT_NAME: "manager", ROLE: "manager", COLLAB_RUN: "review" }, stderr: "ignore"
+    }));
+    const update = async (args: Record<string, unknown>) => ((await mgr.callTool({ name: "collab_update_task", arguments: args })).content as { text: string }[])[0]!.text;
+    try {
+      assert.match(await update({ id, status: "done", note: "looks right" }), /recorded as a recommendation/);
+      const t1 = await task(id);
+      assert.equal(t1.status, "review");
+      assert.equal(t1.opinion?.note, "looks right");
+      await update({ id: plain, status: "done" });
+      assert.equal((await task(plain)).status, "done", "R1 other tasks are finished by the manager as before");
+
+      // sending back
+      assert.equal((await post(`/api/task/${id}/review/changes`, { note: " " })).status, 400);
+      assert.equal((await post(`/api/task/${id}/review/changes`, { comments: [{ file: "b.txt", line: 0, text: "x" }] })).status, 400);
+      assert.equal((await post(`/api/task/${id}/review/changes`, { note: "x".repeat(8001) })).status, 400);
+      const comments = [{ file: "b.txt", line: 1, side: "new", code: "two", text: "three instead" }];
+      assert.deepEqual((await post(`/api/task/${id}/review/changes`, { note: "again", comments })).json, { ok: true });
+      const t2 = await task(id);
+      assert.equal(t2.status, "todo");
+      assert.deepEqual((t2.rework as { comments: unknown }).comments, comments);
+      assert.match(t2.log.at(-1)!.note, /b\.txt:1 — three instead/);
+      assert.equal((await post(`/api/task/${id}/review/changes`, { note: "again" })).status, 409, "R1 no longer in review");
+      assert.equal((await post(`/api/task/${id}/review/approve`, { head })).status, 409);
+
+      // the manager sending work back keeps it as well
+      await post(`/api/task/${id}`, { status: "review" });
+      await update({ id, status: "todo", note: "tests missing" });
+      assert.equal(((await task(id)).rework as { note: string }).note, "tests missing");
+    } finally { await mgr.close(); }
+
+    // approving merges
+    await post(`/api/task/${id}`, { status: "review" });
+    assert.equal((await post(`/api/task/${id}/review/approve`, { head: base })).status, 409, "R1 another version than the one looked at");
+    assert.equal((await task(id)).status, "review");
+    assert.deepEqual((await post(`/api/task/${id}/review/approve`, { head })).json, { ok: true, merged: true });
+    assert.equal((await task(id)).status, "done");
+    assert.equal(readFileSync(path.join(repo, "b.txt"), "utf8").trim(), "two");
+    assert.equal((await post(`/api/task/${id}/review/approve`, { head })).status, 409);
+    assert.equal((await post("/api/task/99999/review/approve", {})).status, 404);
+  });
+
   // Preview files (P1): symlinks out of the folder and dot-files are never served.
   await test("P1", async () => {
     const { staticFile } = await import(pathToFileURL(path.join(ROOT, "dist", "changes.js")).href) as typeof import("../src/changes.js");
@@ -1433,7 +1512,7 @@ try {
   // Z: MUST be last — shuts down the temporary server cleanly.
   await test("Z", async () => {
     const st = await get("/api/state");
-    assert.deepEqual(st.json.runs, [], "safety: the tests must never start a worker or manager run");
+    assert.deepEqual((st.json.runs as { branch?: string }[]).filter(r => r.branch !== "collab/r1"), [] /* R1 stores one finished run by hand */, "safety: the tests must never start a worker or manager run");
     const r = await post("/api/shutdown", {});
     assert.equal(r.status, 200);
     assert.deepEqual(r.json, { ok: true });

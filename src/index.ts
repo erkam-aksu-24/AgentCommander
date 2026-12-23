@@ -316,6 +316,17 @@ Example: id=3, claim=true → you own task 3 and it becomes in_progress. Later: 
       }
       if (ROLE === "worker" && status === "done")
         return { err: `Workers cannot mark tasks done. Set status="review" with a note describing what changed; the manager approves it.` };
+      const now = new Date().toISOString();
+      const lastRun = st.runs.list({ kind: "worker", taskId: id }).at(-1)?.id ?? 0;
+      let held = "";
+      if (status === "done" && t.status !== "done" && t.project && st.projects.get(t.project)?.finalApproval) {
+        // the user has the last word in this project: "done" becomes a recommendation and the task waits for them in review
+        status = "review";
+        patch.opinion = { runId: lastRun, by: AGENT_NAME, at: now, note: note ?? "" };
+        held = "\nThe user gives the final approval in this project: your approval was recorded as a recommendation and the task stays in review. Do NOT merge its branch; the user merges it from the dashboard.";
+      }
+      // sent back from review: the next worker continues from this work instead of starting over
+      if ((status === "todo" || retry) && t.status === "review" && lastRun) patch.rework = { runId: lastRun, by: AGENT_NAME, ...(note ? { note } : {}) };
       if (assignee) patch.assignee = assignee;
       if (level) patch.level = level;
       if (dependsOn !== undefined) {
@@ -335,11 +346,11 @@ Example: id=3, claim=true → you own task 3 and it becomes in_progress. Later: 
       if (model !== undefined) patch.model = model || undefined;
       if (retry) { status = "todo"; patch.attemptsSince = st.runs.nextId(); }
       if (status) patch.status = status;
-      const now = new Date().toISOString();
+      if (status === "done") patch.rework = undefined;
       if (note) st.tasks.addLog(id, { by: AGENT_NAME, at: now, note });
       patch.updatedAt = now;
       const updated = st.tasks.update(id, patch)!;
-      return { ok: fmtTask(updated) };
+      return { ok: fmtTask(updated) + held };
     });
     return "err" in r ? fail(r.err!) : text(`Updated:\n${r.ok}`);
   });

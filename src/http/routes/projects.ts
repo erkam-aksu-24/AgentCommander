@@ -20,6 +20,11 @@ const ProjectBody = z.object({
   brief: f.text(8000)
 });
 
+const ProjectFinalApprovalBody = z.object({
+  name: f.text(60),
+  on: f.flag()
+});
+
 const ProjectBriefBody = z.object({
   name: f.text(60),
   brief: f.any(),
@@ -144,6 +149,18 @@ projectsRoutes.post("/api/project/gate", async c => {
     if (!p) return false;
     if (commands.length) p.gate = { enabled: b.enabled, commands }; else delete p.gate;
     st.projects.put(b.name, p);
+    return true;
+  });
+  return ok ? json(c, 200, { ok: true }) : json(c, 404, { error: "project not found" });
+});
+
+projectsRoutes.post("/api/project/final-approval", async c => {
+  const { name, on } = await readJson(c, ProjectFinalApprovalBody);
+  const ok = await act(st => {
+    const p = st.projects.get(name);
+    if (!p) return false;
+    if (on) p.finalApproval = true; else delete p.finalApproval;
+    st.projects.put(name, p);
     return true;
   });
   return ok ? json(c, 200, { ok: true }) : json(c, 404, { error: "project not found" });

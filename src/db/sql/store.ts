@@ -34,7 +34,7 @@ type Row = Record<string, SQLOutputValue>;
 
 const SQL_KEEP: HistoryWindow = { messages: 10_000, runs: 2_000 };
 export const TASK_COLS =
-  "id, title, description, status, project, priority, level, model, depends_on, skills, team, attempts_since, triages, triaged_log, assignee, created_by, created_at, updated_at, needs_approval";
+  "id, title, description, status, project, priority, level, model, depends_on, skills, team, attempts_since, triages, triaged_log, assignee, created_by, created_at, updated_at, needs_approval, rework, opinion";
 export const RUN_COLS =
   "id, task_id, agent, model, started_at, ended_at, status, workdir, branch, output, pid, kind, engine, project, stopped, base_commit, gate";
 export const MSG_COLS = 'id, "from", "to", text, at, project, kind, card';
@@ -59,7 +59,9 @@ export function taskParams(id: number, t: Omit<Task, "id">): SQLInputValue[] {
     t.createdBy,
     t.createdAt,
     t.updatedAt,
-    t.needsApproval ? 1 : null
+    t.needsApproval ? 1 : null,
+    t.rework ? JSON.stringify(t.rework) : null,
+    t.opinion ? JSON.stringify(t.opinion) : null
   ];
 }
 
@@ -163,6 +165,8 @@ function rowToTask(row: Row, log: Task["log"]): Task {
   if (row.triages !== null) out.triages = row.triages as number;
   if (row.triaged_log !== null) out.triagedLog = row.triaged_log as number;
   if (row.needs_approval) out.needsApproval = true;
+  if (row.rework !== null) out.rework = JSON.parse(row.rework as string) as Task["rework"];
+  if (row.opinion !== null) out.opinion = JSON.parse(row.opinion as string) as Task["opinion"];
   return out;
 }
 
@@ -217,6 +221,7 @@ function rowToProject(row: Row): Project {
   if (row.chat_from !== null) out.chatFrom = row.chat_from as number;
   if (row.interview !== null) out.interview = JSON.parse(row.interview as string) as Interview;
   if (row.gate !== null) out.gate = JSON.parse(row.gate as string) as ProjectGate;
+  if (row.final_approval) out.finalApproval = true;
   return out;
 }
 
@@ -338,24 +343,25 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
 
   const projects: Dict<Project> = {
     get(key) {
-      const row = stmt("SELECT name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate FROM projects WHERE name = ?").get(key);
+      const row = stmt("SELECT name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate, final_approval FROM projects WHERE name = ?").get(key);
       return row ? rowToProject(row) : undefined;
     },
     all() {
       const out: Record<string, Project> = {};
-      for (const row of stmt("SELECT name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate FROM projects ORDER BY rowid").all()) {
+      for (const row of stmt("SELECT name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate, final_approval FROM projects ORDER BY rowid").all()) {
         out[row.name as string] = rowToProject(row);
       }
       return out;
     },
     put(key, v) {
       stmt(
-        `INSERT INTO projects (name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO projects (name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate, final_approval)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(name) DO UPDATE SET
            path = excluded.path, git = excluded.git, brief = excluded.brief, conventions = excluded.conventions,
            plan_status = excluded.plan_status, planned_at = excluded.planned_at, plan_note = excluded.plan_note,
-           chat_from = excluded.chat_from, interview = excluded.interview, gate = excluded.gate`
+           chat_from = excluded.chat_from, interview = excluded.interview, gate = excluded.gate,
+           final_approval = excluded.final_approval`
       ).run(
         key,
         v.path,
@@ -367,7 +373,8 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
         v.planNote ?? null,
         v.chatFrom ?? null,
         v.interview !== undefined ? JSON.stringify(v.interview) : null,
-        v.gate ? JSON.stringify(v.gate) : null
+        v.gate ? JSON.stringify(v.gate) : null,
+        v.finalApproval ? 1 : null
       );
     },
     delete(key) { return Number(stmt("DELETE FROM projects WHERE name = ?").run(key).changes) > 0; }
@@ -607,7 +614,7 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
       insert(t) {
         const id = allocId("nextTaskId");
         stmt(
-          `INSERT INTO tasks (${TASK_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO tasks (${TASK_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).run(...taskParams(id, t));
         if (t.log.length) {
           const insLog = stmt('INSERT INTO task_log (task_id, seq, "by", at, note) VALUES (?, ?, ?, ?, ?)');
@@ -626,7 +633,7 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
           `UPDATE tasks SET
              title = ?, description = ?, status = ?, project = ?, priority = ?, level = ?, model = ?,
              depends_on = ?, skills = ?, team = ?, attempts_since = ?, triages = ?, triaged_log = ?,
-             assignee = ?, created_by = ?, created_at = ?, updated_at = ?, needs_approval = ?
+             assignee = ?, created_by = ?, created_at = ?, updated_at = ?, needs_approval = ?, rework = ?, opinion = ?
            WHERE id = ?`
         ).run(
           reqVal<string>(row, "title", p, "title"),
@@ -647,6 +654,8 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
           reqVal<string>(row, "created_at", p, "createdAt"),
           reqVal<string>(row, "updated_at", p, "updatedAt"),
           optBool(row, "needs_approval", p, "needsApproval") || null,
+          optJson(row, "rework", p, "rework"),
+          optJson(row, "opinion", p, "opinion"),
           id
         );
         return getTask(id);

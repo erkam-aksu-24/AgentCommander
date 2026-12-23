@@ -45,7 +45,7 @@ export function writeStateFile(
     insMeta.run("migratedAt", record.migratedAt);
     insMeta.run("sourceSha256", record.sourceSha256);
 
-    const insTask = stmt(`INSERT INTO tasks (${TASK_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    const insTask = stmt(`INSERT INTO tasks (${TASK_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     const insLog = stmt('INSERT INTO task_log (task_id, seq, "by", at, note) VALUES (?, ?, ?, ?, ?)');
     for (const t of s.tasks) {
       insTask.run(...taskParams(t.id, t));
