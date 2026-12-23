@@ -1,6 +1,6 @@
 /**
  * Dispatcher reliability: single manager slot, worker retry/timeout semantics, worktree lifecycle + merge verification, process trees,
- * worker auto-commit on the task branch.
+ * worker auto-commit on the task branch, automatic checks (gate), an engine that is not installed.
  * Run: npx tsx scripts/dispatcher-test.ts   (needs git on PATH; uses a temp COLLAB_DIR and fake engines, starts no real agent)
  */
 import { strict as assert } from "node:assert";
@@ -34,13 +34,14 @@ let groups = 0;
 type Behaviour = { code: number; out: string; delayMs?: number; /** file the fake engine writes into its working folder */ writeFile?: string };
 let behaviour: Behaviour = { code: 0, out: "ok" };
 const spawned: string[] = [];
+const prompts: string[] = [];
 const fake = {
   ...claudeEngine, id: "fake", label: "Fake", canManage: true, mcp: false, figma: false, managerSetup: undefined,
   models: async () => [{ id: "m", name: "m" }],
   validModel: () => true,
   status: async () => ({ state: "ready" as const }),
-  run: (req: { kind: string; cwd: string }) => {
-    spawned.push(req.kind);
+  run: (req: { kind: string; cwd: string; prompt: string }) => {
+    spawned.push(req.kind); prompts.push(req.prompt);
     const b = behaviour;
     const writeJs = b.writeFile ? `require("node:fs").writeFileSync(${JSON.stringify(b.writeFile)}, "work\\n");` : "";
     const child = spawn(process.execPath, ["-e", `${writeJs}setTimeout(() => process.exit(${b.code}), ${b.delayMs ?? 0})`], { stdio: ["ignore", "pipe", "pipe"], ...(b.writeFile ? { cwd: req.cwd } : {}) });
@@ -307,6 +308,97 @@ if (process.platform !== "win32") {
     if (saved.g === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = saved.g;
     if (saved.n === undefined) delete process.env.GIT_CONFIG_NOSYSTEM; else process.env.GIT_CONFIG_NOSYSTEM = saved.n;
   }
+  groups++;
+}
+
+// ---------------------------------------------------------------- 7. automatic checks (gate) ----
+{
+  const setPaused = (paused: boolean) => write("test", "system", st => { const s = st.settings.get(); s.paused = paused; s.worktrees = true; st.settings.set(s); });
+  const setGate = (gate?: { enabled: boolean; commands: string[] }) => write("test", "system", st => { const p = st.projects.get("p")!; if (gate) p.gate = gate; else delete p.gate; st.projects.put("p", p); });
+  const add = (title: string) => write("test", "system", st => {
+    const now = new Date().toISOString();
+    return st.tasks.insert({ title, description: "", status: "todo", project: "p", model: "fake:m", assignee: null, createdBy: "t", createdAt: now, updatedAt: now, log: [] }).id;
+  });
+  const task = async (id: number) => (await read(st => st.tasks.get(id)))!;
+  const runs = (id: number) => read(st => st.runs.list({ kind: "worker", taskId: id }));
+  // passes only when both files exist, i.e. when the second attempt continued from the first one's work; always leaves a report behind
+  writeFileSync(path.join(proj, "check7.cjs"), `const fs = require("node:fs"); fs.writeFileSync("report7.txt", "r"); const miss = ["w7.txt", "fix7.txt"].filter(f => !fs.existsSync(f)); if (miss.length) { console.log("MISSING " + miss.join(" ")); process.exit(1); }`);
+  writeFileSync(path.join(proj, "hang7.cjs"), "setInterval(() => {}, 1000)");
+  git(proj, "add", "-A"); git(proj, "commit", "-q", "-m", "checks");
+
+  // off (the default, and switched off with commands kept): straight to review, nothing recorded
+  await setGate({ enabled: false, commands: ["node check7.cjs"] });
+  behaviour = { code: 0, out: "done" };
+  const off = await add("gate off");
+  await setPaused(false);
+  await waitFor("gate off → review", async () => (await task(off)).status === "review", 30_000);
+  assert.equal((await runs(off))[0]!.gate, undefined);
+
+  // failed checks → retried from that attempt's branch with the output in the prompt → passes
+  await setGate({ enabled: true, commands: ["node check7.cjs"] });
+  behaviour = { code: 0, out: "done", writeFile: "w7.txt" };
+  const a = await add("gate retry");
+  await waitFor("first check fails", async () => (await runs(a))[0]?.gate?.status === "failed", 30_000);
+  behaviour = { code: 0, out: "done", writeFile: "fix7.txt" };
+  await waitFor("retry → review", async () => (await task(a)).status === "review", 30_000);
+  await setPaused(true);
+  const all = await runs(a);
+  const [r1, r2] = [all[0]!, all.at(-1)!];
+  assert.equal(r1.status, "error", "a failed check counts as a failed attempt");
+  assert.match(r1.gate!.output!, /MISSING fix7\.txt/);
+  assert.match(r1.output, /\$ node check7\.cjs/, "check output is part of the run output");
+  assert.equal(r2.status, "ok");
+  assert.equal(r2.gate!.status, "passed");
+  assert.equal(r2.baseCommit, r1.baseCommit, "changes are still measured from the original base");
+  assert.match(git(proj, "ls-tree", "--name-only", r2.branch!), /fix7\.txt[\s\S]*w7\.txt/, "both attempts' work on the new branch");
+  assert.match(prompts.at(-1)!, /failed the project's automatic checks[\s\S]*do not start over[\s\S]*MISSING fix7\.txt/);
+  assert.equal(git(r2.workdir, "status", "--porcelain"), "", "what the checks left behind is dropped");
+  const log = (await task(a)).log.map(e => e.note).join("\n");
+  assert.match(log, /Otomatik kontrol geçmedi: `node check7\.cjs`[\s\S]*Deneme 1\/3/);
+  assert.match(log, /Otomatik kontrol geçti/);
+
+  // stopping during a check ends the command and does not count as an attempt
+  await setGate({ enabled: true, commands: ["node hang7.cjs"] });
+  behaviour = { code: 0, out: "done" };
+  const s = await add("gate stop");
+  await setPaused(false);
+  await waitFor("check running", async () => (await runs(s))[0]?.gate?.status === "running", 30_000);
+  await setPaused(true);
+  assert.equal(disp.stopRun((await runs(s))[0]!.id), true);
+  await waitFor("stopped → todo", async () => (await task(s)).status === "todo", 15_000);
+  assert.equal(await read(st => st.runs.attempts(s, 0)), 0);
+  await write("test", "system", st => { st.tasks.delete(s); });
+  await setGate();
+  groups++;
+}
+
+// ---------------------------------------------------------------- 8. engine not installed ----
+{
+  const gone = {
+    ...fake, id: "gone", label: "Gone", status: async () => ({ state: "missing" as const }),
+    run: () => ({ child: spawn(path.join(dir, "no-such-engine"), [], { stdio: ["ignore", "pipe", "pipe"] }), read: () => "", result: async () => null })
+  };
+  setEnginesForTest([fake as never, gone as never]);
+  const setLevel = (fallback: { engine: string; model: string } | null) => write("test", "system", st => {
+    const s = st.settings.get(); s.paused = false; s.team["1"] = { engine: "gone", model: "m" }; s.fallback = { ...s.fallback, "1": fallback }; st.settings.set(s);
+  });
+  const add = (title: string) => write("test", "system", st => {
+    const now = new Date().toISOString();
+    return st.tasks.insert({ title, description: "", status: "todo", level: 1, assignee: null, createdBy: "t", createdAt: now, updatedAt: now, log: [] }).id;
+  });
+  const task = async (id: number) => (await read(st => st.tasks.get(id)))!;
+  behaviour = { code: 0, out: "done" };
+
+  await setLevel(null);
+  const none = await add("no fallback");
+  await waitFor("no fallback → blocked", async () => (await task(none)).status === "blocked", 30_000);
+  assert.match((await task(none)).log.at(-1)!.note, /Gone kurulu değil/);
+
+  await setLevel({ engine: "fake", model: "m" });
+  const fb = await add("with fallback");
+  await waitFor("fallback → review", async () => (await task(fb)).status === "review", 30_000);
+  assert.equal((await read(st => st.runs.list({ kind: "worker", taskId: fb }))).at(-1)!.engine, "fake");
+  assert.equal(await read(st => st.runs.attempts(fb, 0)), 1, "only the fallback's run counts");
   groups++;
 }
 

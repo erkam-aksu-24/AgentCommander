@@ -19,6 +19,7 @@ export default {
     unknownSkill: "Unknown skill: {name}. Pick one from the list.",
     skillLimit: "A task can have at most 12 skills. Use team skills for larger sets.",
   },
+  gate: { running: "Checking: {command}", passed: "Automatic checks passed", failed: "Check failed: {command}", error: "Checks could not run" },
   cardState: {
     waiting: "Waiting",
     queued: "Queued",

@@ -48,7 +48,9 @@ export default {
     uploadTypes: "Supported files: .md .txt .pdf .json .yaml .csv (name: letters, digits, spaces, . _ - ( ))",
     fileEmpty: "The file is empty.",
     fileTooBig: "The file is larger than 25 MB.",
-    planStartFailed: "Could not start the plan."
+    planStartFailed: "Could not start the plan.",
+    gateInvalid: "Invalid check commands: at most {max} commands, each on one line and at most {len} characters.",
+    gateEmpty: "Write at least one command to turn the checks on."
   },
   engines: {
     toolMissing: "Tool is not installed",

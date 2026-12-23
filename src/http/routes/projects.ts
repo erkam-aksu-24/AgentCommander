@@ -11,6 +11,7 @@ import { ensureBridge } from "../../teams.js";
 import { projectFile } from "../../chat.js";
 import { addProject } from "../projectreg.js";
 import { read } from "../../db/tx.js";
+import { GATE_COMMAND_MAX, GATE_MAX_COMMANDS, parseGateCommands, suggestGate } from "../../gate.js";
 import { t } from "../../i18n/index.js";
 
 const ProjectBody = z.object({
@@ -23,6 +24,12 @@ const ProjectBriefBody = z.object({
   name: f.text(60),
   brief: f.any(),
   conventions: f.any()
+});
+
+const ProjectGateBody = z.object({
+  name: f.text(60),
+  enabled: f.flag(),
+  commands: f.any()
 });
 
 const ProjectDeleteBody = z.object({
@@ -115,6 +122,27 @@ projectsRoutes.post("/api/project/brief", async c => {
     if (!p) return false;
     if (typeof b.brief === "string") { const v = trimText(b.brief, 8000); if (v) p.brief = v; else delete p.brief; }
     if (typeof b.conventions === "string") { const v = trimText(b.conventions, 4000); if (v) p.conventions = v; else delete p.conventions; }
+    st.projects.put(b.name, p);
+    return true;
+  });
+  return ok ? json(c, 200, { ok: true }) : json(c, 404, { error: "project not found" });
+});
+
+projectsRoutes.get("/api/project/gate/suggest", async c => {
+  const name = c.req.query("name") ?? "";
+  const p = await read(st => st.projects.get(name));
+  return p ? json(c, 200, { commands: await suggestGate(p.path) }) : json(c, 404, { error: "project not found" });
+});
+
+projectsRoutes.post("/api/project/gate", async c => {
+  const b = await readJson(c, ProjectGateBody);
+  const commands = parseGateCommands(b.commands);
+  if (!commands) return bad(c, t("http.projects.gateInvalid", { max: GATE_MAX_COMMANDS, len: GATE_COMMAND_MAX }));
+  if (b.enabled && !commands.length) return bad(c, t("http.projects.gateEmpty"));
+  const ok = await act(st => {
+    const p = st.projects.get(b.name);
+    if (!p) return false;
+    if (commands.length) p.gate = { enabled: b.enabled, commands }; else delete p.gate;
     st.projects.put(b.name, p);
     return true;
   });

@@ -1,29 +1,34 @@
 /**
  * Workers: claim the next eligible todo task, prepare its working folder (project folder or a fresh git worktree), run the engine
  * headlessly and move the task on (review / todo for a retry or a fallback / blocked). After a successful run in a worktree, what the
- * worker left uncommitted is committed onto the task branch (commitWorkerChanges) so the merge check can verify it.
+ * worker left uncommitted is committed onto the task branch (commitWorkerChanges) so the merge check can verify it. If the project has
+ * automatic checks (gate.ts), they run then, inside the same run: a failed command sends the task back like any failed attempt.
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { COLLAB_DIR, type State, type Task } from "../store.js";
+import { COLLAB_DIR, type RunGate, type State, type Task } from "../store.js";
 import { addMessage } from "../chat.js";
 import { read, write } from "../db/tx.js";
 import { knownModels, type Route } from "../models.js";
 import { classifyFailure, clearExhausted, failKindLabel, planFailover, routeTask } from "../failover.js";
 import { RUN_TIMEOUT_S, getEngine, type Spawned } from "../engines/index.js";
+import { engineStatus } from "../engines/status.js";
+import { OUTPUT_CAP } from "../engines/spawn.js";
+import { gateActive, gateRetryNote, runGate } from "../gate.js";
 import { workerPrompt, type BridgeCtx, type WorkerTeamCtx } from "../prompts.js";
 import { loadWorkerSkills, skillDir } from "../skills.js";
 import { peersOf, bridgeOwner, readBridge, channelSince, teamWaiting } from "../teams.js";
 import { prepareContext7Files } from "../context7.js";
 import { prepareAgySettings, neutralCwd } from "../sandbox.js";
 import { killTree } from "../proctree.js";
-import { commitWorkerChanges } from "../worktrees.js";
+import { commitWorkerChanges, isCleanWorktree, resetWorktree } from "../worktrees.js";
 import { MAX_ATTEMPTS, PERMISSION_RE, PRIORITY_RANK, collabEnv, git, liveFlush, timeoutText, workerLabel } from "./common.js";
 import { spawnEngine } from "./spawn.js";
 import { handles, type Handle } from "./state.js";
 import { t } from "../i18n/index.js";
 
-async function prepareWorkdir(s: Pick<State, "projects" | "settings">, task: Task, runId: number, label: string): Promise<{ workdir: string; branch?: string; base?: string }> {
+/** `resume`: branch of an earlier attempt to continue from (if it still exists) instead of the project's HEAD. */
+async function prepareWorkdir(s: Pick<State, "projects" | "settings">, task: Task, runId: number, label: string, resume?: string): Promise<{ workdir: string; branch?: string; base?: string; resumed?: boolean }> {
   const proj = s.projects[task.project ?? ""];
   if (!proj) {
     const dir = path.join(COLLAB_DIR, "work", "scratch");
@@ -35,9 +40,13 @@ async function prepareWorkdir(s: Pick<State, "projects" | "settings">, task: Tas
     const branch = `collab/${base}`.replace(/[^\w/.-]/g, "-");
     const dir = path.join(COLLAB_DIR, "worktrees", base.replace(/[^\w.-]/g, "-"));
     await fs.mkdir(path.dirname(dir), { recursive: true });
-    const baseCommit = (await git(proj.path, ["rev-parse", "HEAD"])).trim();
-    await git(proj.path, ["worktree", "add", "-b", branch, dir]);
-    return { workdir: dir, branch, base: baseCommit };
+    // the base stays the commit the earlier attempt started from, so the changes view shows the task's whole work
+    const tip = resume ? (await git(proj.path, ["rev-parse", "--verify", "-q", `refs/heads/${resume}`]).catch(() => "")).trim() : "";
+    const fork = tip ? (await git(proj.path, ["merge-base", "HEAD", tip]).catch(() => "")).trim() : "";
+    const resumed = !!fork && fork !== tip; // a branch without commits of its own has nothing to continue
+    const baseCommit = resumed ? fork : (await git(proj.path, ["rev-parse", "HEAD"])).trim();
+    await git(proj.path, ["worktree", "add", "-b", branch, dir, ...(resumed ? [tip] : [])]);
+    return { workdir: dir, branch, base: baseCommit, resumed };
   }
   return { workdir: proj.path };
 }
@@ -49,17 +58,23 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
     projects: st.projects.all(),
     teams: st.teams.all(),
     skills: st.skills.all(),
-    notes: st.notes.all()
+    notes: st.notes.all(),
+    // newest attempt whose checks finished: if they failed, this run continues from its work
+    checked: st.runs.list({ kind: "worker", taskId }).filter(r => r.id < runId && r.gate && r.gate.status !== "running").at(-1)
   }));
   if (!s0.task) { // deleted between the claim and the start
     await write(label, "worker", st => { st.runs.update(runId, { status: "error", endedAt: new Date().toISOString(), output: t("dispatch.worker.taskDeleted"), stopped: true }); }).catch(() => undefined);
     return;
   }
   const task = s0.task;
+  const failedCheck = s0.checked?.gate?.status === "failed" ? s0.checked : undefined;
   let finished = false;
+  let gate: RunGate | undefined;
+  let gateOut = "";
   let flush: NodeJS.Timeout | undefined;
   let sp: Spawned | undefined;
   const chanBefore: { peer: string; size: number }[] = []; // CHANNEL.md sizes when the worker started, to announce what it wrote
+  const readOut = () => (sp?.read() ?? "") + gateOut;
   /** taskStatus "retry": a failed attempt that may be retried → todo, or blocked once MAX_ATTEMPTS attempts have failed. */
   const finish = async (status: "ok" | "error", note: string, taskStatus: "review" | "blocked" | "todo" | "retry", branch?: string, stopped?: boolean) => {
     if (finished) return;
@@ -67,14 +82,14 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
     if (flush) clearInterval(flush);
     const orphan = handles.get(runId)?.orphan === true;
     handles.delete(runId);
-    const out = sp?.read() ?? "";
+    const out = readOut();
     for (const c of chanBefore) { // team messages the worker appended → show them in the dashboard feed
       const added = await channelSince(task.team ?? "", c.peer, c.size).catch(() => "");
       if (added) await write("dispatcher", "system", st => { addMessage(st, { from: "dispatcher", to: "all", text: t("chat.teamChannel", { team: task.team ?? "undefined", peer: c.peer, text: added.slice(0, 700) }), ...(task.project ? { project: task.project } : {}) }); }).catch(() => undefined);
     }
     await write(label, "worker", st => {
       const now = new Date().toISOString();
-      st.runs.update(runId, { status, endedAt: now, output: out, pid: undefined, ...(stopped ? { stopped: true } : {}) });
+      st.runs.update(runId, { status, endedAt: now, output: out, pid: undefined, ...(gate ? { gate } : {}), ...(stopped ? { stopped: true } : {}) });
       const tk = orphan ? undefined : st.tasks.get(taskId);
       if (tk) {
         let next: "review" | "blocked" | "todo" = taskStatus === "retry" ? "todo" : taskStatus;
@@ -90,7 +105,7 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
     });
   };
   try {
-    const { workdir, branch, base } = await prepareWorkdir(s0, task, runId, label);
+    const { workdir, branch, base, resumed } = await prepareWorkdir(s0, task, runId, label, failedCheck?.branch);
     await write(label, "worker", st => { st.runs.update(runId, { workdir, ...(branch ? { branch } : {}), ...(base ? { baseCommit: base } : {}) }); });
     const { inline: skills, index } = await loadWorkerSkills(s0, task, route.level);
     const proj = s0.projects[task.project ?? ""];
@@ -122,7 +137,7 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
     const engineLabel = getEngine(route.engine)?.label ?? route.engine;
     sp = spawnEngine(route.engine, {
       model: route.model,
-      prompt: workerPrompt(label, task, workdir, skills, "", proj?.conventions, s0.settings.language, !!ctx7, tc, sbxAgy, s0.notes),
+      prompt: workerPrompt(label, task, workdir, skills, failedCheck ? gateRetryNote(failedCheck.gate!, !!resumed) : "", proj?.conventions, s0.settings.language, !!ctx7, tc, sbxAgy, s0.notes),
       cwd: runCwd,
       permission: s0.settings.permission,
       addDirs: sbxAgy ? [] : [...new Set(dirs)],
@@ -132,19 +147,49 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
     });
     const handle: Handle = { child: sp.child, kind: "worker", taskId, stopped: false };
     handles.set(runId, handle);
-    flush = liveFlush(label, runId, sp);
+    flush = liveFlush(label, runId, { get child() { return handle.child; }, read: readOut });
     const timer = setTimeout(() => { handle.timedOut = true; killTree(sp!.child); }, (RUN_TIMEOUT_S + 30) * 1000);
-    sp.child.on("error", e => { clearTimeout(timer); void finish("error", t("dispatch.startFailed", { engine: engineLabel, error: e.message }), "blocked"); });
+    let startError = false;
+    sp.child.on("error", e => {
+      clearTimeout(timer);
+      startError = true; // "close" follows a failed start: it must not finish the run a second way
+      void (async () => {
+        if (await tryMissing().catch(() => false)) return;
+        await finish("error", t("dispatch.startFailed", { engine: engineLabel, error: e.message }), "blocked");
+      })();
+    });
     /** Quota/login failure with a usable fallback: the run does not count as an attempt and the task goes back to todo for the fallback. */
-    const tryFailover = async (out: string, summary: string): Promise<boolean> => {
-      const plan = planFailover(route, out, s0.settings, await knownModels().catch(() => ({})));
+    const tryFailover = async (out: string, summary: string, kind = classifyFailure(out)): Promise<boolean> => {
+      const plan = planFailover(route, out, s0.settings, await knownModels().catch(() => ({})), Date.now(), kind);
       if (!plan) return false;
       const nextLabel = getEngine(plan.next.engine)?.label ?? plan.next.engine;
       await finish("error", t("dispatch.worker.failover", { engine: engineLabel, model: route.model, kind: failKindLabel(plan.kind), level: route.level, nextEngine: nextLabel, nextModel: plan.next.model, summary }), "todo", branch, true);
       return true;
     };
+    /** The engine is not installed: use the level's fallback, or stop with a message that says what to do. */
+    const tryMissing = async (): Promise<boolean> => {
+      if ((await engineStatus(route.engine, true)).state !== "missing") return false;
+      const text = t("dispatch.worker.engineMissing", { engine: engineLabel, level: route.level });
+      if (!(await tryFailover("", text, "missing"))) await finish("error", text, "blocked", branch, true);
+      return true;
+    };
+    /** The project's automatic checks. undefined = none; null = stopped by the user. */
+    const check = async (committed: boolean): Promise<RunGate | null | undefined> => {
+      const cfg = (await read(st => st.projects.get(task.project ?? "")))?.gate; // read now: the user may have changed it meanwhile
+      if (!gateActive(cfg)) return undefined;
+      const tidy = committed && (await isCleanWorktree(workdir));
+      const result = await runGate(workdir, cfg.commands, {
+        onChild: child => { handle.child = child; if (handle.stopped) killTree(child); },
+        onOutput: text => { gateOut = (gateOut + text).slice(-OUTPUT_CAP); },
+        onProgress: g => { void write(label, "worker", st => { if (!finished) st.runs.update(runId, { gate: g }); }).catch(() => undefined); },
+        stopped: () => handle.stopped
+      });
+      if (tidy) await resetWorktree(workdir);
+      return result;
+    };
     sp.child.on("close", code => {
       clearTimeout(timer);
+      if (startError) return;
       if (handle.stopped) return void finish("error", t("dispatch.worker.stopped"), "todo", branch, true);
       const out = sp!.read().trim();
       const summary = out.slice(-1500) || t("dispatch.worker.noOutput");
@@ -158,11 +203,22 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
           // workers are not told to commit: commit what they left on the task branch before the task goes to review
           const commit = branch ? await commitWorkerChanges(workdir, `#${task.id}: ${task.title.slice(0, 200)}`).catch(e => ({ error: (e as Error).message })) : null;
           const commitNote = !commit ? "" : "sha" in commit ? "\n" + t("dispatch.worker.committed", { sha: commit.sha }) : "\n" + t("dispatch.worker.commitFailed", { error: commit.error });
-          await finish("ok", `${t("dispatch.worker.done", { engine: engineLabel, model: route.model, why: route.why })}\n${summary}${empty}${commitNote}`, "review", branch);
-        })();
+          const result = await check(!!branch && !(commit && "error" in commit));
+          if (result === null) return finish("error", t("dispatch.worker.stopped"), "todo", branch, true);
+          gate = result;
+          if (gate?.status === "failed") {
+            const why = t(gate.timedOut ? "dispatch.gate.timedOut" : "dispatch.gate.failed", { command: gate.command ?? "" });
+            return finish("error", `${why}\n${(gate.output ?? "").slice(-1500)}\n\n${summary}${commitNote}`, "retry", branch);
+          }
+          const gateNote = !gate ? "" : "\n" + (gate.status === "passed"
+            ? t("dispatch.gate.passed", { commands: gate.steps.filter(s => s.ok).map(s => `${s.command} (${Math.round(s.ms / 1000)} s)`).join(", ") })
+            : t("dispatch.gate.error", { command: gate.command ?? "", output: (gate.output ?? "").slice(-800) }));
+          await finish("ok", `${t("dispatch.worker.done", { engine: engineLabel, model: route.model, why: route.why })}\n${summary}${empty}${commitNote}${gateNote}`, "review", branch);
+        })().catch(e => finish("error", t("dispatch.prepError", { error: (e as Error).message }), "blocked", branch));
       } else {
         void (async () => {
           if (await tryFailover(out, summary).catch(() => false)) return;
+          if (classifyFailure(out) === null && await tryMissing().catch(() => false)) return; // e.g. a Windows .cmd shim: the shell starts, the tool is not there
           const hint = /login|log in|sign in|auth|quota|429|rate limit|permission/i.test(out) ? "\n" + t("dispatch.worker.loginHint", { engine: engineLabel }) : "";
           // quota/login without a fallback, or a refused permission: retrying the same route cannot help → blocked at once
           const fatal = classifyFailure(out) !== null || PERMISSION_RE.test(out.slice(-3000));

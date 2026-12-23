@@ -193,7 +193,7 @@ it("settings missing in the database read as defaults", async dir => {
 it("a version 1 database is upgraded in place: messages are kept and cards are stored", async dir => {
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "fresh");
   const db = new DatabaseSync(path.join(dir, "state.db"));
-  db.exec("ALTER TABLE messages DROP COLUMN card; ALTER TABLE tasks DROP COLUMN needs_approval; PRAGMA user_version = 1;");
+  db.exec("ALTER TABLE messages DROP COLUMN card; ALTER TABLE tasks DROP COLUMN needs_approval; ALTER TABLE projects DROP COLUMN gate; ALTER TABLE runs DROP COLUMN gate; PRAGMA user_version = 1;");
   db.exec(`INSERT INTO messages (id, "from", "to", text, at) VALUES (1, 'you', 'manager', 'eski', '${T0}'); INSERT OR REPLACE INTO meta (key, value) VALUES ('nextMessageId', '2');`);
   db.close();
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "ready");
@@ -216,7 +216,7 @@ it("a version 1 database is upgraded in place: messages are kept and cards are s
 it("a version 2 database is upgraded in place: tasks are kept and needsApproval is stored", async dir => {
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "fresh");
   const db = new DatabaseSync(path.join(dir, "state.db"));
-  db.exec("ALTER TABLE tasks DROP COLUMN needs_approval; PRAGMA user_version = 2;");
+  db.exec("ALTER TABLE tasks DROP COLUMN needs_approval; ALTER TABLE projects DROP COLUMN gate; ALTER TABLE runs DROP COLUMN gate; PRAGMA user_version = 2;");
   db.exec(`INSERT INTO tasks (id, title, description, status, created_by, created_at, updated_at) VALUES (1, 'eski', '', 'todo', 'you', '${T0}', '${T0}'); INSERT OR REPLACE INTO meta (key, value) VALUES ('nextTaskId', '2');`);
   db.close();
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "ready");
@@ -229,8 +229,34 @@ it("a version 2 database is upgraded in place: tasks are kept and needsApproval 
     });
   } finally { b.close(); }
   const check = new DatabaseSync(path.join(dir, "state.db"));
-  assert.equal((check.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 3);
+  assert.equal((check.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, SCHEMA_VERSION);
   check.close();
+});
+
+it("a version 3 database is upgraded in place: projects are kept, gate settings and results are stored", async dir => {
+  assert.equal(await migrateIfNeeded(dir, "dashboard"), "fresh");
+  const db = new DatabaseSync(path.join(dir, "state.db"));
+  db.exec("ALTER TABLE projects DROP COLUMN gate; ALTER TABLE runs DROP COLUMN gate; PRAGMA user_version = 3;");
+  db.exec("INSERT INTO projects (name, path, git) VALUES ('eski', '/x', 1);");
+  db.close();
+  assert.equal(await migrateIfNeeded(dir, "dashboard"), "ready");
+  const b = openSql(dir);
+  try {
+    const gate = { enabled: true, commands: ["npm test"] };
+    const failed = { status: "failed" as const, command: "npm test", output: "x", steps: [{ command: "npm test", ok: false, ms: 5 }] };
+    const id = await b.write("t", undefined, st => {
+      assert.equal("gate" in st.projects.get("eski")!, false, "off for existing projects");
+      st.projects.put("eski", { ...st.projects.get("eski")!, gate });
+      const r = st.runs.insert({ taskId: 1, agent: "w", model: "m", startedAt: T0, status: "running", workdir: "", output: "" });
+      st.runs.update(r.id, { gate: failed });
+      st.runs.update(r.id, { status: "error" }); // an unrelated patch keeps the result
+      return r.id;
+    });
+    await b.read(st => {
+      assert.deepEqual(st.projects.get("eski")!.gate, gate);
+      assert.deepEqual(st.runs.get(id)!.gate, failed);
+    });
+  } finally { b.close(); }
 });
 
 it("newer user_version is refused", async dir => {

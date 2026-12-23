@@ -102,6 +102,20 @@ export function taskRoute(s: ApiState, t: Task): { engine: string; model: string
   return slot ? { engine: slot.engine, model: slot.model } : null;
 }
 
+/** Automatic checks of the task's newest worker run, for its card. A "running" result counts only while the run is alive. */
+export function taskGate(s: ApiState, t: Task): { cls: "run" | "ok" | "bad" | "warn"; label: string } | null {
+  const run = s.runs.filter(r => r.taskId === t.id && r.kind === "worker").reduce<Run | undefined>((a, r) => (!a || r.id > a.id ? r : a), undefined);
+  const g = run?.gate;
+  if (!run || !g) return null;
+  const command = g.command ?? "";
+  switch (g.status) {
+    case "running": return liveRun(s, run) ? { cls: "run", label: tr("board.gate.running", { command }) } : null;
+    case "passed": return { cls: "ok", label: tr("board.gate.passed") };
+    case "failed": return { cls: "bad", label: tr("board.gate.failed", { command }) };
+    default: return { cls: "warn", label: tr("board.gate.error") };
+  }
+}
+
 export type CardState = { cls: "wait" | "queue" | "run" | "review" | "blocked" | "done"; label: string };
 
 /** Footer status of a board card: waiting tasks are "Bekliyor", other todo ones "Sırada". */

@@ -43,6 +43,16 @@ export default {
     saveRules: "Save rules",
     rulesHint: "Binding: if a rule conflicts with the task text, the rule wins; the manager agent checks it during review too.",
   },
+  gate: {
+    title: "Automatic checks",
+    enable: "Run these commands whenever a task finishes",
+    placeholder: "One command per line, e.g.\nnpm run lint\nnpm test",
+    save: "Save checks",
+    suggest: "Suggest commands",
+    noSuggestion: "No lint, typecheck, build or test script found in package.json. Type the commands yourself.",
+    hint: "If they pass, the task goes to review; if not, it is retried with the error (at most 3 attempts). Dependencies are installed first when node_modules is missing.",
+    risk: "Caution: these commands run code the agent wrote, outside the sandbox and with your own user rights. Turn this on only for projects you trust.",
+  },
   files: {
     title: "2 · Requirement files",
     drop: "Drop PDF / MD requirement files here or pick them",

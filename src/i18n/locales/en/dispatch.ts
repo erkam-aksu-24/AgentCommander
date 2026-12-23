@@ -22,7 +22,8 @@ export default {
   },
   failKind: {
     quota: "quota/limit reached",
-    auth: "not logged in"
+    auth: "not logged in",
+    missing: "not installed"
   },
   recovery: {
     runOutput: "\n[panel restarted]",
@@ -36,6 +37,7 @@ export default {
     attempt: "Attempt {n}/{max}; the task will be retried.",
     branch: "(git branch: {branch})",
     failover: "{engine} ({model}): {kind}. Switching to the level {level} fallback engine → {nextEngine}: {nextModel}. This run does not count as an attempt.\n{summary}",
+    engineMissing: "{engine} is not installed. Install it, or pick an installed engine or fallback for level {level} on the Models tab.",
     stopped: "Stopped (user); will be retried from where it left off.",
     noOutput: "(no output)",
     permissionPrompt: "This task asked for permission to run commands, but the permission mode does not allow it ({permission}). Set Models > Permission mode to \"Sandbox\" or reduce the task to file editing.\n{summary}",
@@ -46,6 +48,12 @@ export default {
     loginHint: "Hint: the {engine} login or quota may be a problem; under Models > Difficulty → agent, pick a fallback from another provider for this level.",
     exitCode: "Exit code {code} ({engine}: {model}).",
     started: "Started (level {level} → {engine}: {model} — {why})"
+  },
+  gate: {
+    passed: "Automatic checks passed: {commands}.",
+    failed: "Automatic checks failed: `{command}` returned an error.",
+    timedOut: "Automatic checks failed: `{command}` did not finish in time and was stopped.",
+    error: "Warning: the automatic checks could not run, so the result is not verified. Installing dependencies failed: `{command}`\n{output}"
   },
   plan: {
     managerBusy: "The manager agent is busy with another job; wait for it to finish.",

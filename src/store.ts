@@ -140,12 +140,28 @@ export interface Interview {
   draft?: InterviewDraft; error?: string; runId?: number; finishRequested?: boolean;
   startedAt: string; updatedAt: string;
 }
+/** Commands run in a finished task's folder before its review (see gate.ts). Off unless the user turns it on for the project. */
+export interface ProjectGate { enabled: boolean; commands: string[] }
+/**
+ * Result of a worker run's checks. failed = a command failed (the worker's work is not good yet); error = the checks could not run
+ * (dependency install failed), so nothing was verified and the worker is not blamed.
+ */
+export interface RunGate {
+  status: "running" | "passed" | "failed" | "error";
+  /** The command running now, or the one that failed. */
+  command?: string;
+  timedOut?: boolean;
+  /** End of the failed command's output. */
+  output?: string;
+  steps: { command: string; ok: boolean; ms: number }[];
+}
 export interface Project {
   name: string; path: string; git: boolean;
   /** What the user wants, in their own words; given to the manager when planning. */
   brief?: string;
   /** Binding rules for every agent on this project (naming, language, style…). Injected into plan, review and worker prompts. */
   conventions?: string;
+  gate?: ProjectGate;
   planStatus?: "idle" | "planning" | "ready" | "error"; plannedAt?: string; planNote?: string;
   /** Chat messages with an id below this are not shown to the manager in this project's chat (set by /temizle and after /compact). */
   chatFrom?: number;
@@ -160,6 +176,8 @@ export interface Run {
   stopped?: boolean;
   /** The commit the run's git worktree was created from: lets the dashboard show exactly what this run changed, even after a merge. */
   baseCommit?: string;
+  /** Automatic checks of this worker run (Project.gate). */
+  gate?: RunGate;
 }
 export interface Note { content: string; updatedBy: string; updatedAt: string }
 export interface FileLock { owner: string; reason: string; acquiredAt: string; expiresAt: number }

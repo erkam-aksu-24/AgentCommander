@@ -85,6 +85,21 @@ export async function commitWorkerChanges(dir: string, message: string): Promise
   return { sha: sha.stdout.trim() };
 }
 
+/** True when the folder is a worktree the dispatcher made and it has nothing uncommitted. */
+export async function isCleanWorktree(dir: string): Promise<boolean> {
+  return isManagedWorktree(dir) && (await isDirty(dir)) === false;
+}
+
+/**
+ * Drops what the automatic checks left behind (reports, a touched lockfile), so the merge check does not take it for lost work.
+ * Only for a worktree that was clean before the checks; ignored files (node_modules, dist) stay.
+ */
+export async function resetWorktree(dir: string): Promise<void> {
+  if (!isManagedWorktree(dir)) return;
+  await gitRun(dir, ["reset", "--hard", "-q"]);
+  await gitRun(dir, ["clean", "-fdq"]);
+}
+
 async function removeWorktree(repo: string, dir: string): Promise<boolean> {
   if (!isManagedWorktree(dir) || norm(dir) === norm(repo)) return false;
   const r = await gitRun(repo, ["worktree", "remove", "--force", dir]);

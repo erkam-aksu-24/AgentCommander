@@ -8,6 +8,7 @@ import { COLLAB_DIR, type Project, type Task, type Team } from "../store.js";
 import { addMessage } from "../chat.js";
 import { read, write } from "../db/tx.js";
 import { reviewPrompt, triagePrompt } from "../prompts.js";
+import { gateReviewNote } from "../gate.js";
 import { loadSkillsForManager } from "../skills.js";
 import { humanNotes, insertManagerRun, memoryNote } from "./common.js";
 import { afterManagerGit } from "./housekeeping.js";
@@ -49,7 +50,9 @@ async function maybeStartReviewWithSlot(handOff: () => () => void) {
     if (!eligible.length) return null;
     const projects = st.projects.all();
     const { proj, tasks } = projectBatch(eligible, projects, 8);
+    const checks = Object.fromEntries(tasks.map(t => [t.id, gateReviewNote(st.runs.list({ kind: "worker", taskId: t.id }).at(-1)?.gate)]));
     return {
+      checks,
       settings,
       proj,
       tasks,
@@ -69,7 +72,7 @@ async function maybeStartReviewWithSlot(handOff: () => () => void) {
   const run = await write("manager", "manager", st => insertManagerRun(st, { kind: "review", taskId: tasks[0]!.id, project: proj, workdir: cwd }));
   const ids = tasks.map(t => t.id);
   const scope = batchScope(proj, tasks, projects, teams);
-  const prompt = await buildOrFail(run.id, async () => reviewPrompt(tasks, settings, scope.projects, notes, await loadSkillsForManager(snap), scope.teams, memory));
+  const prompt = await buildOrFail(run.id, async () => reviewPrompt(tasks, settings, scope.projects, notes, await loadSkillsForManager(snap), scope.teams, memory, snap.checks));
   void executeManager("review", prompt, run.id, cwd, [...dirs.filter(d => d !== cwd), ...(Object.keys(scope.teams).length ? [path.join(COLLAB_DIR, "bridges")] : [])], run.manager, settings.managerCommands, async () => {
     const after = await read(st => new Map(ids.map(id => [id, st.tasks.get(id)] as const)));
     for (const id of ids) if (after.get(id)?.status === "review") reviewAttempts.set(id, (reviewAttempts.get(id) ?? 0) + 1);

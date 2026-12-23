@@ -54,11 +54,11 @@ const DEFAULT_PORT: Record<Framework, number> = {
 
 const exists = async (p: string) => { try { await fs.stat(p); return true; } catch { return false; } };
 
-async function readPkg(dir: string): Promise<{ scripts?: Record<string, string>; dependencies?: Record<string, string>; devDependencies?: Record<string, string> } | null> {
+export async function readPkg(dir: string): Promise<{ scripts?: Record<string, string>; dependencies?: Record<string, string>; devDependencies?: Record<string, string> } | null> {
   try { return JSON.parse((await fs.readFile(path.join(dir, "package.json"), "utf8")).replace(/^\uFEFF/, "")); } catch { return null; }
 }
 
-async function detectPm(dir: string): Promise<PackageManager> {
+export async function detectPm(dir: string): Promise<PackageManager> {
   if (await exists(path.join(dir, "pnpm-lock.yaml"))) return "pnpm";
   if (await exists(path.join(dir, "yarn.lock"))) return "yarn";
   if ((await exists(path.join(dir, "bun.lockb"))) || (await exists(path.join(dir, "bun.lock")))) return "bun";

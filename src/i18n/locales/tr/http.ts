@@ -47,7 +47,9 @@ export default {
     uploadTypes: "Desteklenen dosyalar: .md .txt .pdf .json .yaml .csv (ad: harf, rakam, boşluk, . _ - ( ))",
     fileEmpty: "Dosya boş.",
     fileTooBig: "Dosya 25 MB'dan büyük.",
-    planStartFailed: "Plan başlatılamadı."
+    planStartFailed: "Plan başlatılamadı.",
+    gateInvalid: "Kontrol komutları geçersiz: en fazla {max} komut, her biri tek satır ve en fazla {len} karakter.",
+    gateEmpty: "Kontrolü açmak için en az bir komut yazın."
   },
   engines: {
     toolMissing: "Araç kurulu değil",
