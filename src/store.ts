@@ -59,6 +59,8 @@ export interface Settings {
   uiLanguage: "tr" | "en";
   /** Command prefixes the manager may run while reviewing (e.g. dotnet, npm). Each becomes Bash(<cmd>:*). */
   managerCommands: string[];
+  /** Task folders untouched for this many days are removed, their branches stay (see cleanup.ts). Unset = never. */
+  cleanupDays?: number;
   /** Command prefixes workers may run in "sandbox" mode on engines without a sandbox of their own (see commands.ts). Unset = none. */
   workerCommands?: string[];
   /** User's own soft cap: runs per day per engine id. The usage view warns near and at the cap (see usage.ts). Not the provider's real quota. */

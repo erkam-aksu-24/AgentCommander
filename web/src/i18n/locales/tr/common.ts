@@ -4,6 +4,7 @@ import type { Tree } from "../../core";
 export default {
   ok: "Tamam",
   cancel: "İptal",
+  saved: "Kaydedildi",
   dismiss: "Vazgeç",
   close: "Kapat",
   send: "Gönder",

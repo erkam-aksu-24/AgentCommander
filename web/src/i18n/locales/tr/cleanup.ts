@@ -1,0 +1,35 @@
+import type { Tree } from "../../core";
+
+/** Settings page: branches and folders that finished tasks left behind. */
+export default {
+  title: "Temizlik",
+  about: "Engellenen, silinen ya da birleştirilmeden biten görevlerin dalları ve çalışma klasörleri. Açık ya da incelemedeki görevlerin işi burada listelenmez.",
+  summary: { other: "{count} dal, {folders} klasör" },
+  empty: "Temizlenecek bir şey yok.",
+  loadFailed: "Liste alınamadı. Sayfayı yenileyip tekrar deneyin.",
+  limit: "Eski klasörleri otomatik sil",
+  limitOff: "Kapalı",
+  limitDays: { other: "{count} gün dokunulmazsa" },
+  limitHint: "Yalnızca klasör silinir, dal ve içindeki iş kalır; kaydedilmemiş değişiklikler önce dala commit edilir. Git'in yok saydığı dosyalar (node_modules, .env gibi) klasörle birlikte gider.",
+  all: "Tümünü seç",
+  removeFolder: "Klasörleri sil",
+  removeBranch: "Dallarıyla birlikte sil",
+  confirmTitle: "Dallar silinsin mi?",
+  confirm: { other: "{count} dal silinecek. Projeye birleştirilmemiş {commits} commit projede görünmez olur." },
+  confirmDirty: { other: "{count} klasörde kaydedilmemiş değişiklik var." },
+  done: { other: "{count} kayıt temizlendi." },
+  partly: "{removed} temizlendi, {failed} yapılamadı.",
+  age: { other: "{count} gün önce" },
+  today: "bugün",
+  commits: { other: "{count} birleştirilmemiş commit" },
+  noCommits: "Birleştirilmemiş iş yok",
+  folder: "Klasör duruyor",
+  folderDirty: "Klasörde kaydedilmemiş değişiklik",
+  reason: {
+    blocked: "Görev engelli",
+    deleted: "Görev silinmiş",
+    replaced: "Eski deneme",
+    unmerged: "Bitti ama birleştirilmemiş",
+    unknown: "Kaydı yok",
+  },
+} satisfies Tree;

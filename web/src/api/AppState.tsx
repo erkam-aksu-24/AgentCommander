@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useVisibleInterval } from "../hooks/useVisibleInterval";
 import { useToast } from "../components/Toast";
+import { t } from "../i18n";
 import { postJson } from "./client";
 import type { ApiState } from "./types";
 
@@ -74,7 +75,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     const r = await postJson(path, body);
     if (!r.ok) { toast(r.error, { tone: "error", detail: r.detail }); return null; }
     await refresh();
-    if (!opts?.quiet) toast("Kaydedildi");
+    if (!opts?.quiet) toast(t("common.saved"));
     return r.data as T;
   }, [refresh, toast]);
 

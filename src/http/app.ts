@@ -10,6 +10,7 @@ import { projectsRoutes } from "./routes/projects.js";
 import { cardsRoutes } from "./routes/cards.js";
 import { liveRoutes } from "./routes/live.js";
 import { reviewRoutes } from "./routes/review.js";
+import { cleanupRoutes } from "./routes/cleanup.js";
 import { enginesRoutes } from "./routes/engines.js";
 import { usageRoutes } from "./routes/usage.js";
 import { notFound, webRoutes } from "./routes/web.js";
@@ -77,6 +78,7 @@ export function createApp(): Hono<Env> {
   app.route("/", systemRoutes);
   app.route("/", tasksRoutes);
   app.route("/", reviewRoutes);
+  app.route("/", cleanupRoutes);
   app.route("/", teamsRoutes);
   app.route("/", skillsRoutes);
   app.route("/", projectsRoutes);

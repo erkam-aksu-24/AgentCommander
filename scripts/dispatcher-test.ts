@@ -18,6 +18,7 @@ const { claudeEngine, setEnginesForTest } = await import("../src/engines/index.j
 const { spawnBuilt } = await import("../src/engines/spawn.js");
 const disp = await import("../src/dispatcher.js");
 const { worktreeAction, sweepWorktrees, abortCollabMerge, isManagedWorktree, worktreesRoot, commitWorkerChanges } = await import("../src/worktrees.js");
+const { listLeftovers, expireFolders } = await import("../src/cleanup.js");
 const { killTree, killStaleRun } = await import("../src/proctree.js");
 
 const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
@@ -218,6 +219,92 @@ await write("test", "system", st => {
   assert.equal(await abortCollabMerge(proj), null);
   assert.equal(gitOk(proj, "rev-parse", "-q", "--verify", "MERGE_HEAD"), true, "user merge untouched");
   git(proj, "merge", "--abort");
+  groups++;
+}
+
+// ---------------------------------------------------------------- 4b. clean-up of leftovers ----
+{
+  const { cleanUp } = await import("../src/dispatcher.js");
+  const DAY = 86_400_000;
+  const old = new Date(Date.now() - 40 * DAY).toISOString();
+  const live = () => false;
+  const mk = async (name: string, status: "blocked" | "done" | "todo" | "review" | null, o: { at?: string; dirty?: boolean; taskId?: number } = {}) => {
+    const wt = path.join(worktreesRoot(), name);
+    const at = o.at ?? new Date().toISOString();
+    const env = { ...process.env, GIT_COMMITTER_DATE: at, GIT_AUTHOR_DATE: at };
+    git(proj, "worktree", "add", "-q", "-b", `collab/${name}`, wt);
+    writeFileSync(path.join(wt, `${name}.txt`), name); git(wt, "add", "-A");
+    execFileSync("git", ["commit", "-q", "-m", name], { cwd: wt, env });
+    if (o.dirty) writeFileSync(path.join(wt, `${name}-wip.txt`), "wip");
+    return write("test", "system", st => {
+      const id = o.taskId ?? st.tasks.insert({ title: name, description: "", status: status ?? "todo", project: "p", assignee: null, createdBy: "t", createdAt: at, updatedAt: at, log: [] }).id;
+      st.runs.insert({ taskId: id, agent: "w", model: "fake:m", engine: "fake", kind: "worker", project: "p", startedAt: at, endedAt: at, status: "ok", workdir: wt, branch: `collab/${name}`, output: "x" });
+      if (!status) st.tasks.delete(id);
+      return id;
+    });
+  };
+  const names = async () => (await listLeftovers(live)).filter(l => l.branch.startsWith("collab/c-")).map(l => l.branch.slice(9) + ":" + l.reason).sort();
+  const find = async (name: string) => (await listLeftovers(live)).find(l => l.branch === `collab/c-${name}`)!;
+  const pick = (l: { project: string; branch: string; head: string }) => ({ project: l.project, branch: l.branch, head: l.head });
+  const branchOk = (name: string) => gitOk(proj, "rev-parse", "--verify", "-q", `refs/heads/collab/c-${name}`);
+  const log = async (id: number) => (await read(st => st.tasks.get(id)))!.log.map(e => e.note).join("\n");
+
+  const first = await mk("c-first", "blocked");
+  await mk("c-blocked", "blocked", { taskId: first, dirty: true });
+  const done = await mk("c-done", "done", { at: old });
+  const aged = await mk("c-aged", "blocked", { at: old, dirty: true });
+  const open = await mk("c-open", "todo", { at: old });
+  await mk("c-review", "review", { at: old });
+  await mk("c-gone", null);
+  git(proj, "branch", "collab/c-foreign"); // no run of ours made it
+  const elsewhere = path.join(dir, "elsewhere"); // another data folder's worktree: never listed
+  git(proj, "worktree", "add", "-q", "-b", "collab/c-elsewhere", elsewhere);
+  assert.deepEqual(await names(), ["aged:blocked", "blocked:blocked", "done:unmerged", "first:replaced", "foreign:unknown", "gone:deleted"], "open and reviewed tasks and foreign worktrees are not listed");
+  assert.deepEqual((await listLeftovers(() => true)).map(l => l.reason).filter(r => r !== "unknown"), [], "nothing of a task with a live run");
+  const b = await find("blocked");
+  assert.equal(b.taskId, first); assert.equal(b.commits, 1); assert.equal(b.dirty, true); assert.ok(b.folder);
+
+  // folder only: the uncommitted work is on the branch, the branch stays
+  assert.deepEqual(await cleanUp([pick(b)], "folder"), { removed: 1, failed: [] });
+  assert.equal(existsSync(b.folder!), false);
+  assert.match(git(proj, "show", "--stat", "collab/c-blocked"), /c-blocked-wip\.txt/);
+  assert.match(await log(first), /Çalışma klasörü silindi/);
+  // the list the user saw is stale now: the branch moved, so it is refused
+  const stale = await cleanUp([pick(b)], "branch");
+  assert.ok(stale !== "busy" && stale.removed === 0 && /bu arada değişti/.test(stale.failed[0]!.error));
+  assert.ok(branchOk("blocked"));
+
+  // with the branch: gone, but the noted commit brings everything back
+  const d = await find("done");
+  assert.deepEqual(await cleanUp([pick(d), pick(await find("gone")), pick(await find("blocked"))], "branch"), { removed: 3, failed: [] });
+  assert.equal(branchOk("done"), false); assert.equal(branchOk("gone"), false); assert.equal(existsSync(d.folder!), false);
+  const undo = /git branch (\S+) ([0-9a-f]{12})/.exec(await log(done))!;
+  git(proj, "branch", undo[1]!, undo[2]!);
+  assert.equal(git(proj, "rev-parse", "collab/c-done"), d.head);
+
+  // a task reopened after the list was made keeps its work
+  const f = await find("first");
+  await write("test", "system", st => { st.tasks.update(first, { status: "todo" }); });
+  const reopened = await cleanUp([pick(f)], "branch");
+  assert.ok(reopened !== "busy" && reopened.removed === 0 && branchOk("first"));
+
+  // age limit: only old folders, never branches, never open tasks
+  assert.equal(await expireFolders(60, live), 0);
+  assert.equal(await expireFolders(30, live), 1);
+  assert.equal(existsSync(path.join(worktreesRoot(), "c-aged")), false);
+  assert.match(git(proj, "show", "--stat", "collab/c-aged"), /c-aged-wip\.txt/);
+  assert.equal(existsSync(path.join(worktreesRoot(), "c-open")), true);
+  assert.match(await log(aged), /Çalışma klasörü silindi/);
+  assert.ok((await read(st => st.messages.query({ from: "dispatcher" }))).some(m => m.text.includes("1 eski görev klasörü silindi")));
+  assert.equal(await expireFolders(30, live), 0, "once");
+
+  // a sweep in progress is waited for
+  const { state } = await import("../src/dispatch/state.js");
+  state.sweeping = true;
+  assert.equal(await cleanUp([pick(await find("aged"))], "branch", 150), "busy");
+  state.sweeping = false;
+  await write("test", "system", st => { st.tasks.update(open, { status: "done" }); }); // leave nothing for the scheduler groups below
+  git(proj, "worktree", "remove", "--force", elsewhere);
   groups++;
 }
 

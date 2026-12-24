@@ -99,6 +99,7 @@ export default {
     managerCannot: "{engine} cannot be the manager agent.",
     managerUnknownModel: "Manager agent: unknown model \"{model}\"",
     parallelRange: "The number of parallel workers must be 0–6 (0 = pause).",
+    cleanupDays: "The age limit must be 0–{max} days (0 = off).",
     workerCommands: {
       form: "Invalid command: \"{command}\". Enter only the program and subcommand (e.g. npm test); quotes, *, && and similar are not allowed.",
       shell: "\"{command}\" cannot be on the list: it can run any command, which is the same as Full access.",

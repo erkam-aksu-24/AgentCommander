@@ -12,5 +12,6 @@ import usage from "./usage";
 import teams from "./teams";
 import skills from "./skills";
 import live from "./live";
+import cleanup from "./cleanup";
 
-export const en = { common, shell, chat, commands, errors, board, projects, interview, models, usage, teams, skills, live };
+export const en = { common, shell, chat, commands, errors, board, projects, interview, models, usage, teams, skills, live, cleanup };
