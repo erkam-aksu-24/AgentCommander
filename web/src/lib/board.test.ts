@@ -111,6 +111,9 @@ describe("board", () => {
     expect(taskRoute(s, task({ level: 3 }))).toEqual({ engine: "codex", model: "gpt-5" });
     expect(taskRoute(s, task({ level: 3, model: "claude:sonnet" }))).toEqual({ engine: "claude", model: "sonnet" });
     expect(taskRoute(s, task({}))).toBeNull();
+    const withProfiles = { ...s, teams: { ui: { name: "ui", profile: "hizli" } }, settings: { ...s.settings, team: { "3": { engine: "codex", model: "gpt-5", profile: "titiz" } }, profiles: { titiz: { name: "titiz", engine: "claude", model: "opus" }, hizli: { name: "hizli", engine: "claude", model: "haiku" } } } } as unknown as typeof s;
+    expect(taskRoute(withProfiles, task({ level: 3 }))).toEqual({ engine: "claude", model: "opus" });
+    expect(taskRoute(withProfiles, task({ level: 3, team: "ui" }))).toEqual({ engine: "claude", model: "haiku" });
   });
 
   it("cardState tells waiting todo tasks from queued ones", () => {

@@ -29,13 +29,30 @@ export type Engine = string;
 export type Permission = "edits" | "sandbox" | "full";
 export interface ModelInfo { id: string; name: string }
 /** Who does the work for a level: a registered engine id ("agy", "claude", "codex", ...) and a model id in that engine's own format (e.g. "opus-high", "gpt-5.5@high"). */
-export interface TeamSlot { engine: Engine; model: string }
+export interface TeamSlot {
+  engine: Engine; model: string;
+  /** Levels only: the agent profile that does this level's work. engine/model above are what the level goes back to without it. */
+  profile?: string;
+}
+/** A named way of working: a level or a team points to it (see profiles.ts). */
+export interface AgentProfile {
+  name: string; description?: string;
+  engine: Engine; model: string;
+  /** Unset = the general permission mode. */
+  permission?: Permission;
+  /** Read like task skills: inline while they fit, the rest on demand. */
+  skills: string[];
+  instructions?: string;
+  createdAt: string;
+}
 export interface Settings {
   team: Record<string, TeamSlot>; // keys "1".."6"
   /** Per level (keys "1".."6"): engine/model that takes over when the level's engine hits its quota/rate limit or is not signed in. null = no fallback. */
   fallback?: Record<string, TeamSlot | null>;
   /** The top agent (headless, on an engine that can manage) that plans projects and reviews finished work. Old saved `{ model }` reads as engine "claude". */
   manager: { engine: Engine; model: string };
+  /** Agent profiles by name. Not to be confused with State.profiles (legacy data). */
+  profiles?: Record<string, AgentProfile>;
   parallel: number; // how many worker runs may run at once
   autoReview: boolean; // start a manager review run when tasks reach `review`
   worktrees: boolean; // run each task of a git project in its own worktree/branch
@@ -128,6 +145,8 @@ export interface Skill {
 /** A group of workers with a shared job (backend, frontend, design…). See teams.ts. */
 export interface Team {
   name: string; description?: string;
+  /** Agent profile of this team's workers; goes before the level's. */
+  profile?: string;
   /** Default project (folder) of this team's tasks. */
   project?: string;
   /** Skills every worker of this team gets: the first ones inline within the prompt budget, the rest as a read-on-demand index. */

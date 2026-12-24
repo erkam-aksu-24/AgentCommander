@@ -324,6 +324,7 @@ projectsRoutes.post("/api/project/interview/apply", async c => {
         ...(t.description ? { description: t.description } : {}),
         ...(t.instructions ? { instructions: t.instructions } : {}),
         project: name,
+        ...(prev?.profile ? { profile: prev.profile } : {}),
         skills: t.skills.map(k => k.name),
         startAfter: t.startAfter,
         talksTo: t.talksTo,

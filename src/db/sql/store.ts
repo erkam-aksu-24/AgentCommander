@@ -240,6 +240,7 @@ function rowToTeam(row: Row): Team {
   if (row.project !== null) out.project = row.project as string;
   if (row.instructions !== null) out.instructions = row.instructions as string;
   if (row.owns_api !== null) out.ownsApi = (row.owns_api as number) !== 0;
+  if (row.profile !== null) out.profile = row.profile as string;
   return out;
 }
 
@@ -386,24 +387,24 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
 
   const teams: Dict<Team> = {
     get(key) {
-      const row = stmt("SELECT name, description, project, skills, instructions, start_after, talks_to, owns_api, created_at FROM teams WHERE name = ?").get(key);
+      const row = stmt("SELECT name, description, project, skills, instructions, start_after, talks_to, owns_api, created_at, profile FROM teams WHERE name = ?").get(key);
       return row ? rowToTeam(row) : undefined;
     },
     all() {
       const out: Record<string, Team> = {};
-      for (const row of stmt("SELECT name, description, project, skills, instructions, start_after, talks_to, owns_api, created_at FROM teams ORDER BY rowid").all()) {
+      for (const row of stmt("SELECT name, description, project, skills, instructions, start_after, talks_to, owns_api, created_at, profile FROM teams ORDER BY rowid").all()) {
         out[row.name as string] = rowToTeam(row);
       }
       return out;
     },
     put(key, v) {
       stmt(
-        `INSERT INTO teams (name, description, project, skills, instructions, start_after, talks_to, owns_api, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO teams (name, description, project, skills, instructions, start_after, talks_to, owns_api, created_at, profile)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(name) DO UPDATE SET
            description = excluded.description, project = excluded.project, skills = excluded.skills,
            instructions = excluded.instructions, start_after = excluded.start_after, talks_to = excluded.talks_to,
-           owns_api = excluded.owns_api, created_at = excluded.created_at`
+           owns_api = excluded.owns_api, created_at = excluded.created_at, profile = excluded.profile`
       ).run(
         key,
         v.description ?? null,
@@ -413,7 +414,8 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
         JSON.stringify(v.startAfter),
         JSON.stringify(v.talksTo),
         v.ownsApi === undefined ? null : v.ownsApi ? 1 : 0,
-        v.createdAt
+        v.createdAt,
+        v.profile ?? null
       );
     },
     delete(key) { return Number(stmt("DELETE FROM teams WHERE name = ?").run(key).changes) > 0; }

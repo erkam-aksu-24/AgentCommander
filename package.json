@@ -24,7 +24,7 @@
     "lint": "eslint --max-warnings 0 src web/src scripts test vitest.config.ts",
     "test:unit:web": "vitest run --project web",
     "test:unit:server": "vitest run --project server",
-    "test:dispatcher": "tsx scripts/dispatcher-test.ts",
+    "test:dispatcher": "tsx scripts/dispatcher-test.ts && tsx scripts/dispatcher-features-test.ts",
     "coverage": "vitest run --coverage"
   },
   "engines": {

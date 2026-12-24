@@ -8,7 +8,8 @@ import { agyPath, fetchModels, parseModels, refreshModels } from "./engines/agy.
 import { CLAUDE_ALIASES, CLAUDE_EFFORTS, CLAUDE_MODELS, claudeLabel, claudePath, splitClaude } from "./engines/claude.js";
 import { getEngine, listEngines } from "./engines/index.js";
 import { MODEL_ID_RE } from "./engines/types.js";
-import { LEVELS, LEVEL_LABELS, type Engine, type ModelInfo, type Settings } from "./store.js";
+import { LEVELS, LEVEL_LABELS, type Engine, type ModelInfo, type Settings, type Team } from "./store.js";
+import { levelSlot, taskProfile } from "./profiles.js";
 import { t } from "./i18n/index.js";
 
 export { MODEL_ID_RE, fetchModels, parseModels, refreshModels };
@@ -46,18 +47,23 @@ export interface Route {
   engine: Engine; model: string; level: number; why: string;
   /** Set when this is the level's fallback slot, run because `fallbackFrom` hit its quota or lost its login (see failover.ts). */
   fallbackFrom?: Engine;
+  /** Agent profile whose instructions, skills and permission apply (see profiles.ts). */
+  profile?: string;
 }
 
-/** Which engine/model runs a task: explicit task.model > team[level] > team[3] > built-in default. */
-export function resolveRoute(task: { model?: string; level?: number }, settings: Settings, known: Record<string, ModelInfo[]>): Route {
+/** Which engine/model runs a task: explicit task.model > profile of its team or level > team[level] > team[3] > built-in default. */
+export function resolveRoute(task: { model?: string; level?: number; team?: string }, settings: Settings, known: Record<string, ModelInfo[]>, teams: Record<string, Pick<Team, "profile">> = {}): Route {
   const level = Math.min(6, Math.max(1, Math.round(task.level ?? 3)));
+  const profile = taskProfile(settings, teams, { team: task.team, level });
+  const by = profile ? { profile: profile.name } : {};
   const q = parseQualified(task.model);
-  if (q && validModel(q.engine, q.model, known)) return { ...q, level, why: t("dispatch.route.taskModel") };
+  if (q && validModel(q.engine, q.model, known)) return { ...q, level, ...by, why: t("dispatch.route.taskModel") };
+  if (profile && validModel(profile.engine, profile.model, known)) return { engine: profile.engine, model: profile.model, level, ...by, why: t("dispatch.route.profile", { level, name: profile.name }) };
   for (const lv of [String(level), "3"]) {
     const slot = settings.team[lv];
-    if (slot && validModel(slot.engine, slot.model, known)) return { engine: slot.engine, model: slot.model, level, why: lv === "3" && level !== 3 ? t("dispatch.route.levelViaDefault", { level }) : t("dispatch.route.level", { level }) };
+    if (slot && validModel(slot.engine, slot.model, known)) return { engine: slot.engine, model: slot.model, level, ...by, why: lv === "3" && level !== 3 ? t("dispatch.route.levelViaDefault", { level }) : t("dispatch.route.level", { level }) };
   }
-  return { engine: "agy", model: "gemini-4-hydrogen-high", level, why: t("dispatch.route.builtIn") };
+  return { engine: "agy", model: "gemini-4-hydrogen-high", level, ...by, why: t("dispatch.route.builtIn") };
 }
 
 const MODEL_SUMMARY_LIMIT = 50;
@@ -67,7 +73,7 @@ const formatModelLine = (engineId: string, m: ModelInfo, label?: string) =>
 
 function usedModelsFor(engineId: string, list: ModelInfo[], settings: Settings): ModelInfo[] {
   const slots = [
-    ...LEVELS.map(l => settings.team[String(l)]).filter(t => t?.engine === engineId).map(t => t!.model),
+    ...LEVELS.map(l => levelSlot(settings, l)).filter(t => t?.engine === engineId).map(t => t!.model),
     ...(settings.manager.engine === engineId ? [settings.manager.model] : [])
   ];
   if (!slots.length) return [];
@@ -117,8 +123,8 @@ export function modelsReport(known: Record<string, ModelInfo[]>, settings: Setti
   return [
     "# Team (difficulty level -> engine / model)",
     ...LEVELS.map(l => {
-      const t = settings.team[String(l)], fb = settings.fallback?.[String(l)];
-      return `- Level ${l} (${LEVEL_LABELS[l]}): ${t ? `${t.engine} / ${t.model}` : "unset"}${fb && fb.engine !== t?.engine ? ` (on quota/login errors: ${fb.engine} / ${fb.model})` : ""}`;
+      const t = levelSlot(settings, l), fb = settings.fallback?.[String(l)];
+      return `- Level ${l} (${LEVEL_LABELS[l]}): ${t ? `${t.engine} / ${t.model}${t.profile ? ` (profile "${t.profile}")` : ""}` : "unset"}${fb && fb.engine !== t?.engine ? ` (on quota/login errors: ${fb.engine} / ${fb.model})` : ""}`;
     }),
     `Manager (you): ${settings.manager.engine} / ${settings.manager.model}. Parallel workers: ${settings.parallel}.`, "",
     `# Models you may name in collab_create_task model= (${total})`,

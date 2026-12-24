@@ -28,6 +28,7 @@ export function TeamCard({ team, onEdit }: { team: Team; onEdit: (team: Team) =>
       {team.instructions ? <p className="tci">{t("teams.card.instructions", { text: team.instructions })}</p> : null}
       <p className="tcm">
         {t("teams.card.meta", { project: team.project || "—", count: tasks.length, done })}
+        {team.profile ? t("teams.card.profile", { name: team.profile }) : ""}
         {team.ownsApi ? t("teams.card.ownsApi") : ""}
         {team.startAfter.length ? " · " + st.label : ""}
       </p>

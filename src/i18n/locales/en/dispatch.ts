@@ -16,6 +16,7 @@ export default {
   route: {
     taskModel: "model specified on the task",
     level: "level {level}",
+    profile: "level {level}, profile \"{name}\"",
     levelViaDefault: "level {level} (fallback: level 3)",
     builtIn: "built-in default",
     fallback: "level {level} fallback ({key}: {kind})"

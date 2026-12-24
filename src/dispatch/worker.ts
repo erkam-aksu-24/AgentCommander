@@ -12,6 +12,7 @@ import { addMessage } from "../chat.js";
 import { budgetStates, overBudget } from "../budget.js";
 import { read, write } from "../db/tx.js";
 import { knownModels, type Route } from "../models.js";
+import { agentProfile } from "../profiles.js";
 import { classifyFailure, clearExhausted, failKindLabel, planFailover, routeTask } from "../failover.js";
 import { RUN_TIMEOUT_S, getEngine, type Spawned } from "../engines/index.js";
 import { engineStatus } from "../engines/status.js";
@@ -78,6 +79,8 @@ async function runWorker(taskId: number, runId: number, route: Route, label: str
     return;
   }
   const task = s0.task;
+  const profile = agentProfile(s0.settings, route.profile);
+  const permission = profile?.permission ?? s0.settings.permission;
   const rework = task.rework;
   // checks that failed before the reviewed work was made are history
   const failedCheck = s0.checked?.gate?.status === "failed" && s0.checked.id > (rework?.runId ?? 0) ? s0.checked : undefined;
@@ -130,7 +133,7 @@ async function runWorker(taskId: number, runId: number, route: Route, label: str
       failedCheck ? gateRetryNote(failedCheck.gate!, !!resumed) : ""
     ].filter(Boolean).join("\n\n");
     await write(label, "worker", st => { st.runs.update(runId, { workdir, ...(branch ? { branch } : {}), ...(base ? { baseCommit: base } : {}) }); });
-    const { inline: skills, index } = await loadWorkerSkills(s0, task, route.level);
+    const { inline: skills, index } = await loadWorkerSkills(s0, task, route.level, undefined, profile?.skills);
     const proj = s0.projects[task.project ?? ""];
     const ctx7 = s0.settings.context7 ? await prepareContext7Files() : undefined;
     const team = task.team ? s0.teams[task.team] : undefined;
@@ -149,22 +152,22 @@ async function runWorker(taskId: number, runId: number, route: Route, label: str
       }
     }
     if (index.length) { dirs.push(skillDir()); sbxRules.push(`read_file(${skillDir()})`); }
-    const tc: WorkerTeamCtx | undefined = team || index.length ? { ...(team ? { team } : {}), index, skillsDir: skillDir(), bridges } : undefined;
+    const tc: WorkerTeamCtx | undefined = profile || team || index.length ? { ...(profile ? { profile } : {}), ...(team ? { team } : {}), index, skillsDir: skillDir(), bridges } : undefined;
     // agy in sandbox mode: neutral cwd + write_file/read_file rules instead of --add-dir (see sandbox.ts for why)
-    const sbxAgy = route.engine === "agy" && s0.settings.permission === "sandbox";
+    const sbxAgy = route.engine === "agy" && permission === "sandbox";
     if (sbxAgy) { sbxRules.unshift(`write_file(${workdir})`); if (proj && proj.path !== workdir) sbxRules.push(`read_file(${proj.path})`); }
     const agySettings = route.engine === "agy"
-      ? await prepareAgySettings({ worker: true, sandbox: sbxAgy, context7: !!ctx7, full: s0.settings.permission === "full", extra: [...(s0.settings.sandboxAllow ?? []), ...sbxRules] })
+      ? await prepareAgySettings({ worker: true, sandbox: sbxAgy, context7: !!ctx7, full: permission === "full", extra: [...(s0.settings.sandboxAllow ?? []), ...sbxRules] })
       : undefined;
     const runCwd = sbxAgy ? await neutralCwd() : workdir;
     const engineLabel = getEngine(route.engine)?.label ?? route.engine;
     // engines with their own sandbox run any command inside it; the others get the user's list of allowed commands
-    const commands = s0.settings.permission === "sandbox" && !getEngine(route.engine)?.permissions.includes("sandbox") ? s0.settings.workerCommands ?? [] : [];
+    const commands = permission === "sandbox" && !getEngine(route.engine)?.permissions.includes("sandbox") ? s0.settings.workerCommands ?? [] : [];
     sp = spawnEngine(route.engine, {
       model: route.model,
       prompt: workerPrompt(label, task, workdir, skills, extra, proj?.conventions, s0.settings.language, !!ctx7, tc, sbxAgy, s0.notes, commands),
       cwd: runCwd,
-      permission: s0.settings.permission,
+      permission,
       addDirs: sbxAgy ? [] : [...new Set(dirs)],
       workerCommands: commands,
       ctx7,
@@ -225,7 +228,7 @@ async function runWorker(taskId: number, runId: number, route: Route, label: str
       const summary = out.slice(-1500) || t("dispatch.worker.noOutput");
       if (handle.timedOut) return void finish("error", `${timeoutText(RUN_TIMEOUT_S + 30)} (${engineLabel}: ${route.model})\n${summary}`, "retry", branch);
       if (code === 0 && /headless mode cannot prompt for/i.test(out)) {
-        void finish("error", t("dispatch.worker.permissionPrompt", { permission: s0.settings.permission, summary }), "blocked", branch);
+        void finish("error", t("dispatch.worker.permissionPrompt", { permission, summary }), "blocked", branch);
       } else if (code === 0) {
         clearExhausted(route);
         const empty = out ? "" : "\n" + t("dispatch.worker.emptyOutput");
@@ -284,7 +287,7 @@ export async function startWorkers(slots: number) {
         .filter(t => t.status === "todo" && !overBudget(budgets, t.project) && !t.needsApproval && depsDone(view, t) && teamWaiting(view, t).length === 0)
         .sort((a, b) => (PRIORITY_RANK[a.priority ?? "medium"]! - PRIORITY_RANK[b.priority ?? "medium"]!) || a.id - b.id)[0];
       if (!pick) return null;
-      const route = routeTask(pick, st.settings.get(), known);
+      const route = routeTask(pick, st.settings.get(), known, Date.now(), view.teams);
       const label = workerLabel(route);
       const now = new Date().toISOString();
       st.tasks.update(pick.id, { assignee: label, status: "in_progress", updatedAt: now });

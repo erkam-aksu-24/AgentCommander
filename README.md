@@ -52,6 +52,7 @@ Sunucuyu durdurmak için sol alttaki dişli simgesi. Günlükler: `%USERPROFILE%
 4. **⏸ Duraklat** (üst çubuk): yeni iş, inceleme ve plan başlamaz. Çalışan iş varsa sorar: *bitsinler* (önerilen) ya da *şimdi durdur* (yarım işler yapılacaklara döner, başarısız deneme sayılmaz). **▶ Devam et** her şeyi kaldığı yerden sürdürür. Durum kaydedilir; pencereyi kapatmak veya sunucuyu yeniden başlatmak duraklamayı bozmaz.
 
 5. **Takımlar** ve **Beceriler** (skill'ler): görevleri adlandırılmış takımlara verebilir, her takıma skill, talimat, başlama sırası ve diğer takımlarla köprü tanımlayabilirsiniz.
+   **Ajan profilleri** aynı sekmededir: motor, model, izin modu, beceri ve talimatı tek bir adda toplar. Profili Modeller sekmesinde bir seviyeye ya da bir takıma atarsınız; takımın profili seviyeninkinden önce gelir. Göreve elle model yazılırsa ya da kota yüzünden yedeğe geçilirse yalnızca motor ve model değişir, profilin talimatı, becerileri ve izin modu geçerli kalır. Profil seçmezseniz seviyeler bugünkü gibi yalnızca modelle çalışır.
 6. **Canlı** sekmesi ve sohbet: çalışan görevlerin çıktısı ve değişiklikleri canlı görünür; statik çıktı önizlenebilir; üst ajanla proje sohbeti yapılır.
 
 Varsayılan eşleme (krediler tek tarafta bitmesin diye karışık): 1→`agy` Hydrogen Low, 2→`agy` Hydrogen Medium, 3→`agy` Hydrogen High,

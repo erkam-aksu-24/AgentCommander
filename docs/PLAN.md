@@ -29,6 +29,8 @@ Her madde uygulamaya geçmeden önce ayrıca ayrıntılı olarak planlanacak; pl
 - **A7 Token ve maliyet:** her çalışmanın bildirilen kullanımı kaydedilir (Claude ve OpenCode token + tahmini tutar, Codex yalnızca
   token, Antigravity yok). Kullanım sekmesinde motor ve proje toplamları; genel ve proje başına günlük bütçe, varsayılan yok.
   Bütçe dolunca kendiliğinden başlayan işler durur, süren işler tamamlanır.
+- **B1 Ajan profilleri:** Takımlar sekmesinde oluşturulur, bir seviyeye ya da takıma atanır (takımınki önce gelir). Profili yalnızca
+  kullanıcı değiştirir, ajanların bunun için aracı yoktur. Alt ajan izni B7 ile gelecek; göreve tek tek profil atama yok.
 
 ## Uygulama sırası
 
@@ -62,7 +64,7 @@ Küçük düzeltmeler:
 
 ## B. Farklılaştırıcı özellikler
 
-### 1. Ajan profilleri
+### 1. Ajan profilleri (yapıldı, alt ajan izni B7'de)
 Takımlar'ın gelişmiş hâli. Bir profil şunları taşır: motor, model, izin modu, skill'ler, talimat, alt ajan izni.
 Seviye tablosu "seviye → model" yerine "seviye → profil" de diyebilir; mevcut model eşlemesi, yalnızca model alanı dolu
 bir profil olarak çalışmaya devam eder (geriye dönük uyum).
