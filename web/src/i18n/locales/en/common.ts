@@ -5,6 +5,7 @@ import type tr from "../tr/common";
 export default {
   ok: "OK",
   cancel: "Cancel",
+  saved: "Saved",
   dismiss: "Dismiss",
   close: "Close",
   send: "Send",

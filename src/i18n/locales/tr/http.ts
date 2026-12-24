@@ -98,6 +98,7 @@ export default {
     managerCannot: "{engine} üst ajan olamaz.",
     managerUnknownModel: "Üst ajan: bilinmeyen model \"{model}\"",
     parallelRange: "Paralel işçi sayısı 0–6 olmalı (0 = duraklat).",
+    cleanupDays: "Yaş sınırı 0–{max} gün olmalı (0 = kapalı).",
     workerCommands: {
       form: "Geçersiz komut: \"{command}\". Yalnızca program ve alt komut yazın (örn. npm test); tırnak, *, && gibi işaretler kullanılamaz.",
       shell: "\"{command}\" listeye eklenemez: içinde her komut çalıştırılabilir, bu da Tam izin demektir.",

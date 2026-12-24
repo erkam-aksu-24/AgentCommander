@@ -15,6 +15,7 @@ export type ApiState = State & {
 };
 export type { ChangedFile } from "../../../src/changes";
 export type { ReviewInfo } from "../../../src/review";
+export type { Leftover } from "../../../src/cleanup";
 
 /** One engine from GET /api/engines: what it is, whether it is ready, and its models. */
 export type EngineView = Omit<EngineInfo, "mcp"> & EngineStatus & { models: ModelInfo[]; managerSetup?: ManagerSetupState };

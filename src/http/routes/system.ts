@@ -5,6 +5,7 @@ import { BUILD_ID, DISPLAY_NAME, HUMAN, VERSION, act, cpuPct, viewer } from "../
 import { COLLAB_DIR, LEVELS, type Engine } from "../../store.js";
 import { abandonTaskRuns, isRunning, managerActive, managerSetupError, startPlan, stopAll, stopRun } from "../../dispatcher.js";
 import { CLAUDE_ALIASES, allQualified, knownModels, parseQualified, validModel } from "../../models.js";
+import { CLEANUP_DAYS_MAX } from "../../cleanup.js";
 import { WORKER_COMMANDS_MAX, parseWorkerCommands } from "../../commands.js";
 import { getEngine } from "../../engines/index.js";
 import { pickFolder } from "../../folderpick.js";
@@ -45,6 +46,7 @@ const SettingsBody = z.object({
   uiLanguage: f.any(),
   managerCommands: f.any(),
   workerCommands: f.any(),
+  cleanupDays: f.any(),
   permission: f.text(10),
   autoReview: f.bool(),
   worktrees: f.bool(),
@@ -378,6 +380,8 @@ systemRoutes.post("/api/settings", async c => {
     if (!Array.isArray(r)) return bad(c, t(`http.system.workerCommands.${r.problem}`, { command: r.command, max: WORKER_COMMANDS_MAX }));
     workerCmds = r;
   }
+  const days = b.cleanupDays === undefined ? undefined : Number(b.cleanupDays);
+  if (days !== undefined && (!Number.isInteger(days) || days < 0 || days > CLEANUP_DAYS_MAX)) return bad(c, t("http.system.cleanupDays", { max: CLEANUP_DAYS_MAX }));
   const permRaw = b.permission, perm = (permRaw === "edits" || permRaw === "sandbox" || permRaw === "full") ? permRaw : undefined;
   if (permRaw && !perm) return bad(c, t("http.system.permissionMode"));
   let limits: Record<string, number> | undefined;
@@ -406,6 +410,7 @@ systemRoutes.post("/api/settings", async c => {
     if (b.managerFigma !== undefined) { if (b.managerFigma) settings.managerFigma = true; else delete settings.managerFigma; }
     if (sbxAllow) { if (sbxAllow.length) settings.sandboxAllow = sbxAllow; else delete settings.sandboxAllow; }
     if (cmds) settings.managerCommands = cmds;
+    if (days !== undefined) { if (days) settings.cleanupDays = days; else delete settings.cleanupDays; }
     if (workerCmds) { if (workerCmds.length) settings.workerCommands = workerCmds; else delete settings.workerCommands; }
     if (limits) {
       const next = { ...settings.usageLimits };

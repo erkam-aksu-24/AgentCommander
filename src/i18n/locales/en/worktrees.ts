@@ -4,7 +4,7 @@ import type tr from "../tr/worktrees.js";
 /** English server messages for worktrees. */
 export default {
   /** Commit message of the snapshot taken before a worktree is removed (persisted in git history). */
-  snapshotCommit: "AgentCommander: remaining changes of run #{run} (before the worktree is removed)",
+  snapshotCommit: "AgentCommander: remaining changes of run {label} (before the worktree is removed)",
   statusFailed: "could not read git status",
   addFailed: "git add failed",
   commitFailed: "git commit failed",

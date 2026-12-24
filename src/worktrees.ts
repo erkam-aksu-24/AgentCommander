@@ -6,6 +6,7 @@
  *      superseded run / deleted task → uncommitted changes are first committed onto the run's own branch (nothing is lost), then the
  *                               worktree is removed; an unmerged branch is kept.
  *      anything else (review, in progress, todo, blocked) → kept: the manager still reviews/triages it and a retry may follow.
+ *      what is kept for a blocked, deleted or unmerged task is the user's to remove (cleanup.ts).
  *  - abortCollabMerge: a merge of a collab/* branch the manager left unfinished (conflicts) in the project folder is aborted.
  *  - pruneWorktrees: `git worktree prune` (stale administrative entries) at startup.
  * Only folders under COLLAB_DIR/worktrees are ever removed; the project's own working tree is never removed.
@@ -58,9 +59,9 @@ export async function isDirty(dir: string): Promise<boolean | null> {
 }
 
 /** Commits everything left in the worktree onto its own branch, so removing the folder loses nothing. */
-async function snapshot(dir: string, runId: number): Promise<boolean> {
+export async function snapshot(dir: string, label: string): Promise<boolean> {
   if ((await gitRun(dir, ["add", "-A"])).code !== 0) return false;
-  const c = await gitRun(dir, ["-c", "user.name=AgentCommander", "-c", "user.email=agentcommander@localhost", "commit", "--no-verify", "-q", "-m", t("worktrees.snapshotCommit", { run: runId })]);
+  const c = await gitRun(dir, ["-c", "user.name=AgentCommander", "-c", "user.email=agentcommander@localhost", "commit", "--no-verify", "-q", "-m", t("worktrees.snapshotCommit", { label })]);
   return c.code === 0;
 }
 
@@ -100,7 +101,7 @@ export async function resetWorktree(dir: string): Promise<void> {
   await gitRun(dir, ["clean", "-fdq"]);
 }
 
-async function removeWorktree(repo: string, dir: string): Promise<boolean> {
+export async function removeWorktree(repo: string, dir: string): Promise<boolean> {
   if (!isManagedWorktree(dir) || norm(dir) === norm(repo)) return false;
   const r = await gitRun(repo, ["worktree", "remove", "--force", dir]);
   if (r.code !== 0) return false;
@@ -175,7 +176,7 @@ export async function sweepWorktrees(isLive: (runId: number) => boolean, project
     const dirty = await isDirty(run.workdir);
     if (dirty === null) continue;
     if (action === "retire") {
-      if (dirty && !(await snapshot(run.workdir, run.id))) continue;
+      if (dirty && !(await snapshot(run.workdir, `#${run.id}`))) continue;
       if (await removeWorktree(proj.path, run.workdir)) await deleteMergedBranch(proj.path, run.branch);
       continue;
     }

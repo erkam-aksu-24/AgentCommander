@@ -670,6 +670,21 @@ try {
     assert.deepEqual((await get("/api/state")).json.settings.workerCommands, ["npm test"]);
     assert.equal((await post("/api/settings", { workerCommands: [] })).status, 200);
     assert.equal((await get("/api/state")).json.settings.workerCommands, undefined);
+    assert.equal((await get("/api/state")).json.settings.cleanupDays, undefined, "nothing is removed by age until the user asks for it");
+    for (const v of [-1, 1.5, 366, "x"]) assert.equal((await post("/api/settings", { cleanupDays: v })).status, 400, `cleanupDays ${v}`);
+    assert.equal((await post("/api/settings", { cleanupDays: 30 })).status, 200);
+    assert.equal((await get("/api/state")).json.settings.cleanupDays, 30);
+    assert.equal((await post("/api/settings", { cleanupDays: 0 })).status, 200);
+    assert.equal((await get("/api/state")).json.settings.cleanupDays, undefined);
+
+    assert.deepEqual((await get("/api/cleanup")).json, { items: [] });
+    const okPick = { project: "x", branch: "collab/x", head: "abc" };
+    for (const body of [{}, { mode: "folder", items: [] }, { mode: "all", items: [okPick] }, { mode: "branch", items: [{ ...okPick, branch: "main" }] }, { mode: "branch", items: [{ ...okPick, head: "" }] }, { mode: "branch", items: [null] }]) {
+      const r = await post("/api/cleanup", body);
+      assert.equal(r.status, 400, JSON.stringify(body)); assert.deepEqual(r.json, { error: "Geçersiz temizlik isteği." });
+    }
+    const none = await post("/api/cleanup", { mode: "branch", items: [okPick] });
+    assert.equal(none.status, 200); assert.equal(none.json.removed, 0); assert.equal(none.json.failed.length, 1);
 
     const ok = await post("/api/settings", {
       parallel: 1,

@@ -24,6 +24,8 @@ Her madde uygulamaya geçmeden önce ayrıca ayrıntılı olarak planlanacak; pl
 
 - **A9 Güvenli komut listesi:** "Korumalı alan" modunda Claude ve OpenCode işçileri yalnızca Ayarlar'daki listeden komut çalıştırır.
   Liste boş gelir (test komutları işçinin kodunu korumasız çalıştırdığı için, A3 kapısıyla aynı karar); hazır setler tek tıkla eklenir.
+- **A10 Temizlik:** Ayarlar'daki kutuda klasör ve dal ayrı ayrı silinir. Yaş sınırı kapalı gelir ve yalnızca klasörü siler; dalı
+  yalnızca kullanıcı silebilir. Açık ya da incelemedeki görevlerin işi listelenmez.
 
 ## Uygulama sırası
 
@@ -42,7 +44,7 @@ A1'deki sihirbaz bilerek en sonda: tam yayımlamadan önce, eklenen bütün öze
 7. **Token/maliyet takibi:** motor çıktılarından okunabilen kadarı; proje ve gün bazında bütçe ve durdurma.
 8. **Linux/macOS desteği:** başlatıcı, klasör seçici, yol kuralları.
 9. **Güvenli komut izin listesi** (yapıldı): varsayılan modda `npm test`, `git` gibi komutlara izin; "Tam izin" son çare olsun.
-10. **Worktree/dal temizliği:** bloke ve terk edilmiş görevlerin worktree ve `collab/*` dalları için temizleme düğmesi ve yaş sınırı.
+10. **Worktree/dal temizliği** (yapıldı): bloke ve terk edilmiş görevlerin worktree ve `collab/*` dalları için temizleme düğmesi ve yaş sınırı.
 
 Küçük düzeltmeler:
 - "Engelli" yerine "Takıldı" / "Engellendi".

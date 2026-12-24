@@ -1,17 +1,38 @@
-/** Git housekeeping: periodic worktree sweep (worktrees.ts) and the clean-up after a manager run. */
+/** Git housekeeping: periodic worktree sweep (worktrees.ts), the user's clean-up of leftovers (cleanup.ts) and the clean-up after a manager run. */
 import { addMessage } from "../chat.js";
+import { expireFolders, removeLeftovers, type CleanupMode, type CleanupResult } from "../cleanup.js";
 import { read, write } from "../db/tx.js";
 import { abortCollabMerge, sweepWorktrees } from "../worktrees.js";
 import { isRunning, state } from "./state.js";
 import { t } from "../i18n/index.js";
 
 export const SWEEP_EVERY_MS = 60_000;
+/** The age limit counts in days, so looking once an hour is enough. */
+const EXPIRE_EVERY_MS = 60 * 60_000;
+let lastExpiry = 0;
 
 /** Removes worktrees that are no longer needed and verifies the merge of done tasks (worktrees.ts). One sweep at a time. */
 export async function sweep(project?: string) {
   if (state.sweeping) return;
   state.sweeping = true;
-  try { await sweepWorktrees(isRunning, project); } catch { /* best effort */ } finally { state.sweeping = false; state.lastSweep = Date.now(); }
+  try {
+    await sweepWorktrees(isRunning, project);
+    if (!project && Date.now() - lastExpiry >= EXPIRE_EVERY_MS) {
+      const days = (await read(st => st.settings.get())).cleanupDays;
+      if (days) { lastExpiry = Date.now(); await expireFolders(days, isRunning); }
+    }
+  } catch { /* best effort */ } finally { state.sweeping = false; state.lastSweep = Date.now(); }
+}
+
+/** The user's clean-up; waits for a running sweep so the two never work on the same folder. "busy" when that takes too long. */
+export async function cleanUp(picks: { project: string; branch: string; head: string }[], mode: CleanupMode, waitMs = 20_000): Promise<CleanupResult | "busy"> {
+  const until = Date.now() + waitMs;
+  while (state.sweeping) {
+    if (Date.now() > until) return "busy";
+    await new Promise(r => setTimeout(r, 100));
+  }
+  state.sweeping = true;
+  try { return await removeLeftovers(picks, mode, isRunning); } finally { state.sweeping = false; }
 }
 
 /**

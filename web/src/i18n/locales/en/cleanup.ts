@@ -1,0 +1,35 @@
+import type { Shape } from "../../core";
+import type tr from "../tr/cleanup";
+
+export default {
+  title: "Clean-up",
+  about: "Branches and working folders of tasks that were blocked, deleted, or finished without being merged. Work of tasks that are open or in review is not listed here.",
+  summary: { one: "{count} branch, folders: {folders}", other: "{count} branches, folders: {folders}" },
+  empty: "Nothing to clean up.",
+  loadFailed: "The list could not be loaded. Refresh the page and try again.",
+  limit: "Remove old folders automatically",
+  limitOff: "Off",
+  limitDays: { one: "Untouched for {count} day", other: "Untouched for {count} days" },
+  limitHint: "Only the folder is removed; the branch and its work stay, and uncommitted changes are committed onto the branch first. Files git ignores (such as node_modules or .env) go with the folder.",
+  all: "Select all",
+  removeFolder: "Remove folders",
+  removeBranch: "Delete with branches",
+  confirmTitle: "Delete the branches?",
+  confirm: { one: "{count} branch will be deleted. Commits not merged into the project that will no longer be visible: {commits}.", other: "{count} branches will be deleted. Commits not merged into the project that will no longer be visible: {commits}." },
+  confirmDirty: { one: "{count} folder has uncommitted changes.", other: "{count} folders have uncommitted changes." },
+  done: { one: "{count} item cleaned up.", other: "{count} items cleaned up." },
+  partly: "Cleaned up: {removed}, not possible: {failed}.",
+  age: { one: "{count} day ago", other: "{count} days ago" },
+  today: "today",
+  commits: { one: "{count} unmerged commit", other: "{count} unmerged commits" },
+  noCommits: "No unmerged work",
+  folder: "Folder exists",
+  folderDirty: "Uncommitted changes in the folder",
+  reason: {
+    blocked: "Task blocked",
+    deleted: "Task deleted",
+    replaced: "Earlier attempt",
+    unmerged: "Done but not merged",
+    unknown: "No record",
+  },
+} satisfies Shape<typeof tr>;

@@ -8,5 +8,6 @@ import interview from "./interview.js";
 import changes from "./changes.js";
 import db from "./db.js";
 import review from "./review.js";
+import cleanup from "./cleanup.js";
 
-export const en = { http, dispatch, worktrees, devserver, chat, interview, changes, db, review };
+export const en = { http, dispatch, worktrees, devserver, chat, interview, changes, db, review, cleanup };

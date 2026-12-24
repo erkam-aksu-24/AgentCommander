@@ -3,7 +3,7 @@ import type { Tree } from "../../core.js";
 /** Server messages for worktrees: commit errors and merge-check notes. Notes and commit messages are persisted. */
 export default {
   /** Commit message of the snapshot taken before a worktree is removed (persisted in git history). */
-  snapshotCommit: "AgentCommander: çalıştırma #{run} kalan değişiklikleri (worktree kaldırılmadan önce)",
+  snapshotCommit: "AgentCommander: çalıştırma {label} kalan değişiklikleri (worktree kaldırılmadan önce)",
   statusFailed: "git durumu okunamadı",
   addFailed: "git add başarısız",
   commitFailed: "git commit başarısız",
