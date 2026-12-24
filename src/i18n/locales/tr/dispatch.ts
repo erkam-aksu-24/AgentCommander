@@ -18,6 +18,7 @@ export default {
   route: {
     taskModel: "görevde belirtilen model",
     level: "seviye {level}",
+    profile: "seviye {level}, \"{name}\" profili",
     levelViaDefault: "seviye {level} (yedek: seviye 3)",
     builtIn: "yerleşik varsayılan",
     fallback: "seviye {level} yedeği ({key}: {kind})"

@@ -72,10 +72,11 @@ describe("teams", () => {
   it("teamSaveBody drops a deleted project and deleted startAfter teams, keeps talksTo", () => {
     const st = stateWith({ projects: { live: {} }, teams: { a: tm("a", []), b: tm("b", []) } });
     const form = {
-      name: "  a ", description: "d", project: "gone", instructions: "i", skills: ["x"],
+      name: "  a ", description: "d", project: "gone", profile: "gone", instructions: "i", skills: ["x"],
       startAfter: ["b", "dead"], talksTo: ["b", "dead"], ownsApi: true,
     };
-    expect(teamSaveBody(st, form)).toEqual({ ...form, name: "a", project: "", startAfter: ["b"] });
+    expect(teamSaveBody(st, form)).toEqual({ ...form, name: "a", project: "", profile: "", startAfter: ["b"] });
+    expect(teamSaveBody(stateWith({ settings: { profiles: { p1: {} } } }), { ...form, profile: "p1" }).profile).toBe("p1");
     expect(teamSaveBody(st, { ...form, project: "live" }).project).toBe("live");
     expect(teamSaveBody(st, { ...form, project: "" }).project).toBe("");
   });

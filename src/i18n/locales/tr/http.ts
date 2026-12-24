@@ -79,6 +79,13 @@ export default {
     projectExists: "Bu adda bir proje zaten var: {name}",
     folderCreateFailed: "Klasör oluşturulamadı: {error}"
   },
+  profiles: {
+    nameRule: "Profil adı: en fazla 40 karakter (harf, rakam, boşluk, . _ -).",
+    unknown: "Bilinmeyen profil: {name}",
+    unknownModel: "Bu motorda böyle bir model yok: {model}",
+    max: "En fazla {max} profil oluşturulabilir.",
+    maxSkills: "Bir profile en fazla {max} beceri eklenebilir."
+  },
   teams: {
     missing: "Takımlar veya mesaj eksik.",
     /** Author of a message the user writes into a team channel (CHANNEL.md): persisted. */

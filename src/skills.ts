@@ -58,6 +58,10 @@ export async function deleteSkill(actor: string, name: string): Promise<void> {
         st.teams.put(key, tm);
       }
     }
+    const settings = st.settings.get();
+    const using = Object.values(settings.profiles ?? {}).filter(p => p.skills.includes(name));
+    for (const p of using) p.skills = p.skills.filter(x => x !== name);
+    if (using.length) st.settings.set(settings);
   });
 }
 
@@ -99,13 +103,13 @@ export interface SkillIndexEntry { name: string; file: string; description: stri
  * Everything else the worker is entitled to — the team's skills (any number) and task skills that did not fit — goes into an index
  * (name + one line); the worker reads the relevant files itself from the skills folder.
  */
-export async function loadWorkerSkills(s: Pick<State, "skills" | "teams">, t: Task, level = t.level ?? 3, budget = SKILL_PROMPT_BUDGET): Promise<{ inline: { name: string; content: string }[]; index: SkillIndexEntry[] }> {
+export async function loadWorkerSkills(s: Pick<State, "skills" | "teams">, t: Task, level = t.level ?? 3, budget = SKILL_PROMPT_BUDGET, profileSkills: string[] = []): Promise<{ inline: { name: string; content: string }[]; index: SkillIndexEntry[] }> {
   const byLevel = Object.values(s.skills).filter(k => k.levels?.includes(level)).map(k => k.name);
   const globals = Object.values(s.skills).filter(k => k.global).map(k => k.name);
-  const inline = await collect(s, [...(t.skills ?? []), ...byLevel, ...globals], budget);
+  const inline = await collect(s, [...(t.skills ?? []), ...profileSkills, ...byLevel, ...globals], budget);
   const got = new Set(inline.map(k => k.name));
   const team = t.team ? s.teams[t.team] : undefined;
-  const index = [...new Set([...(t.skills ?? []), ...(team?.skills ?? [])])]
+  const index = [...new Set([...(t.skills ?? []), ...profileSkills, ...(team?.skills ?? [])])]
     .filter(n => s.skills[n] && !got.has(n))
     .map(n => ({ name: n, file: `${safe(n)}.md`, description: (s.skills[n]!.description ?? "").replace(/\s+/g, " ").replace(/^Use when building UI, pages or components in the visual style of\s*/i, "UI style of ").slice(0, 90) }));
   return { inline, index };

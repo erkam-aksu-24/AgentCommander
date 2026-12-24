@@ -32,3 +32,7 @@
 .bridge-api{max-height:36vh;overflow:auto}
 pre.bridge-chan{max-height:30vh;overflow:auto}
 .bridge .say{flex:1;min-width:200px}
+.pf-sec{margin-top:20px}
+.pf-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}
+.pf-head h2{margin:0;font:600 15px/20px var(--sans);color:var(--fg)}.pf-head p{margin:4px 0 0;max-width:760px}.pf-head .btn{flex:none}
+.pf-model{display:flex;flex-direction:column;gap:8px;align-items:flex-start}.pf-model .lv-model{width:100%}

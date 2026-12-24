@@ -4,6 +4,7 @@ import { bad, f, json, readJson, type Env } from "../body.js";
 import { DISPLAY_NAME, act } from "../runtime.js";
 import type { State } from "../../store.js";
 import { appendChannel, bridgeOwner, checkTeam, ensureBridge, readBridge } from "../../teams.js";
+import { agentProfile } from "../../profiles.js";
 import { read } from "../../db/tx.js";
 import { t } from "../../i18n/index.js";
 
@@ -13,6 +14,7 @@ const TeamBody = z.object({
   startAfter: f.list(),
   talksTo: f.list(),
   project: f.text(60),
+  profile: f.text(40),
   description: f.text(300),
   instructions: f.text(4000),
   ownsApi: f.flag()
@@ -37,14 +39,16 @@ teamsRoutes.post("/api/team", async c => {
   const skills = b.skills ?? [];
   const startAfter = (b.startAfter ?? []).filter(n => n !== name);
   const talksTo = (b.talksTo ?? []).filter(n => n !== name);
-  const { teams, knownSkills, hasProject } = await read(st => ({
+  const { teams, knownSkills, hasProject, hasProfile } = await read(st => ({
     teams: st.teams.all(),
     knownSkills: st.skills.all(),
-    hasProject: !project || !!st.projects.get(project)
+    hasProject: !project || !!st.projects.get(project),
+    hasProfile: !b.profile || !!agentProfile(st.settings.get(), b.profile)
   }));
   const err = checkTeam(teams, knownSkills, { name, startAfter, skills });
   if (err) return bad(c, err);
   if (!hasProject) return bad(c, t("http.unknownProject", { name: project }));
+  if (!hasProfile) return bad(c, t("http.profiles.unknown", { name: b.profile }));
   const existingPeers = await act(st => {
     const prev = st.teams.get(name);
     st.teams.put(name, {
@@ -55,6 +59,7 @@ teamsRoutes.post("/api/team", async c => {
       createdAt: prev?.createdAt ?? new Date().toISOString(),
       ...(b.description ? { description: b.description } : {}),
       ...(project ? { project } : {}),
+      ...(b.profile ? { profile: b.profile } : {}),
       ...(b.instructions ? { instructions: b.instructions } : {}),
       ...(b.ownsApi ? { ownsApi: true } : {})
     });

@@ -80,6 +80,13 @@ export default {
     projectExists: "A project with this name already exists: {name}",
     folderCreateFailed: "Could not create the folder: {error}"
   },
+  profiles: {
+    nameRule: "Profile name: at most 40 characters (letters, digits, spaces, . _ -).",
+    unknown: "Unknown profile: {name}",
+    unknownModel: "This engine has no such model: {model}",
+    max: "At most {max} profiles can be created.",
+    maxSkills: "A profile can have at most {max} skills."
+  },
   teams: {
     missing: "Teams or message missing.",
     /** Author of a message the user writes into a team channel (CHANNEL.md): persisted. */

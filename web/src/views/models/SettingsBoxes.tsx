@@ -10,6 +10,7 @@ import { WORKER_PRESETS } from "../../../../src/commands";
 import { ModelPicker } from "./ModelPicker";
 import { ThemeToggle } from "../../components/ThemeToggle";
 import { LanguageToggle } from "../../components/LanguageToggle";
+import { ownPermission } from "../../lib/profiles";
 import { t } from "../../i18n";
 
 /** Saves a settings patch; a server warning (e.g. Context7 without agy) is shown like the old UI did. */
@@ -147,6 +148,7 @@ export function WorkBox() {
   const eng = engines.find(e => e.id === st.manager.engine);
   const perm = PERMS.find(p => p.id === st.permission) ?? PERMS[1];
   const fallbackNote = permFallbackNote(engines, perm.id);
+  const own = ownPermission(state);
 
   const choosePerm = async (id: Settings["permission"]) => {
     if (id === st.permission) return;
@@ -219,6 +221,7 @@ export function WorkBox() {
             </div>
             <div className="hint set-hint-top6">{perm.desc}</div>
             {fallbackNote ? <div className="hint set-hint-top6">{fallbackNote}</div> : null}
+            {own.length ? <div className="hint set-hint-top6">{t("models.work.permissionProfiles", { names: own.map(p => `${p.name} (${PERMS.find(x => x.id === p.permission)?.label ?? ""})`).join(", ") })}</div> : null}
           </div>
 
           <WorkerCommands st={st} />

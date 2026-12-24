@@ -1,3 +1,4 @@
+import { agentProfile, levelSlot } from "../../../src/profiles";
 import type { ApiState, Run, Task, TaskStatus } from "../api/types";
 import { validProjectFilter } from "./derive";
 import { waitingOn } from "./teams";
@@ -99,11 +100,12 @@ export function applyDraftBody(d: TaskDraft): Record<string, string> {
   return body;
 }
 
-/** Engine and model the task runs on: its own "engine:model", else its level's slot; null without either. */
+/** Engine and model the task runs on: its own "engine:model", else its team's or level's profile, else its level's model; null without any. */
 export function taskRoute(s: ApiState, t: Task): { engine: string; model: string } | null {
   const q = /^([a-z0-9-]+):(.+)$/.exec(t.model ?? "");
   if (q) return { engine: q[1]!, model: q[2]! };
-  const slot = t.level ? s.settings.team[String(t.level)] : undefined;
+  const team = t.team !== undefined && Object.hasOwn(s.teams, t.team) ? s.teams[t.team] : undefined;
+  const slot = agentProfile(s.settings, team?.profile) ?? (t.level ? levelSlot(s.settings, t.level) : undefined);
   return slot ? { engine: slot.engine, model: slot.model } : null;
 }
 

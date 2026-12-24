@@ -14,6 +14,7 @@ import { sttStart, sttStatus, sttStop, transcribe } from "../../stt.js";
 import { ensureAgyContext7 } from "../../context7.js";
 import { syncClaudeSkills } from "../../skillsync.js";
 import { addMessage, memoryKey, setChatFrom } from "../../chat.js";
+import { agentProfile } from "../../profiles.js";
 import { read } from "../../db/tx.js";
 import { runProgress } from "../../dispatch/progress.js";
 import { t } from "../../i18n/index.js";
@@ -333,13 +334,15 @@ systemRoutes.post("/api/settings", async c => {
     const badRule = sbxAllow.find(x => x.length > 300 || !/^(read_url|read_file|write_file|command|mcp)\(.+\)$/.test(x));
     if (badRule) return bad(c, t("http.system.badRule", { rule: badRule.slice(0, 80) }));
   }
-  const team = (typeof b.team === "object" && b.team !== null ? b.team : {}) as Record<string, { engine?: unknown; model?: unknown }>;
+  const team = (typeof b.team === "object" && b.team !== null ? b.team : {}) as Record<string, { engine?: unknown; model?: unknown; profile?: unknown }>;
   const fb = (typeof b.fallback === "object" && b.fallback !== null ? b.fallback : {}) as Record<string, { engine?: unknown; model?: unknown } | null>;
   const known = LEVELS.some(l => team[String(l)] || fb[String(l)]) ? await knownModels() : {};
   const nextTeam: Record<string, { engine: Engine; model: string }> = {};
+  const nextProfiles: Record<string, string> = {}; // { "3": { profile: "x" } }: the level keeps its model for when the profile is taken off again
   for (const l of LEVELS) {
     const slot = team[String(l)];
     if (!slot) continue;
+    if (slot.profile) { nextProfiles[String(l)] = trimText(slot.profile, 40); continue; }
     const engine = typeof slot.engine === "string" && getEngine(slot.engine) ? slot.engine : null;
     if (!engine) return bad(c, t("http.unknownEngine"));
     const model = trimText(slot.model, 200);
@@ -356,6 +359,11 @@ systemRoutes.post("/api/settings", async c => {
     const model = trimText(slot.model, 200);
     if (!validModel(engine, model, known)) return bad(c, t("http.system.fallbackUnknownModel", { level: l, model }));
     nextFallback[String(l)] = { engine, model };
+  }
+  if (Object.keys(nextProfiles).length) {
+    const settings = await read(st => st.settings.get());
+    const unknown = Object.values(nextProfiles).find(n => !agentProfile(settings, n));
+    if (unknown !== undefined) return bad(c, t("http.profiles.unknown", { name: unknown }));
   }
   const mgr = b.manager as { engine?: unknown; model?: unknown } | undefined;
   const mgrEngine = trimText(mgr?.engine, 40), mgrModel = trimText(mgr?.model, 200);
@@ -402,6 +410,10 @@ systemRoutes.post("/api/settings", async c => {
   await act(st => {
     const settings = st.settings.get();
     Object.assign(settings.team, nextTeam);
+    for (const [l, profile] of Object.entries(nextProfiles)) {
+      const p = agentProfile(settings, profile);
+      if (p) settings.team[l] = { ...(settings.team[l] ?? { engine: p.engine, model: p.model }), profile };
+    }
     if (Object.keys(nextFallback).length) settings.fallback = { ...(settings.fallback ?? {}), ...nextFallback };
     if (nextManager) settings.manager = nextManager;
     if (b.parallel !== undefined) settings.parallel = par;

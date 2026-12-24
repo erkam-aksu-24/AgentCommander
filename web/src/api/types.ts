@@ -1,7 +1,7 @@
 import type { EngineInfo, EngineStatus, ManagerSetupState } from "../../../src/engines/types";
 import type { ModelInfo, State } from "../../../src/store";
 
-export type { TaskStatus, Task, ReviewComment, Message, Run, RunGate, Settings, Project, ProjectGate, Budget, RunUsage, Team, Skill, Note, FileLock, Profile, Interview, InterviewQuestion, InterviewAnswer, InterviewDraft, DraftTeam, ChatCard, ChatQuestionsCard, ChatProjectCard } from "../../../src/store";
+export type { TaskStatus, Task, ReviewComment, Message, Run, RunGate, Settings, AgentProfile, Project, ProjectGate, Budget, RunUsage, Team, Skill, Note, FileLock, Profile, Interview, InterviewQuestion, InterviewAnswer, InterviewDraft, DraftTeam, ChatCard, ChatQuestionsCard, ChatProjectCard } from "../../../src/store";
 
 import type { BudgetState } from "../../../src/budget";
 import type { RunProgress } from "../../../src/dispatch/progress";

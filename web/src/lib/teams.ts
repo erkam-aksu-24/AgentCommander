@@ -41,15 +41,18 @@ export function selectedKb(skills: Record<string, Skill>, selected: Iterable<str
 
 export type TeamForm = {
   name: string; description: string; project: string; instructions: string;
+  /** Agent profile of its workers; "" = the level decides. */
+  profile: string;
   skills: string[]; startAfter: string[]; talksTo: string[]; ownsApi: boolean;
 };
 
-/** POST /api/team body. Drops a project or startAfter team deleted since the editor opened;
+/** POST /api/team body. Drops a project, profile or startAfter team deleted since the editor opened;
  *  talksTo keeps unknown names (the server allows them). */
 export const teamSaveBody = (s: ApiState, f: TeamForm): TeamForm => ({
   ...f,
   name: f.name.trim(),
   project: validProjectFilter(s, f.project),
+  profile: Object.hasOwn(s.settings.profiles ?? {}, f.profile) ? f.profile : "",
   startAfter: f.startAfter.filter(n => Object.hasOwn(s.teams, n)),
 });
 

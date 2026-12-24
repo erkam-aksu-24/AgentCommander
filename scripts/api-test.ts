@@ -1007,6 +1007,28 @@ try {
     assert.equal((await post("/api/project/budget", { name: "p1", budget: null })).status, 200);
     assert.equal((await budgetOf()).projects.p1!.budget, undefined);
 
+    // agent profiles: a level or a team points to one; deleting it takes the references away
+    type S = { settings: { team: Record<string, { engine: string; model: string; profile?: string }>; profiles?: Record<string, { permission?: string; skills: string[] }> }; teams: Record<string, { profile?: string }> };
+    const st = async () => (await get("/api/state")).json as S;
+    const prof = { name: "titiz", engine: "claude", model: "opus-high", instructions: "Test first.", permission: "edits" };
+    const level2 = (await st()).settings.team["2"]!;
+    assert.equal((await post("/api/agent-profile", prof)).status, 200);
+    for (const bad of [{ name: "a/b" }, { engine: "ghost" }, { model: "no-such-model" }, { permission: "root" }, { skills: ["yok-beceri"] }]) assert.equal((await post("/api/agent-profile", { ...prof, ...bad })).status, 400, JSON.stringify(bad));
+    assert.deepEqual(Object.keys((await st()).settings.profiles!), ["titiz"]);
+    assert.equal((await post("/api/settings", { team: { "2": { profile: "yok" } } })).status, 400);
+    assert.equal((await post("/api/settings", { team: { "2": { profile: "titiz" } } })).status, 200);
+    assert.deepEqual((await st()).settings.team["2"], { ...level2, profile: "titiz" }, "the level keeps its own model underneath");
+    assert.equal((await post("/api/team", { name: "profilli", profile: "yok" })).status, 400);
+    assert.equal((await post("/api/team", { name: "profilli", profile: "titiz" })).status, 200);
+    assert.equal((await st()).teams.profilli!.profile, "titiz");
+    assert.equal((await post("/api/agent-profile/delete", { name: "yok" })).status, 404);
+    assert.equal((await post("/api/agent-profile/delete", { name: "titiz" })).status, 200);
+    const gone = await st();
+    assert.equal(gone.settings.profiles, undefined);
+    assert.deepEqual(gone.settings.team["2"], level2);
+    assert.equal(gone.teams.profilli!.profile, undefined);
+    assert.equal((await post("/api/team/delete", { name: "profilli" })).status, 200);
+
     const r2 = await post("/api/project/brief", { name: "yok" });
     assert.equal(r2.status, 404);
     assert.deepEqual(r2.json, { error: "project not found" });

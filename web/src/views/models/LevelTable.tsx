@@ -6,6 +6,9 @@ import { useEngines } from "../../api/useEngines";
 import { Dialog } from "../../components/Dialog";
 import { LEVEL_NAMES } from "../../lib/board";
 import { LEVEL_DESCRIPTIONS, fallbackButtonTitle, fallbackDefaultModel, levelDefaultModel, slotQuotaKey, levelSkillInfo, levelUsage, nextLevels, stateBadge } from "../../lib/models";
+import { levelSlot } from "../../../../src/profiles";
+import type { TeamSlot } from "../../../../src/store";
+import { profileList } from "../../lib/profiles";
 import { matchSkills, skillKb } from "../../lib/teams";
 import { t } from "../../i18n";
 import { ModelPicker } from "./ModelPicker";
@@ -18,6 +21,13 @@ export function LevelTable() {
   const { engines } = useEngines();
   const [skillsLevel, setSkillsLevel] = useState<number | null>(null);
   if (!state) return <Loading />;
+  const profiles = profileList(state);
+
+  async function saveProfile(level: number, name: string) {
+    const slot = state?.settings.team[String(level)];
+    if (name) await act("/api/settings", { team: { [String(level)]: { profile: name } } });
+    else if (slot) await save(level, slot.engine, slot.model); // back to the level's own model
+  }
 
   async function save(level: number, engine: string, model: string) {
     const r = await act("/api/settings", { team: { [String(level)]: { engine, model } } });
@@ -40,7 +50,7 @@ export function LevelTable() {
       ))}
       <div>
         {LEVELS.map(lv => {
-          const slot = state.settings.team[String(lv)] ?? { engine: "agy", model: "" };
+          const slot: TeamSlot = levelSlot(state.settings, lv) ?? { engine: "agy", model: "" };
           const use = levelUsage(state, lv);
           const curEng = engines.find(e => e.id === slot.engine);
           const fb = state.settings.fallback?.[String(lv)] ?? null;
@@ -55,11 +65,17 @@ export function LevelTable() {
                   {t("models.levels.openTotal", { open: use.open, total: use.total })}
                   <button type="button" className="btn sm" title={t("models.levels.skillsTitle")}
                     onClick={() => setSkillsLevel(lv)}>{t("models.levels.skillsBtn", { n: use.skills })}</button>
+                  {profiles.length > 0 && (
+                    <select className="sel lv-prof" value={slot.profile ?? ""} title={t("models.levels.profileTitle")} aria-label={t("models.levels.profileFor", { level: lv })} onChange={e => void saveProfile(lv, e.target.value)}>
+                      <option value="">{t("models.levels.profileNone")}</option>
+                      {profiles.map(p => <option key={p.name} value={p.name}>{t("models.levels.profile", { name: p.name })}</option>)}
+                    </select>
+                  )}
                 </div>
               </div>
-              <div className="seg">
+              <div className="seg" title={slot.profile ? t("models.levels.fromProfile") : undefined}>
                 {engines.map(e => (
-                  <button key={e.id} type="button" className={slot.engine === e.id ? "on" : ""} disabled={!e.models.length}
+                  <button key={e.id} type="button" className={slot.engine === e.id ? "on" : ""} disabled={!e.models.length || !!slot.profile}
                     title={e.state !== "ready" ? t("models.stateTitle", { label: e.label, state: stateBadge(e.state).text }) : !e.models.length ? t("models.modelListFailed", { label: e.label }) : undefined}
                     onClick={() => { const m = levelDefaultModel(e, lv); if (slot.engine !== e.id && m) void save(lv, e.id, m); }}>
                     {e.label}
@@ -67,7 +83,7 @@ export function LevelTable() {
                 ))}
                 {!curEng && <button type="button" className="on" disabled>{slot.engine}</button>}
               </div>
-              <ModelPicker eng={curEng} value={slot.model} className="lv-model"
+              <ModelPicker eng={slot.profile ? undefined : curEng} value={slot.model} className="lv-model"
                 effortTitle={t("models.levels.effortTitle")} onChange={m => void save(lv, slot.engine, m)} />
             </div>
             <div className="tm-fb" title={t("models.levels.fallbackTitle")}>

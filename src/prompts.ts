@@ -1,16 +1,17 @@
 /** Prompt builders for the manager (headless, on any engine that can manage) and the workers. Pure functions: no I/O. */
-import { COLLAB_DIR, LEVELS, LEVEL_LABELS, type Interview, type Note, type Project, type Settings, type Task, type Team } from "./store.js";
+import { COLLAB_DIR, LEVELS, LEVEL_LABELS, type AgentProfile, type Interview, type Note, type Project, type Settings, type Task, type Team } from "./store.js";
 
 import { CONTEXT7_PROMPT } from "./context7.js";
 import { getEngine } from "./engines/index.js";
 import { MAX_OPTIONS, MAX_QUESTIONS, MIN_OPTIONS, MIN_QUESTIONS, transcript } from "./interview.js";
+import { agentProfile, levelSlot } from "./profiles.js";
 import type { SkillIndexEntry } from "./skills.js";
 
 type SkillText = { name: string; content: string };
 
 /** What a worker needs to know about one team it shares a bridge folder with. */
 export interface BridgeCtx { peer: string; dir: string; owner: string; api: string; channel: string; peerPath?: string }
-export interface WorkerTeamCtx { team?: Team; index: SkillIndexEntry[]; skillsDir: string; bridges: BridgeCtx[] }
+export interface WorkerTeamCtx { profile?: Pick<AgentProfile, "name" | "description" | "instructions">; team?: Team; index: SkillIndexEntry[]; skillsDir: string; bridges: BridgeCtx[] }
 
 /** The teams of the board, for the manager: who exists, who waits for whom, who owns the API. */
 export function teamsBlock(teams: Record<string, Team>): string {
@@ -19,6 +20,7 @@ export function teamsBlock(teams: Record<string, Team>): string {
   const lines = list.map(t => [
     `- Team "${t.name}"${t.description ? `: ${t.description}` : ""}`,
     t.project ? `  project: ${t.project}` : "",
+    t.profile ? `  its workers run as the agent profile "${t.profile}", whatever the task's level` : "",
     t.startAfter.length ? `  starts only after these teams are completely done: ${t.startAfter.join(", ")}` : "  starts right away, side by side with other teams",
     t.talksTo.length ? `  shares an API contract (API.md) and a message board (CHANNEL.md) with: ${t.talksTo.join(", ")}${t.ownsApi ? " — this team OWNS the contract and writes API.md" : ""}` : "",
     t.skills.length ? `  its workers automatically get ${t.skills.length} team skills (do not attach them to tasks again)` : ""
@@ -29,6 +31,11 @@ export function teamsBlock(teams: Record<string, Team>): string {
 
 function teamWorkerBlock(tc: WorkerTeamCtx, taskId: number): string {
   const parts: string[] = [];
+  const role = tc.profile;
+  if (role && (role.description || role.instructions?.trim())) {
+    parts.push(`\n## Your role: "${role.name}"${role.description ? ` — ${role.description}` : ""}`);
+    if (role.instructions?.trim()) parts.push(role.instructions.trim());
+  }
   const t = tc.team;
   if (t) {
     parts.push(`\n## Your team: "${t.name}"${t.description ? ` — ${t.description}` : ""}`);
@@ -68,8 +75,8 @@ const capInterview = (s: string) => (s.length > INTERVIEW_PROMPT_CAP ? s.slice(0
 
 export function teamTable(s: Settings): string {
   return LEVELS.map(l => {
-    const slot = s.team[String(l)];
-    return `- Level ${l} (${LEVEL_LABELS[l]}): ${slot ? `${getEngine(slot.engine)?.label ?? slot.engine} / ${slot.model}` : "unset"}`;
+    const slot = levelSlot(s, l), p = agentProfile(s, slot?.profile);
+    return `- Level ${l} (${LEVEL_LABELS[l]}): ${slot ? `${getEngine(slot.engine)?.label ?? slot.engine} / ${slot.model}` : "unset"}${p ? ` — agent profile "${p.name}"${p.description ? `: ${p.description}` : ""}` : ""}`;
   }).join("\n");
 }
 

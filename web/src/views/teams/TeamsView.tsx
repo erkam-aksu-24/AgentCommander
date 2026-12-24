@@ -7,6 +7,7 @@ import { PageActions } from "../../layout/PageActions";
 import { teamBridges } from "../../lib/teams";
 import { t } from "../../i18n";
 import { BridgeDialog } from "./BridgeDialog";
+import { ProfilesBox } from "./ProfilesBox";
 import { TeamCard } from "./TeamCard";
 import { TeamEditor } from "./TeamEditor";
 
@@ -50,6 +51,7 @@ export function TeamsView() {
               : <div className="empty">{t("teams.view.noBridges")}</div>}
           </div>
         )}
+        <ProfilesBox />
         <Dialog open={!!editing} onClose={() => setEditing(null)}>
           {editing && <TeamEditor team={editing.team} onDone={() => setEditing(null)} />}
         </Dialog>

@@ -16,6 +16,8 @@ export default defineConfig({
           name: "server",
           environment: "node",
           include: ["test/server/**/*.test.ts"],
+          // Several tests run dozens of real git commands in a row; on a busy Windows runner one takes close to the default 5 s.
+          testTimeout: 30_000,
           env: { COLLAB_DIR: collabDir }
         }
       }
