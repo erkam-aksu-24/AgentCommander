@@ -31,3 +31,5 @@
 .pst .path{font:400 12px/16px var(--sans);color:var(--mut2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .psf{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--line)}.psf .psel{margin-left:auto}
 .psel[aria-pressed="true"]{border-color:var(--ind2);color:var(--ind2)}
+.proj textarea.gatecmd{margin-top:6px;font:400 12px/18px var(--mono)}
+.proj .gaterisk{color:var(--amb)}

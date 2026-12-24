@@ -6,6 +6,7 @@ import { interviewStatusText } from "../../lib/interview";
 import { PLAN_BADGE, projectTasks } from "../../lib/projects";
 import { t as tr } from "../../i18n";
 import { FilesSection } from "./FilesSection";
+import { GateSection } from "./GateSection";
 import { InterviewDialog } from "./InterviewDialog";
 import { PlanSection } from "./PlanSection";
 import { ProjectStats } from "./ProjectStats";
@@ -76,6 +77,7 @@ export function ProjectCard({ project, onShowOnBoard, onOpenDoc }: {
           <span className="hint">{tr("projects.card.rulesHint")}</span>
         </div>
       </div>
+      <GateSection project={project} />
       <FilesSection name={project.name} />
       <PlanSection project={project} briefDraft={brief} conventionsDraft={conventions} onDraftsSaved={() => { setBrief(null); setConventions(null); }} onOpenDoc={onOpenDoc} />
       {tasks.length ? <ProjectStats tasks={tasks} /> : null}

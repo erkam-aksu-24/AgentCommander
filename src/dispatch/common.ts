@@ -116,7 +116,7 @@ export function failUnstartedRun(runId: number, e: unknown, extra?: (st: Store, 
 }
 
 /** Periodically copies the process output into the run record so the dashboard can show it live. */
-export function liveFlush(actor: string, runId: number, sp: Spawned): NodeJS.Timeout {
+export function liveFlush(actor: string, runId: number, sp: Pick<Spawned, "child" | "read">): NodeJS.Timeout {
   let last = "";
   // the pid at once (not only when output arrives): startup recovery uses it to end an engine a crashed panel left behind
   if (sp.child.pid) void write(actor, "worker", st => { st.runs.update(runId, { pid: sp.child.pid }); }).catch(() => undefined);

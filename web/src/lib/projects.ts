@@ -54,6 +54,13 @@ export function planButton(p: Project, managerBusy: boolean): { disabled: boolea
   };
 }
 
+export type GateDraft = { enabled: boolean; text: string };
+
+/** The checks form: the stored settings as text, one command per line. */
+export const gateDraft = (p: Project): GateDraft => ({ enabled: !!p.gate?.enabled, text: (p.gate?.commands ?? []).join("\n") });
+
+export const gateCommands = (text: string): string[] => text.split("\n").map(l => l.trim()).filter(Boolean);
+
 export function planSaveBody(name: string, brief: string | null, conventions: string | null): Record<string, string> | null {
   if (brief === null && conventions === null) return null;
   const body: Record<string, string> = { name };

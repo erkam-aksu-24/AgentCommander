@@ -24,7 +24,8 @@ export default {
   },
   failKind: {
     quota: "kota/limit doldu",
-    auth: "giriş yapılmamış"
+    auth: "giriş yapılmamış",
+    missing: "kurulu değil"
   },
   recovery: {
     runOutput: "\n[panel yeniden başlatıldı]",
@@ -38,6 +39,7 @@ export default {
     attempt: "Deneme {n}/{max}; görev yeniden denenecek.",
     branch: "(git dalı: {branch})",
     failover: "{engine} ({model}): {kind}. Seviye {level} yedeğine geçiliyor → {nextEngine}: {nextModel}. Bu çalışma deneme sayılmaz.\n{summary}",
+    engineMissing: "{engine} kurulu değil. Aracı kurun ya da Modeller sekmesinde seviye {level} için kurulu bir motor veya yedek seçin.",
     stopped: "Durduruldu (kullanıcı); kaldığı yerden yeniden denenecek.",
     noOutput: "(çıktı yok)",
     permissionPrompt: "Bu görev komut çalıştırma izni istedi ama izin modu buna izin vermiyor ({permission}). Modeller > İzin modu'nu \"Korumalı alan\" yapın ya da görevi dosya düzenlemeye indirgeyin.\n{summary}",
@@ -48,6 +50,12 @@ export default {
     loginHint: "İpucu: {engine} girişi veya kotası sorunlu olabilir; Modeller > Zorluk → ajan'da bu seviyeye başka sağlayıcıdan bir yedek seçin.",
     exitCode: "Çıkış kodu {code} ({engine}: {model}).",
     started: "Başladı (seviye {level} → {engine}: {model} — {why})"
+  },
+  gate: {
+    passed: "Otomatik kontrol geçti: {commands}.",
+    failed: "Otomatik kontrol geçmedi: `{command}` hata verdi.",
+    timedOut: "Otomatik kontrol geçmedi: `{command}` süresinde bitmedi ve durduruldu.",
+    error: "Uyarı: otomatik kontrol çalıştırılamadı, sonuç doğrulanmadı. Bağımlılık kurulumu başarısız: `{command}`\n{output}"
   },
   plan: {
     managerBusy: "Üst ajan şu an başka bir işte; bitmesini bekleyin.",

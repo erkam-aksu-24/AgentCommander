@@ -18,6 +18,7 @@ export default {
     unknownSkill: "Bilinmeyen beceri: {name}. Listeden seçin.",
     skillLimit: "Bir göreve en fazla 12 beceri atanır. Çok sayıda beceri için takım becerilerini kullanın.",
   },
+  gate: { running: "Kontrol ediliyor: {command}", passed: "Otomatik kontrol geçti", failed: "Kontrol geçmedi: {command}", error: "Kontrol çalıştırılamadı" },
   cardState: {
     waiting: "Bekliyor",
     queued: "Sırada",

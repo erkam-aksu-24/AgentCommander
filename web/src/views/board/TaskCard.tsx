@@ -3,7 +3,7 @@ import { useApp } from "../../api/AppState";
 import { usePrompt } from "../../components/Confirm";
 import { useEngines } from "../../api/useEngines";
 import type { Task } from "../../api/types";
-import { LEVEL_NAMES, cardMeta, cardState, lastNote, taskCode, taskRoute } from "../../lib/board";
+import { LEVEL_NAMES, cardMeta, cardState, lastNote, taskCode, taskGate, taskRoute } from "../../lib/board";
 import { localeTag } from "../../i18n";
 import { engineLabel } from "../../lib/models";
 import { t as tr } from "../../i18n";
@@ -44,6 +44,7 @@ export function TaskCard({ task: t, projFilter, dragging, onOpen, onWatch, onDra
 
   const cs = cardState(state, t);
   const note = lastNote(t);
+  const gate = taskGate(state, t);
   const route = taskRoute(state, t);
   const routeText = route ? engineLabel(engines, route.engine) + " · " + route.model : tr("board.card.routeAuto");
   const meta = cardMeta(state, t, projFilter);
@@ -66,6 +67,7 @@ export function TaskCard({ task: t, projFilter, dragging, onOpen, onWatch, onDra
         : <p className="meta">{meta.join(" · ")}{note && st !== "blocked" ? <span title={note.full}>{tr("board.card.lastNote", { line: note.line })}</span> : null}</p>}
       {st === "blocked" && note ? <p className="bnote" title={note.full}>{tr("board.card.blockedNote", { note: note.full })}</p> : null}
       <p className="route" title={t.assignee ? tr("board.card.assignee", { name: t.assignee }) : undefined}>{routeText}</p>
+      {gate ? <p className={"gate " + gate.cls} title={gate.label}>{gate.label}</p> : null}
       {cs.cls === "run" ? <div className="prog"><b /></div> : null}
       <div className="foot">
         <span className={"cst " + cs.cls}><i />{cs.label}</span>

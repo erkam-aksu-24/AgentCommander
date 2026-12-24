@@ -1,15 +1,16 @@
 /**
- * SQLite schema for state.db (version 3; MIGRATIONS upgrades older files in place).
+ * SQLite schema for state.db (version 4; MIGRATIONS upgrades older files in place).
  * Scalar fields map 1:1 to columns; short lists and nested documents use JSON TEXT; booleans use INTEGER 0/1.
  * Dictionary tables have `rowid INTEGER PRIMARY KEY` plus a UNIQUE key so `ORDER BY rowid` preserves insertion order.
  */
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 /** SQL that upgrades a database from version N to N + 1 (keyed by N). Fresh databases get SCHEMA_SQL directly. */
 export const MIGRATIONS: Record<number, string> = {
   1: "ALTER TABLE messages ADD COLUMN card TEXT;",
-  2: "ALTER TABLE tasks ADD COLUMN needs_approval INTEGER;"
+  2: "ALTER TABLE tasks ADD COLUMN needs_approval INTEGER;",
+  3: "ALTER TABLE projects ADD COLUMN gate TEXT; ALTER TABLE runs ADD COLUMN gate TEXT;"
 };
 
 export const SCHEMA_SQL = `
@@ -65,7 +66,8 @@ CREATE TABLE IF NOT EXISTS runs (
   engine TEXT,
   project TEXT,
   stopped INTEGER,
-  base_commit TEXT
+  base_commit TEXT,
+  gate TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_runs_status ON runs(status);
 CREATE INDEX IF NOT EXISTS idx_runs_task_id ON runs(task_id);
@@ -93,7 +95,8 @@ CREATE TABLE IF NOT EXISTS projects (
   planned_at TEXT,
   plan_note TEXT,
   chat_from INTEGER,
-  interview TEXT
+  interview TEXT,
+  gate TEXT
 );
 
 CREATE TABLE IF NOT EXISTS teams (

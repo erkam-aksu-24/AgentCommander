@@ -154,11 +154,11 @@ export function planPrompt(project: Project, files: { path: string; kind: string
   ].filter(Boolean).join("\n"));
 }
 
-export function reviewPrompt(tasks: Task[], s: Settings, projects: Record<string, Project>, userNotes: string[] = [], skills: SkillText[] = [], teams: Record<string, Team> = {}, memory = ""): string {
+export function reviewPrompt(tasks: Task[], s: Settings, projects: Record<string, Project>, userNotes: string[] = [], skills: SkillText[] = [], teams: Record<string, Team> = {}, memory = "", checks: Record<number, string> = {}): string {
   const conv = [...new Set(tasks.map(t => (t.project ? projects[t.project]?.conventions : undefined)).filter((c): c is string => !!c))].join("\n");
   const list = tasks.map(t => {
     const p = t.project ? projects[t.project] : undefined;
-    return `- #${t.id} "${t.title}" (level ${t.level ?? 3}${p ? `, project ${p.name}: ${p.path}${p.git ? " [git]" : ""}` : ""})`;
+    return `- #${t.id} "${t.title}" (level ${t.level ?? 3}${p ? `, project ${p.name}: ${p.path}${p.git ? " [git]" : ""}` : ""})${checks[t.id] ? ` — ${checks[t.id]}` : ""}`;
   }).join("\n");
   return cap([
     `You are the MANAGER (top agent). Workers finished the tasks below and put them in review. Check each one for real, then decide.`,

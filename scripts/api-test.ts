@@ -955,6 +955,18 @@ try {
     assert.equal(r1.status, 200);
     assert.deepEqual(r1.json, { ok: true });
 
+    const g0 = await get("/api/project/gate/suggest?name=p1");
+    assert.equal(g0.status, 200);
+    assert.deepEqual(g0.json, { commands: [] });
+    assert.equal((await get("/api/project/gate/suggest?name=yok")).status, 404);
+    assert.equal((await post("/api/project/gate", { name: "p1", enabled: true, commands: [" npm test ", ""] })).status, 200);
+    assert.equal((await post("/api/project/gate", { name: "p1", enabled: true, commands: [] })).status, 400, "nothing to run");
+    assert.equal((await post("/api/project/gate", { name: "p1", enabled: true, commands: ["a\nb"] })).status, 400, "one line per command");
+    assert.equal((await post("/api/project/gate", { name: "yok", enabled: false, commands: [] })).status, 404);
+    const gs = (await get("/api/state")).json as { projects: Record<string, { gate?: unknown }> };
+    assert.deepEqual(gs.projects.p1!.gate, { enabled: true, commands: ["npm test"] });
+    assert.equal((await post("/api/project/gate", { name: "p1", enabled: false, commands: [] })).status, 200);
+
     const r2 = await post("/api/project/brief", { name: "yok" });
     assert.equal(r2.status, 404);
     assert.deepEqual(r2.json, { error: "project not found" });

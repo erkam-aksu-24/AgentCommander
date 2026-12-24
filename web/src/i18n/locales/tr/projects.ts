@@ -42,6 +42,16 @@ export default {
     saveRules: "Kuralları kaydet",
     rulesHint: "Bağlayıcıdır: görev metniyle çelişirse kural geçer; üst ajan incelemede de buna bakar.",
   },
+  gate: {
+    title: "Otomatik kontrol",
+    enable: "Her görev bitince bu komutları çalıştır",
+    placeholder: "Her satıra bir komut, ör:\nnpm run lint\nnpm test",
+    save: "Kontrolü kaydet",
+    suggest: "Komut öner",
+    noSuggestion: "package.json içinde lint, typecheck, build ya da test betiği bulunamadı. Komutları elle yazın.",
+    hint: "Geçerse görev incelemeye gider; geçmezse hatayla birlikte yeniden denenir (en fazla 3 deneme). node_modules yoksa önce bağımlılıklar kurulur.",
+    risk: "Dikkat: bu komutlar ajanın yazdığı kodu korumalı alanın dışında, sizin kullanıcı yetkinizle çalıştırır. Yalnızca güvendiğiniz projelerde açın.",
+  },
   files: {
     title: "2 · Gereksinim dosyaları",
     drop: "PDF / MD gereksinim dosyalarını buraya bırakın veya seçin",
