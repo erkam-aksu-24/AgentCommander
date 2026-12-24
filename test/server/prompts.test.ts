@@ -112,6 +112,12 @@ describe("reviewPrompt", () => {
     expect(p).toContain("REPORT.md");
     expect(p).toContain("snake_case only");
   });
+  it("leaves the merge to the user when they give the final approval", () => {
+    const own = reviewPrompt([task(4, { project: "Shop" })], settings, { Shop: { ...project, finalApproval: true } });
+    expect(own).toContain("Do NOT merge the branch");
+    expect(own).not.toContain("git merge --no-ff <branch>");
+    expect(chatPrompt([], [], [], settings, { Shop: { ...project, finalApproval: true } })).toContain("never merge its collab/ branches");
+  });
   it("mentions bridge channels only when teams exist", () => {
     expect(p).toContain("CHANNEL.md");
     expect(reviewPrompt([task(1)], settings, {})).not.toContain("CHANNEL.md");

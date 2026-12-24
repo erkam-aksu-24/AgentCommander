@@ -144,6 +144,11 @@ tasksRoutes.post("/api/task/:id{[0-9]+}", async c => {
     const patch: Partial<Omit<Task, "id" | "log">> = { updatedAt: now };
     if (status === "todo" && tk.status !== "todo") patch.attemptsSince = st.runs.nextId(); // a human reopened it: fresh attempts
     if (status) patch.status = status;
+    if (status === "todo" && tk.status === "review") { // sent back: the next worker continues from the reviewed work
+      const last = st.runs.list({ kind: "worker", taskId: id }).at(-1);
+      if (last) patch.rework = { runId: last.id, by: HUMAN };
+    }
+    if (status === "done") patch.rework = undefined;
     if (prio) patch.priority = prio as (typeof PRIORITIES)[number];
     if (hasLevel) patch.level = b.level === "" || b.level === null ? undefined : lvN;
     if (hasModel) patch.model = modelV || undefined;

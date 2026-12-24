@@ -160,6 +160,7 @@ export function reviewPrompt(tasks: Task[], s: Settings, projects: Record<string
     const p = t.project ? projects[t.project] : undefined;
     return `- #${t.id} "${t.title}" (level ${t.level ?? 3}${p ? `, project ${p.name}: ${p.path}${p.git ? " [git]" : ""}` : ""})${checks[t.id] ? ` — ${checks[t.id]}` : ""}`;
   }).join("\n");
+  const finalApproval = tasks.some(t => t.project && projects[t.project]?.finalApproval); // a batch comes from one project
   return cap([
     `You are the MANAGER (top agent). Workers finished the tasks below and put them in review. Check each one for real, then decide.`,
     `\n## Tasks in review\n${list}`,
@@ -176,7 +177,7 @@ export function reviewPrompt(tasks: Task[], s: Settings, projects: Record<string
     `\n## For each task`,
     `1. Read it with collab_list_tasks (status "review") — the log says what the worker did and, for git projects, the branch (collab/…) and worktree folder.`,
     `2. Inspect the actual result: read the changed files (use git diff / git log on the branch for git projects). Check the acceptance criteria in the task description. Do not trust the worker's summary.`,
-    `3. If it is correct: for a git project merge the branch into the project's main branch (git merge --no-ff <branch>); if the merge conflicts or fails, abort it and send the task back instead. Then collab_update_task status="done" with a note of what you verified.`,
+    finalApproval ? `3. If it is correct: the USER gives the final approval in this project. Do NOT merge the branch and do not change the project's main branch. Call collab_update_task status="done" with a note of what you verified and what the user should look at: it is recorded as your recommendation and the task stays in review until the user approves and merges it.` : `3. If it is correct: for a git project merge the branch into the project's main branch (git merge --no-ff <branch>); if the merge conflicts or fails, abort it and send the task back instead. Then collab_update_task status="done" with a note of what you verified.`,
     `4. If it is wrong or incomplete: collab_update_task status="todo" with a note saying exactly what to fix. If the worker clearly lacked capability, also raise its level by one (collab_update_task level=N+1, max 6) so a stronger model retries it.`,
     `5. Never mark done something you did not inspect. You may fix a tiny issue yourself if faster than sending it back, but say so in the note.`,
     `6. When ALL tasks of a project are done, write its .agentcommander/REPORT.md (what was built, how to run it, open issues; use a path relative to that project's folder when it is your working directory, otherwise the absolute path with backslashes only) and send a short collab_send_message to "all".`,
@@ -186,7 +187,7 @@ export function reviewPrompt(tasks: Task[], s: Settings, projects: Record<string
 
 export function chatPrompt(pending: string[], recent: string[], tasks: Task[], s: Settings, projects: Record<string, Project>, skills: SkillText[] = [], teams: Record<string, Team> = {}, memory = "", invoked = ""): string {
   const counts = (["todo", "in_progress", "review", "blocked", "done"] as const).map(k => k + ": " + tasks.filter(t => t.status === k).length).join(", ");
-  const proj = Object.values(projects).map(p => "- " + p.name + ": " + p.path).join("\n");
+  const proj = Object.values(projects).map(p => "- " + p.name + ": " + p.path + (p.finalApproval ? " (the user gives the final approval here: never merge its collab/ branches or finish its tasks yourself)" : "")).join("\n");
   return cap([
     "You are the MANAGER (top agent) of a team of cheaper worker agents. The user wrote to you in the dashboard chat and is waiting for an answer.",
     "\n## New message(s) from the user — answer these",

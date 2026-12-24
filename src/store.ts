@@ -85,6 +85,9 @@ export const defaultSettings = (): Settings => ({
   },
   manager: { engine: "claude", model: "sonnet" }, parallel: 2, autoReview: true, worktrees: true, permission: "sandbox", paused: false, context7: false, language: "tr", uiLanguage: "tr", managerCommands: ["git", "dotnet", "npm", "node", "python", "pytest", "go", "cargo"], models: []
 });
+/** A comment on one line of a task's diff. side: line number in the new or the old version of the file; `code` is the line itself. */
+export interface ReviewComment { file: string; line: number; side: "new" | "old"; code: string; text: string }
+export interface TaskRework { runId: number; by: string; note?: string; comments?: ReviewComment[]; /** The work did not merge cleanly when it was sent back. */ conflict?: { target: string; files: string[] } }
 export interface Task {
   id: number; title: string; description: string; status: TaskStatus; project?: string; priority?: "low" | "medium" | "high" | "critical";
   /** Manager's difficulty rating 1–6 → engine/model via settings.team. `model` ("<engine>:<model>", e.g. "claude:opus-high") overrides it. */
@@ -97,6 +100,10 @@ export interface Task {
   triages?: number; triagedLog?: number;
   /** Created by an agent outside a user-started plan/chat while permission was "full": the dispatcher skips it until a human approves it. */
   needsApproval?: boolean;
+  /** Sent back from review: the next worker run continues from this run's work and follows the request. Cleared when it is back in review. */
+  rework?: TaskRework;
+  /** The manager's recommendation to approve, for projects where the user has the last word (Project.finalApproval). */
+  opinion?: { runId: number; by: string; at: string; note: string };
   assignee: string | null; createdBy: string; createdAt: string; updatedAt: string;
   log: { by: string; at: string; note: string }[];
 }
@@ -162,6 +169,8 @@ export interface Project {
   /** Binding rules for every agent on this project (naming, language, style…). Injected into plan, review and worker prompts. */
   conventions?: string;
   gate?: ProjectGate;
+  /** Only the user finishes this project's tasks: the manager reviews and records a recommendation, it cannot set a task to done. */
+  finalApproval?: boolean;
   planStatus?: "idle" | "planning" | "ready" | "error"; plannedAt?: string; planNote?: string;
   /** Chat messages with an id below this are not shown to the manager in this project's chat (set by /temizle and after /compact). */
   chatFrom?: number;

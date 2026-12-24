@@ -43,6 +43,11 @@ export default {
     saveRules: "Save rules",
     rulesHint: "Binding: if a rule conflicts with the task text, the rule wins; the manager agent checks it during review too.",
   },
+  finalApproval: {
+    title: "Final approval",
+    enable: "I give the final approval",
+    hint: "When on, the manager agent reviews the work and writes its opinion but cannot finish the task; it is merged when you approve it on the Board. When off, the manager can approve and merge by itself.",
+  },
   gate: {
     title: "Automatic checks",
     enable: "Run these commands whenever a task finishes",

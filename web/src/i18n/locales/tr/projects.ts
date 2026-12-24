@@ -42,6 +42,11 @@ export default {
     saveRules: "Kuralları kaydet",
     rulesHint: "Bağlayıcıdır: görev metniyle çelişirse kural geçer; üst ajan incelemede de buna bakar.",
   },
+  finalApproval: {
+    title: "Son onay",
+    enable: "Son onay bende",
+    hint: "Açıkken üst ajan işi inceler ve görüşünü yazar, ama görevi bitiremez; siz Pano'da onaylayınca birleştirilir. Kapalıyken üst ajan kendisi onaylayıp birleştirebilir.",
+  },
   gate: {
     title: "Otomatik kontrol",
     enable: "Her görev bitince bu komutları çalıştır",

@@ -1,7 +1,7 @@
 import type { EngineInfo, EngineStatus, ManagerSetupState } from "../../../src/engines/types";
 import type { ModelInfo, State } from "../../../src/store";
 
-export type { TaskStatus, Task, Message, Run, RunGate, Settings, Project, ProjectGate, Team, Skill, Note, FileLock, Profile, Interview, InterviewQuestion, InterviewAnswer, InterviewDraft, DraftTeam, ChatCard, ChatQuestionsCard, ChatProjectCard } from "../../../src/store";
+export type { TaskStatus, Task, ReviewComment, Message, Run, RunGate, Settings, Project, ProjectGate, Team, Skill, Note, FileLock, Profile, Interview, InterviewQuestion, InterviewAnswer, InterviewDraft, DraftTeam, ChatCard, ChatQuestionsCard, ChatProjectCard } from "../../../src/store";
 
 /** The /api/state payload: the stored state plus values the server adds per request. */
 export type ApiState = State & {
@@ -9,6 +9,7 @@ export type ApiState = State & {
   cpu: number; now: number; running: number[]; managerBusy: boolean;
 };
 export type { ChangedFile } from "../../../src/changes";
+export type { ReviewInfo } from "../../../src/review";
 
 /** One engine from GET /api/engines: what it is, whether it is ready, and its models. */
 export type EngineView = Omit<EngineInfo, "mcp"> & EngineStatus & { models: ModelInfo[]; managerSetup?: ManagerSetupState };

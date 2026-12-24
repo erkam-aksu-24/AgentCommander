@@ -8,6 +8,7 @@ import "./theme/palette.css";
 import "./theme/right.css";
 import "./theme/board.css";
 import "./theme/task-dialog.css";
+import "./theme/review.css";
 import "./theme/markdown.css";
 import "./theme/projects.css";
 import "./theme/interview.css";

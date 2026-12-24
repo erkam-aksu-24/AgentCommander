@@ -78,6 +78,13 @@ export function ProjectCard({ project, onShowOnBoard, onOpenDoc }: {
         </div>
       </div>
       <GateSection project={project} />
+      <div>
+        <div className="sec">{tr("projects.finalApproval.title")}</div>
+        <label className="chk">
+          <input type="checkbox" checked={!!project.finalApproval} onChange={e => void act("/api/project/final-approval", { name: project.name, on: e.target.checked })} />{tr("projects.finalApproval.enable")}
+        </label>
+        <div className="hint after">{tr("projects.finalApproval.hint")}</div>
+      </div>
       <FilesSection name={project.name} />
       <PlanSection project={project} briefDraft={brief} conventionsDraft={conventions} onDraftsSaved={() => { setBrief(null); setConventions(null); }} onOpenDoc={onOpenDoc} />
       {tasks.length ? <ProjectStats tasks={tasks} /> : null}

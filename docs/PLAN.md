@@ -12,6 +12,13 @@ Her madde uygulamaya geçmeden önce ayrıca ayrıntılı olarak planlanacak; pl
 - **A2 Pano düzeltmesi:** kolonlar en az 208 px; dar panoda (mesaj paneli açıkken de) boş kolonlar ince şeride daralır ve
   üzerine kart sürüklenince açılır; kart alt satırı kolondan taşmaz.
 
+- **A3 Test/lint/build kapısı:** proje başına komutlar, varsayılan kapalı; geçmezse önceki denemenin dalından devam ederek yeniden
+  deneme. Motor kurulu değilse yedeğe geçiş.
+
+- **A4 İnceleme penceresi:** diff, satır yorumu, "Değişiklik iste" (işçi önceki işinin üzerinden devam eder), "Onayla ve birleştir"
+  (dal gerçekten birleştirilir). Proje başına "Son onay bende" ayarı, varsayılan kapalı.
+  - Kapsam dışı bırakıldı: yan yana diff, kod renklendirme, pencerede kod düzenleme.
+
 ## Uygulama sırası
 
 A2 → A3 (+ A1'den "motor kurulu değilse yedeğe geç, anlaşılır hata göster") → A4 → A5 → A9 → A10 → A7 → B maddeleri → A6 → A8 → A1.
@@ -22,8 +29,8 @@ A1'deki sihirbaz bilerek en sonda: tam yayımlamadan önce, eklenen bütün öze
 1. **İlk çalıştırma sihirbazı** (en son, yayımlama öncesi): kurulu motorlara göre seviye tablosunu otomatik düzelt; atanmış motor yoksa yedeğe geç;
    hata mesajlarına çözüm eylemi ekle (ör. `spawn agy ENOENT` yerine "Antigravity kurulu değil → Modeller'de değiştir").
 2. **Pano düzeltmesi** (yapıldı): mesaj paneli açıkken kolonların sıkışıp taşması (`web/src/theme/board.css`, `.col` / `.board`).
-3. **Test/lint/build kapısı:** her görev sonunda projeye tanımlı komutlar çalışsın; geçmezse otomatik yeniden deneme.
-4. **Diff ve inceleme arayüzü:** onaylamadan önce diff görünsün; satır yorumu, "değişiklik iste" akışı.
+3. **Test/lint/build kapısı** (yapıldı): her görev sonunda projeye tanımlı komutlar çalışsın; geçmezse otomatik yeniden deneme.
+4. **Diff ve inceleme arayüzü** (yapıldı): onaylamadan önce diff görünsün; satır yorumu, "değişiklik iste" akışı.
 5. **Kartta canlı log ve gerçek ilerleme:** sahte ilerleme animasyonu kalksın; geçen süre, son çıktı satırı, değişen dosya sayısı.
 6. **GitHub entegrasyonu:** PR açma ve CI durumunu geri bildirme.
 7. **Token/maliyet takibi:** motor çıktılarından okunabilen kadarı; proje ve gün bazında bütçe ve durdurma.

@@ -7,5 +7,6 @@ import chat from "./chat.js";
 import interview from "./interview.js";
 import changes from "./changes.js";
 import db from "./db.js";
+import review from "./review.js";
 
-export const tr = { http, dispatch, worktrees, devserver, chat, interview, changes, db };
+export const tr = { http, dispatch, worktrees, devserver, chat, interview, changes, db, review };

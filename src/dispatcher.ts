@@ -20,4 +20,5 @@ export { engineArgs } from "./dispatch/spawn.js";
 export { inboxDir, listRequirementFiles, startPlan } from "./dispatch/plan.js";
 export { startInterviewTurn } from "./dispatch/interview-runner.js";
 export { chatReplyText } from "./dispatch/chat-runner.js";
+export { sweep } from "./dispatch/housekeeping.js";
 export { startDispatcher } from "./dispatch/loop.js";

@@ -13,7 +13,7 @@ import { TaskSkills } from "./TaskSkills";
 // An unapplied level/model draft outlives the dialog (it unmounts on close); the old UI kept it until another task was opened.
 let keptDraft: TaskDraft | null = null;
 
-export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClose: () => void; onWatch: (taskId: number) => void }) {
+export function TaskDialog({ taskId, onClose, onWatch, onReview, onApprove }: { taskId: number; onClose: () => void; onWatch: (taskId: number) => void; onReview: (taskId: number) => void; onApprove: (taskId: number) => void }) {
   const { state: s, act } = useApp();
   const toast = useToast();
   const confirm = useConfirm();
@@ -100,6 +100,7 @@ export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClo
         </div>
       )}
       {live && <button className="btn sm" onClick={() => { onClose(); onWatch(t.id); }}>{tr("board.taskDialog.watch")}</button>}
+      {t.status === "review" && <button className="btn sm" onClick={() => onReview(t.id)}>{tr("board.taskDialog.openReview")}</button>}
       <h3>{tr("board.taskDialog.history")}</h3>
       {t.log.length
         ? t.log.map((l, i) => (
@@ -139,7 +140,7 @@ export function TaskDialog({ taskId, onClose, onWatch }: { taskId: number; onClo
           {t.team && !Object.keys(s.teams).includes(t.team) && <option value={t.team}>{tr("board.taskDialog.teamOption", { name: t.team })}</option>}
         </select>
         <button className="btn" onClick={() => void saveNote()}>{tr("board.taskDialog.saveNote")}</button>
-        <button className="btn ok" onClick={() => void save({ status: "done", note: tr("board.approvedNote") })}>{tr("board.taskDialog.approveDone")}</button>
+        <button className="btn ok" onClick={() => t.status === "review" ? onApprove(t.id) : void save({ status: "done", note: tr("board.approvedNote") })}>{tr("board.taskDialog.approveDone")}</button>
         <button className="btn" onClick={() => void save({ status: "todo", note: tr("board.reopenedNote") })}>{tr("board.taskDialog.reopen")}</button>
         <button className="btn bad" onClick={() => void remove()}>{tr("board.taskDialog.delete")}</button>
         <button className="btn" onClick={onClose}>{tr("board.taskDialog.close")}</button>
