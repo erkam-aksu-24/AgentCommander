@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { readManagerJson } from "../interview.js";
 import type { ModelInfo } from "../store.js";
+import { createClaudeStream } from "./claude-stream.js";
 import { mergeEnv, runShort, spawnBuilt } from "./spawn.js";
 import type { BuiltArgs, EngineAdapter, EngineStatus, RunRequest, Spawned } from "./types.js";
 
@@ -92,7 +93,8 @@ export const claudeEngine: EngineAdapter = {
         stdin: req.prompt
       };
     }
-    const args = ["-p", req.prompt, "--model", model, ...(effort ? ["--effort", effort] : []), "--no-session-persistence", "--output-format", "text"];
+    const args = ["-p", req.prompt, "--model", model, ...(effort ? ["--effort", effort] : []), "--no-session-persistence",
+      ...(req.kind === "worker" ? ["--output-format", "stream-json", "--verbose"] : ["--output-format", "text"])]; // a worker's card shows its steps live
     if (req.kind === "manager") {
       const allow = [...(req.mcp?.allowTools ?? []), ...(req.managerCommands ?? []).map(c => `Bash(${c}:*)`)];
       args.push("--permission-mode", "acceptEdits");
@@ -113,6 +115,13 @@ export const claudeEngine: EngineAdapter = {
     const interview = req.kind === "interview";
     const built = self.buildArgs(req);
     const p = spawnBuilt(self.exe(), built, req.cwd, interview, false, mergeEnv(req.env, built.env));
+    if (req.kind === "worker") {
+      const stream = createClaudeStream(req.cwd);
+      p.child.stdout!.on("data", stream.stdout);
+      p.child.stderr!.on("data", stream.stderr);
+      p.child.stdout!.once("end", stream.end);
+      return { child: p.child, read: stream.log, result: async () => stream.outcome(), outcome: stream.outcome };
+    }
     return {
       child: p.child,
       read: p.read,

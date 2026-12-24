@@ -161,6 +161,8 @@ export interface RunGate {
   /** End of the failed command's output. */
   output?: string;
   steps: { command: string; ok: boolean; ms: number }[];
+  /** While running: which step this is, counting the dependency install as one. */
+  at?: { step: number; total: number };
 }
 export interface Project {
   name: string; path: string; git: boolean;

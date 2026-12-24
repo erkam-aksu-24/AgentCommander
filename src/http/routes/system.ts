@@ -12,6 +12,7 @@ import { ensureAgyContext7 } from "../../context7.js";
 import { syncClaudeSkills } from "../../skillsync.js";
 import { addMessage, memoryKey, setChatFrom } from "../../chat.js";
 import { read } from "../../db/tx.js";
+import { runProgress } from "../../dispatch/progress.js";
 import { t } from "../../i18n/index.js";
 
 const PauseBody = z.object({
@@ -209,8 +210,9 @@ export const systemRoutes = new Hono<Env>();
 systemRoutes.get("/api/state", async c => {
   if (c.req.query("panel") !== undefined) viewer.polled(); // only the open panel counts (the launcher's own checks do not)
   const s = await read(st => st.snapshot());
+  const live = runProgress(c.req.query("panel") !== undefined);
   const running = s.runs.filter(r => r.status === "running" && isRunning(r.id)).map(r => r.id);
-  return json(c, 200, { dir: COLLAB_DIR, me: HUMAN, displayName: DISPLAY_NAME, version: VERSION, buildId: BUILD_ID, cpu: cpuPct(), now: Date.now(), running, managerBusy: managerActive(), ...s });
+  return json(c, 200, { dir: COLLAB_DIR, me: HUMAN, displayName: DISPLAY_NAME, version: VERSION, buildId: BUILD_ID, cpu: cpuPct(), now: Date.now(), running, live, managerBusy: managerActive(), ...s });
 });
 
 systemRoutes.get("/api/stt", c => { // microphone: is local Whisper available? (?warm=1 loads the model in the background)

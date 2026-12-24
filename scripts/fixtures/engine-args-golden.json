@@ -15,7 +15,8 @@
         "sonnet",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--permission-mode",
         "acceptEdits"
       ]
@@ -41,7 +42,8 @@
         "sonnet",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--permission-mode",
         "acceptEdits",
         "--add-dir",
@@ -70,7 +72,8 @@
         "sonnet",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--permission-mode",
         "acceptEdits",
         "--mcp-config",
@@ -98,7 +101,8 @@
         "sonnet",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--permission-mode",
         "acceptEdits"
       ]
@@ -120,7 +124,8 @@
         "sonnet",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--permission-mode",
         "acceptEdits"
       ]
@@ -146,7 +151,8 @@
         "sonnet",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--permission-mode",
         "acceptEdits",
         "--add-dir",
@@ -175,7 +181,8 @@
         "sonnet",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--permission-mode",
         "acceptEdits",
         "--mcp-config",
@@ -203,7 +210,8 @@
         "sonnet",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--permission-mode",
         "acceptEdits"
       ]
@@ -225,7 +233,8 @@
         "sonnet",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--dangerously-skip-permissions"
       ]
     }
@@ -250,7 +259,8 @@
         "sonnet",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--dangerously-skip-permissions",
         "--add-dir",
         "D:\\a",
@@ -278,7 +288,8 @@
         "sonnet",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--dangerously-skip-permissions",
         "--mcp-config",
         "C:\\c7.json",
@@ -305,7 +316,8 @@
         "sonnet",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--dangerously-skip-permissions"
       ]
     }
@@ -328,7 +340,8 @@
         "high",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--permission-mode",
         "acceptEdits"
       ]
@@ -356,7 +369,8 @@
         "high",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--permission-mode",
         "acceptEdits",
         "--add-dir",
@@ -387,7 +401,8 @@
         "high",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--permission-mode",
         "acceptEdits",
         "--mcp-config",
@@ -417,7 +432,8 @@
         "high",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--permission-mode",
         "acceptEdits"
       ]
@@ -441,7 +457,8 @@
         "high",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--permission-mode",
         "acceptEdits"
       ]
@@ -469,7 +486,8 @@
         "high",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--permission-mode",
         "acceptEdits",
         "--add-dir",
@@ -500,7 +518,8 @@
         "high",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--permission-mode",
         "acceptEdits",
         "--mcp-config",
@@ -530,7 +549,8 @@
         "high",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--permission-mode",
         "acceptEdits"
       ]
@@ -554,7 +574,8 @@
         "high",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--dangerously-skip-permissions"
       ]
     }
@@ -581,7 +602,8 @@
         "high",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--dangerously-skip-permissions",
         "--add-dir",
         "D:\\a",
@@ -611,7 +633,8 @@
         "high",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--dangerously-skip-permissions",
         "--mcp-config",
         "C:\\c7.json",
@@ -640,7 +663,8 @@
         "high",
         "--no-session-persistence",
         "--output-format",
-        "text",
+        "stream-json",
+        "--verbose",
         "--dangerously-skip-permissions"
       ]
     }

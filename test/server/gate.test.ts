@@ -48,7 +48,8 @@ describe("runGate", () => {
     expect(g).toMatchObject({ status: "passed", steps: [{ command: "node a.cjs", ok: true }, { ok: true }] });
     expect(seen.out).toContain("$ node a.cjs");
     expect(seen.out).toContain("ci=1 in " + path.basename(dir));
-    expect(seen.progress.map(p => p.status)).toEqual(["running", "running"]);
+    expect(seen.progress.map(p => [p.status, p.at])).toEqual([["running", { step: 1, total: 2 }], ["running", { step: 2, total: 2 }]]);
+    expect(g!.at).toBeUndefined();
   });
   it("stops at the first failure and keeps its output", async () => {
     file("bad.cjs", "console.error('\\u001b[31m1 test failed\\u001b[0m'); process.exit(3)");
@@ -74,7 +75,9 @@ describe("runGate", () => {
   }, 15_000);
   it("reports a failed dependency install as error, not as a failed check", async () => {
     pkg({ name: "x", version: "1.0.0", dependencies: { y: "not a valid version!!" } });
-    const g = await runGate(dir, ["node -v"], hooks().h);
+    const { h, seen } = hooks();
+    const g = await runGate(dir, ["node -v"], h);
+    expect(seen.progress[0]!.at).toEqual({ step: 1, total: 2 }); // the install counts as a step
     expect(g).toMatchObject({ status: "error", command: "npm install --no-audit --no-fund" });
     expect(g!.steps).toHaveLength(1);
   }, 60_000);

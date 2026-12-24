@@ -19,6 +19,9 @@ Her madde uygulamaya geçmeden önce ayrıca ayrıntılı olarak planlanacak; pl
   (dal gerçekten birleştirilir). Proje başına "Son onay bende" ayarı, varsayılan kapalı.
   - Kapsam dışı bırakıldı: yan yana diff, kod renklendirme, pencerede kod düzenleme.
 
+- **A5 Kartta canlı ilerleme:** aşama, geçen süre, son çıktı satırı, değişen dosyalar, 3 dakika sessizlikte uyarı. Claude işçileri
+  adımlarını canlı yazar (`stream-json`). Yüzde yok: motorlar bildirmiyor.
+
 ## Uygulama sırası
 
 A2 → A3 (+ A1'den "motor kurulu değilse yedeğe geç, anlaşılır hata göster") → A4 → A5 → A9 → A10 → A7 → B maddeleri → A6 → A8 → A1.
@@ -31,7 +34,7 @@ A1'deki sihirbaz bilerek en sonda: tam yayımlamadan önce, eklenen bütün öze
 2. **Pano düzeltmesi** (yapıldı): mesaj paneli açıkken kolonların sıkışıp taşması (`web/src/theme/board.css`, `.col` / `.board`).
 3. **Test/lint/build kapısı** (yapıldı): her görev sonunda projeye tanımlı komutlar çalışsın; geçmezse otomatik yeniden deneme.
 4. **Diff ve inceleme arayüzü** (yapıldı): onaylamadan önce diff görünsün; satır yorumu, "değişiklik iste" akışı.
-5. **Kartta canlı log ve gerçek ilerleme:** sahte ilerleme animasyonu kalksın; geçen süre, son çıktı satırı, değişen dosya sayısı.
+5. **Kartta canlı log ve gerçek ilerleme** (yapıldı): sahte ilerleme animasyonu kalksın; geçen süre, son çıktı satırı, değişen dosya sayısı.
 6. **GitHub entegrasyonu:** PR açma ve CI durumunu geri bildirme.
 7. **Token/maliyet takibi:** motor çıktılarından okunabilen kadarı; proje ve gün bazında bütçe ve durdurma.
 8. **Linux/macOS desteği:** başlatıcı, klasör seçici, yol kuralları.

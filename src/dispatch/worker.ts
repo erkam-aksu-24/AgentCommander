@@ -25,6 +25,7 @@ import { prepareAgySettings, neutralCwd } from "../sandbox.js";
 import { killTree } from "../proctree.js";
 import { commitWorkerChanges, isCleanWorktree, isManagedWorktree, resetWorktree } from "../worktrees.js";
 import { MAX_ATTEMPTS, PERMISSION_RE, PRIORITY_RANK, collabEnv, git, liveFlush, timeoutText, workerLabel } from "./common.js";
+import { endProgress, setPhase, startProgress, touchOutput } from "./progress.js";
 import { spawnEngine } from "./spawn.js";
 import { handles, type Handle } from "./state.js";
 import { t } from "../i18n/index.js";
@@ -54,6 +55,11 @@ async function prepareWorkdir(s: Pick<State, "projects" | "settings">, task: Tas
 }
 
 async function executeWorker(taskId: number, runId: number, route: Route, label: string) {
+  startProgress(runId);
+  try { await runWorker(taskId, runId, route, label); } catch (e) { endProgress(runId); throw e; }
+}
+
+async function runWorker(taskId: number, runId: number, route: Route, label: string) {
   const s0 = await read(st => ({
     task: st.tasks.get(taskId),
     settings: st.settings.get(),
@@ -66,6 +72,7 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
     runs: st.runs.list({ kind: "worker", taskId })
   }));
   if (!s0.task) { // deleted between the claim and the start
+    endProgress(runId);
     await write(label, "worker", st => { st.runs.update(runId, { status: "error", endedAt: new Date().toISOString(), output: t("dispatch.worker.taskDeleted"), stopped: true }); }).catch(() => undefined);
     return;
   }
@@ -88,6 +95,7 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
     if (flush) clearInterval(flush);
     const orphan = handles.get(runId)?.orphan === true;
     handles.delete(runId);
+    endProgress(runId);
     const out = readOut();
     for (const c of chanBefore) { // team messages the worker appended → show them in the dashboard feed
       const added = await channelSince(task.team ?? "", c.peer, c.size).catch(() => "");
@@ -160,6 +168,9 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
     });
     const handle: Handle = { child: sp.child, kind: "worker", taskId, stopped: false };
     handles.set(runId, handle);
+    setPhase(runId, "run");
+    sp.child.stdout?.on("data", () => touchOutput(runId));
+    sp.child.stderr?.on("data", () => touchOutput(runId));
     flush = liveFlush(label, runId, { get child() { return handle.child; }, read: readOut });
     const timer = setTimeout(() => { handle.timedOut = true; killTree(sp!.child); }, (RUN_TIMEOUT_S + 30) * 1000);
     let startError = false;
@@ -190,10 +201,11 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
     const check = async (committed: boolean): Promise<RunGate | null | undefined> => {
       const cfg = (await read(st => st.projects.get(task.project ?? "")))?.gate; // read now: the user may have changed it meanwhile
       if (!gateActive(cfg)) return undefined;
+      setPhase(runId, "check");
       const tidy = committed && (await isCleanWorktree(workdir));
       const result = await runGate(workdir, cfg.commands, {
         onChild: child => { handle.child = child; if (handle.stopped) killTree(child); },
-        onOutput: text => { gateOut = (gateOut + text).slice(-OUTPUT_CAP); },
+        onOutput: text => { touchOutput(runId); gateOut = (gateOut + text).slice(-OUTPUT_CAP); },
         onProgress: g => { void write(label, "worker", st => { if (!finished) st.runs.update(runId, { gate: g }); }).catch(() => undefined); },
         stopped: () => handle.stopped
       });
@@ -204,7 +216,7 @@ async function executeWorker(taskId: number, runId: number, route: Route, label:
       clearTimeout(timer);
       if (startError) return;
       if (handle.stopped) return void finish("error", t("dispatch.worker.stopped"), "todo", branch, true);
-      const out = sp!.read().trim();
+      const out = (sp!.outcome?.() ?? sp!.read()).trim();
       const summary = out.slice(-1500) || t("dispatch.worker.noOutput");
       if (handle.timedOut) return void finish("error", `${timeoutText(RUN_TIMEOUT_S + 30)} (${engineLabel}: ${route.model})\n${summary}`, "retry", branch);
       if (code === 0 && /headless mode cannot prompt for/i.test(out)) {

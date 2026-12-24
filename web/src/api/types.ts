@@ -3,10 +3,15 @@ import type { ModelInfo, State } from "../../../src/store";
 
 export type { TaskStatus, Task, ReviewComment, Message, Run, RunGate, Settings, Project, ProjectGate, Team, Skill, Note, FileLock, Profile, Interview, InterviewQuestion, InterviewAnswer, InterviewDraft, DraftTeam, ChatCard, ChatQuestionsCard, ChatProjectCard } from "../../../src/store";
 
+import type { RunProgress } from "../../../src/dispatch/progress";
+export type { RunProgress };
+
 /** The /api/state payload: the stored state plus values the server adds per request. */
 export type ApiState = State & {
   dir: string; me: string; displayName: string; version: string; buildId: number;
   cpu: number; now: number; running: number[]; managerBusy: boolean;
+  /** Live worker runs by run id: phase, last output time, changed files. */
+  live: Record<string, RunProgress>;
 };
 export type { ChangedFile } from "../../../src/changes";
 export type { ReviewInfo } from "../../../src/review";

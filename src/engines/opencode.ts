@@ -6,6 +6,7 @@ import { StringDecoder } from "node:string_decoder";
 import { context7Server } from "../context7.js";
 import type { ModelInfo } from "../store.js";
 import { mergeEnv, runShort, spawnBuilt } from "./spawn.js";
+import { compact, isRecord, summarizeToolInput } from "./steps.js";
 import type { BuiltArgs, EngineAdapter, EngineStatus, McpServer, RunRequest, Spawned } from "./types.js";
 import { t } from "../i18n/index.js";
 
@@ -19,12 +20,9 @@ const MODELS_TIMEOUT_MS = 30_000;
 const MODELS_TTL_MS = 10 * 60_000;
 const MODELS_RETRY_MS = 60_000;
 const MODELS_MAX_OUT = 1_000_000;
-const TOOL_INPUT_CAP = 120;
 const INTERVIEW_SCHEMA_PROMPT =
   "\n\nReturn ONLY one JSON object that matches this JSON schema, with no prose and no code fences:\n";
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
 const isValidId = (id: string): boolean => id.length <= OPENCODE_ID_MAX && OPENCODE_ID_RE.test(id);
 const isMissingExe = (exe: string): boolean =>
   (path.isAbsolute(exe) || /\.(cmd|bat|exe)$/i.test(exe)) && !existsSync(exe);
@@ -162,29 +160,6 @@ export function opencodeConfig(req: RunRequest): Record<string, unknown> {
     if (entry) mcp.context7 = entry;
   }
   return Object.keys(mcp).length ? { permission, mcp } : { permission };
-}
-
-const compact = (s: string, cap = TOOL_INPUT_CAP): string => {
-  const one = s.replace(/\s+/g, " ").trim();
-  return one.length > cap ? `${one.slice(0, cap - 1)}…` : one;
-};
-
-function summarizeToolInput(input: unknown): string {
-  if (typeof input === "string") return compact(input);
-  if (!isRecord(input)) return "";
-  for (const key of ["command", "code", "filePath", "file_path", "path", "url", "pattern", "query"]) {
-    const val = input[key];
-    if (typeof val === "string" && val.trim()) return compact(val);
-  }
-  for (const val of Object.values(input)) {
-    if (typeof val === "string" && val.trim()) return compact(val);
-  }
-  try {
-    const json = JSON.stringify(input);
-    return json && json !== "{}" ? compact(json) : "";
-  } catch {
-    return "";
-  }
 }
 
 function extractText(ev: Record<string, unknown>): string | null {
