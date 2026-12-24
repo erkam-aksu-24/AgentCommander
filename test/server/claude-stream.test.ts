@@ -76,10 +76,10 @@ describe("claude event stream", () => {
     expect(run(text("a".repeat(15_000)) + text("b".repeat(15_000))).log().length).toBe(20_000);
   });
 
-  it("only workers stream; the manager and interviews keep their format", () => {
+  it("workers and the manager stream; interviews keep their single JSON object", () => {
     const base: RunRequest = { kind: "worker", model: "sonnet", prompt: "p", cwd: "/w", permission: "edits", addDirs: [] };
     const fmt = (kind: RunRequest["kind"]) => { const a = claudeEngine.buildArgs({ ...base, kind }).args; return a[a.indexOf("--output-format") + 1]; };
-    expect(["worker", "manager", "interview"].map(k => fmt(k as RunRequest["kind"]))).toEqual(["stream-json", "text", "json"]);
+    expect(["worker", "manager", "interview"].map(k => fmt(k as RunRequest["kind"]))).toEqual(["stream-json", "stream-json", "json"]);
     expect(claudeEngine.buildArgs(base).args).toContain("--verbose"); // stream-json needs it
   });
 });

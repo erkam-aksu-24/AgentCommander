@@ -6,7 +6,8 @@ import { useEngines } from "../../api/useEngines";
 import { useUsage } from "../../api/useUsage";
 import { PageActions } from "../../layout/PageActions";
 import { engineLabel } from "../../lib/models";
-import { WARNING_LABEL, avgDur, errorRate, fmtLong, fmtWhen, limitPct } from "../../lib/usage";
+import { WARNING_LABEL, avgDur, errorRate, fmtLong, fmtTokens, fmtUsd, fmtWhen, limitPct } from "../../lib/usage";
+import { BudgetBox } from "./BudgetBox";
 
 const PERIODS = [1, 7, 30] as const;
 
@@ -64,6 +65,8 @@ function EngineCard({ u, label, days, onSaved }: { u: EngineUsage; label: string
         {stat(t("usage.stat.avg"), avgDur(u.period))}
         {stat(t("usage.stat.errors"), u.period.errors + " (" + errorRate(u.period) + ")", u.period.errors ? "r" : "")}
         {stat(t("usage.stat.quotaHits"), u.period.quotaHits, u.period.quotaHits ? "r" : "")}
+        {stat(t("usage.stat.tokens"), u.period.tokens ? fmtTokens(u.period.tokens) : "—")}
+        {stat(t("usage.stat.cost"), u.period.costUsd ? "~" + fmtUsd(u.period.costUsd) : "—")}
       </div>
       {pct !== null && (
         <div className="ubar" title={t("usage.todayOfLimit", { runs: u.today.runs, limit: u.limit ?? 0 })}>
@@ -73,6 +76,7 @@ function EngineCard({ u, label, days, onSaved }: { u: EngineUsage; label: string
       {days > 1 && <Spark daily={u.daily} />}
       <div className="umeta">
         <span>{t("usage.meta.workers", { worker: u.workerRuns, manager: u.managerRuns })}</span>
+        {u.period.noData > 0 && <span>{t("usage.meta.noData", { count: u.period.noData })}</span>}
         {u.period.stopped > 0 && <span>{t("usage.meta.stopped", { n: u.period.stopped })}</span>}
         {u.period.running > 0 && <span>{t("usage.meta.running", { n: u.period.running })}</span>}
         <span>{u.lastRunAt ? t("usage.meta.lastRun", { when: fmtWhen(u.lastRunAt) }) : t("usage.meta.noRuns")}</span>
@@ -112,6 +116,7 @@ export function UsageView() {
         </div>
         {error && <div className="uwarn w-over">{t("usage.loadFailed", { error })}</div>}
         {!report && !error && <div className="empty">{t("usage.loading")}</div>}
+        {report && <BudgetBox report={report} onSaved={() => void reload()} />}
         <div className="ugrid">
           {report?.engines.map(u => (
             <EngineCard key={u.engine} u={u} label={engineLabel(engines, u.engine)} days={report.days} onSaved={() => void reload()} />

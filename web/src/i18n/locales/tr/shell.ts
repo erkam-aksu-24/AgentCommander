@@ -84,6 +84,9 @@ export default {
   },
   pauseBar: {
     paused: "⏸ Duraklatıldı",
+    budgetAll: "Günlük bütçe doldu: yeni görev başlatılmıyor",
+    budgetProjects: "Günlük bütçesi dolan projeler: {names}",
+    budgetHint: "Süren işler tamamlanır, gece yarısı kendiliğinden devam eder. Sınırı Kullanım ekranından değiştirebilirsiniz.",
     since: " · {time} saatinden beri",
     hint: "{todo} görev bekliyor",
     hintActive: " · {active} iş bitiyor, yenisi başlamaz",

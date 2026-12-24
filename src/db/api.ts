@@ -60,6 +60,8 @@ export interface RunsRepo {
   update(id: number, patch: Partial<Omit<Run, "id">>): Run | undefined;
   /** Worker runs of the task that were not stopped by the user and have id >= sinceRunId (today's attempt count). */
   attempts(taskId: number, sinceRunId: number): number;
+  /** Reported tokens and cost of the runs started since then, per project (null = no project). */
+  spend(since: string): { project: string | null; usd: number; tokens: number }[];
   /** The newest worker run of the task whose output is not empty. */
   lastWorkerOutput(taskId: number): Run | undefined;
   /** The id the next insert will get (used for Task.attemptsSince). */

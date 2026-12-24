@@ -11,6 +11,7 @@ import { ensureBridge } from "../../teams.js";
 import { projectFile } from "../../chat.js";
 import { addProject } from "../projectreg.js";
 import { read } from "../../db/tx.js";
+import { BUDGET_MAX_TOKENS, BUDGET_MAX_USD, parseBudget } from "../../budget.js";
 import { GATE_COMMAND_MAX, GATE_MAX_COMMANDS, parseGateCommands, suggestGate } from "../../gate.js";
 import { t } from "../../i18n/index.js";
 
@@ -35,6 +36,11 @@ const ProjectGateBody = z.object({
   name: f.text(60),
   enabled: f.flag(),
   commands: f.any()
+});
+
+const ProjectBudgetBody = z.object({
+  name: f.text(60),
+  budget: f.any()
 });
 
 const ProjectDeleteBody = z.object({
@@ -137,6 +143,20 @@ projectsRoutes.get("/api/project/gate/suggest", async c => {
   const name = c.req.query("name") ?? "";
   const p = await read(st => st.projects.get(name));
   return p ? json(c, 200, { commands: await suggestGate(p.path) }) : json(c, 404, { error: "project not found" });
+});
+
+projectsRoutes.post("/api/project/budget", async c => {
+  const b = await readJson(c, ProjectBudgetBody);
+  const budget = b.budget === undefined ? null : parseBudget(b.budget);
+  if (!budget) return bad(c, t("http.system.budgetInvalid", { usd: BUDGET_MAX_USD, tokens: BUDGET_MAX_TOKENS }));
+  const ok = await act(st => {
+    const p = st.projects.get(b.name);
+    if (!p) return false;
+    if (budget.usd || budget.tokens) p.budget = budget; else delete p.budget;
+    st.projects.put(b.name, p);
+    return true;
+  });
+  return ok ? json(c, 200, { ok: true }) : json(c, 404, { error: "project not found" });
 });
 
 projectsRoutes.post("/api/project/gate", async c => {

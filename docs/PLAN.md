@@ -26,6 +26,9 @@ Her madde uygulamaya geçmeden önce ayrıca ayrıntılı olarak planlanacak; pl
   Liste boş gelir (test komutları işçinin kodunu korumasız çalıştırdığı için, A3 kapısıyla aynı karar); hazır setler tek tıkla eklenir.
 - **A10 Temizlik:** Ayarlar'daki kutuda klasör ve dal ayrı ayrı silinir. Yaş sınırı kapalı gelir ve yalnızca klasörü siler; dalı
   yalnızca kullanıcı silebilir. Açık ya da incelemedeki görevlerin işi listelenmez.
+- **A7 Token ve maliyet:** her çalışmanın bildirilen kullanımı kaydedilir (Claude ve OpenCode token + tahmini tutar, Codex yalnızca
+  token, Antigravity yok). Kullanım sekmesinde motor ve proje toplamları; genel ve proje başına günlük bütçe, varsayılan yok.
+  Bütçe dolunca kendiliğinden başlayan işler durur, süren işler tamamlanır.
 
 ## Uygulama sırası
 
@@ -41,7 +44,7 @@ A1'deki sihirbaz bilerek en sonda: tam yayımlamadan önce, eklenen bütün öze
 4. **Diff ve inceleme arayüzü** (yapıldı): onaylamadan önce diff görünsün; satır yorumu, "değişiklik iste" akışı.
 5. **Kartta canlı log ve gerçek ilerleme** (yapıldı): sahte ilerleme animasyonu kalksın; geçen süre, son çıktı satırı, değişen dosya sayısı.
 6. **GitHub entegrasyonu:** PR açma ve CI durumunu geri bildirme.
-7. **Token/maliyet takibi:** motor çıktılarından okunabilen kadarı; proje ve gün bazında bütçe ve durdurma.
+7. **Token/maliyet takibi** (yapıldı): motor çıktılarından okunabilen kadarı; proje ve gün bazında bütçe ve durdurma.
 8. **Linux/macOS desteği:** başlatıcı, klasör seçici, yol kuralları.
 9. **Güvenli komut izin listesi** (yapıldı): varsayılan modda `npm test`, `git` gibi komutlara izin; "Tam izin" son çare olsun.
 10. **Worktree/dal temizliği** (yapıldı): bloke ve terk edilmiş görevlerin worktree ve `collab/*` dalları için temizleme düğmesi ve yaş sınırı.

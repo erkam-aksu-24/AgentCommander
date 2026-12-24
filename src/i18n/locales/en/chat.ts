@@ -10,6 +10,12 @@ export default {
   noReplyRetry: "I could not produce a reply to your message; I will try once more.",
   teamChannel: "Team conversation ({team} ↔ {peer}):\n{text}",
   autoReviewFailed: "The automatic review produced no result for #{ids}; please check by hand.",
+  budget: {
+    usd: "${spent} / ${limit}",
+    tokens: "{spent} / {limit} tokens",
+    all: "The daily budget is used up ({amount}). No new tasks or automatic reviews are started; running jobs finish. Work continues by itself at midnight; you can change the limit on the Usage page.",
+    project: "The daily budget of the project \"{name}\" is used up ({amount}). No new tasks or automatic reviews are started in this project; running jobs finish. Work continues by itself at midnight; you can change the limit on the Usage page.",
+  },
   commands: {
     help: [
       "Commands (they do not go to the manager agent; the panel handles them instantly):",

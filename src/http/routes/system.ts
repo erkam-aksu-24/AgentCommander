@@ -5,6 +5,7 @@ import { BUILD_ID, DISPLAY_NAME, HUMAN, VERSION, act, cpuPct, viewer } from "../
 import { COLLAB_DIR, LEVELS, type Engine } from "../../store.js";
 import { abandonTaskRuns, isRunning, managerActive, managerSetupError, startPlan, stopAll, stopRun } from "../../dispatcher.js";
 import { CLAUDE_ALIASES, allQualified, knownModels, parseQualified, validModel } from "../../models.js";
+import { BUDGET_MAX_TOKENS, BUDGET_MAX_USD, budgetStates, parseBudget } from "../../budget.js";
 import { CLEANUP_DAYS_MAX } from "../../cleanup.js";
 import { WORKER_COMMANDS_MAX, parseWorkerCommands } from "../../commands.js";
 import { getEngine } from "../../engines/index.js";
@@ -47,6 +48,7 @@ const SettingsBody = z.object({
   managerCommands: f.any(),
   workerCommands: f.any(),
   cleanupDays: f.any(),
+  budget: f.any(),
   permission: f.text(10),
   autoReview: f.bool(),
   worktrees: f.bool(),
@@ -213,10 +215,10 @@ export const systemRoutes = new Hono<Env>();
 
 systemRoutes.get("/api/state", async c => {
   if (c.req.query("panel") !== undefined) viewer.polled(); // only the open panel counts (the launcher's own checks do not)
-  const s = await read(st => st.snapshot());
+  const { s, budgets } = await read(st => ({ s: st.snapshot(), budgets: budgetStates(st) }));
   const live = runProgress(c.req.query("panel") !== undefined);
   const running = s.runs.filter(r => r.status === "running" && isRunning(r.id)).map(r => r.id);
-  return json(c, 200, { dir: COLLAB_DIR, me: HUMAN, displayName: DISPLAY_NAME, version: VERSION, buildId: BUILD_ID, cpu: cpuPct(), now: Date.now(), running, live, managerBusy: managerActive(), ...s });
+  return json(c, 200, { dir: COLLAB_DIR, me: HUMAN, displayName: DISPLAY_NAME, version: VERSION, buildId: BUILD_ID, cpu: cpuPct(), now: Date.now(), running, live, budgets, managerBusy: managerActive(), ...s });
 });
 
 systemRoutes.get("/api/stt", c => { // microphone: is local Whisper available? (?warm=1 loads the model in the background)
@@ -382,6 +384,8 @@ systemRoutes.post("/api/settings", async c => {
   }
   const days = b.cleanupDays === undefined ? undefined : Number(b.cleanupDays);
   if (days !== undefined && (!Number.isInteger(days) || days < 0 || days > CLEANUP_DAYS_MAX)) return bad(c, t("http.system.cleanupDays", { max: CLEANUP_DAYS_MAX }));
+  const budget = b.budget === undefined ? undefined : parseBudget(b.budget);
+  if (budget === null) return bad(c, t("http.system.budgetInvalid", { usd: BUDGET_MAX_USD, tokens: BUDGET_MAX_TOKENS }));
   const permRaw = b.permission, perm = (permRaw === "edits" || permRaw === "sandbox" || permRaw === "full") ? permRaw : undefined;
   if (permRaw && !perm) return bad(c, t("http.system.permissionMode"));
   let limits: Record<string, number> | undefined;
@@ -410,6 +414,7 @@ systemRoutes.post("/api/settings", async c => {
     if (b.managerFigma !== undefined) { if (b.managerFigma) settings.managerFigma = true; else delete settings.managerFigma; }
     if (sbxAllow) { if (sbxAllow.length) settings.sandboxAllow = sbxAllow; else delete settings.sandboxAllow; }
     if (cmds) settings.managerCommands = cmds;
+    if (budget) { if (budget.usd || budget.tokens) settings.budget = budget; else delete settings.budget; }
     if (days !== undefined) { if (days) settings.cleanupDays = days; else delete settings.cleanupDays; }
     if (workerCmds) { if (workerCmds.length) settings.workerCommands = workerCmds; else delete settings.workerCommands; }
     if (limits) {

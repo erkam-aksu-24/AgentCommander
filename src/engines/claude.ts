@@ -6,6 +6,7 @@ import { readManagerJson } from "../interview.js";
 import type { ModelInfo } from "../store.js";
 import { WORKER_DENY } from "../commands.js";
 import { createClaudeStream } from "./claude-stream.js";
+import { claudeJsonUsage } from "./usage.js";
 import { mergeEnv, runShort, spawnBuilt } from "./spawn.js";
 import type { BuiltArgs, EngineAdapter, EngineStatus, RunRequest, Spawned } from "./types.js";
 
@@ -95,7 +96,7 @@ export const claudeEngine: EngineAdapter = {
       };
     }
     const args = ["-p", req.prompt, "--model", model, ...(effort ? ["--effort", effort] : []), "--no-session-persistence",
-      ...(req.kind === "worker" ? ["--output-format", "stream-json", "--verbose"] : ["--output-format", "text"])]; // a worker's card shows its steps live
+      "--output-format", "stream-json", "--verbose"]; // steps show up live, and the last event reports tokens and cost
     if (req.kind === "manager") {
       const allow = [...(req.mcp?.allowTools ?? []), ...(req.managerCommands ?? []).map(c => `Bash(${c}:*)`)];
       args.push("--permission-mode", "acceptEdits");
@@ -120,17 +121,18 @@ export const claudeEngine: EngineAdapter = {
     const interview = req.kind === "interview";
     const built = self.buildArgs(req);
     const p = spawnBuilt(self.exe(), built, req.cwd, interview, false, mergeEnv(req.env, built.env));
-    if (req.kind === "worker") {
+    if (!interview) {
       const stream = createClaudeStream(req.cwd);
       p.child.stdout!.on("data", stream.stdout);
       p.child.stderr!.on("data", stream.stderr);
       p.child.stdout!.once("end", stream.end);
-      return { child: p.child, read: stream.log, result: async () => stream.outcome(), outcome: stream.outcome };
+      return { child: p.child, read: stream.log, result: async () => stream.outcome(), outcome: stream.outcome, usage: stream.usage };
     }
     return {
       child: p.child,
       read: p.read,
-      result: async () => (interview ? normalizeClaudeInterview(p.stdout()) : p.read())
+      result: async () => normalizeClaudeInterview(p.stdout()),
+      usage: () => claudeJsonUsage(p.stdout())
     };
   },
   async status(): Promise<EngineStatus> {

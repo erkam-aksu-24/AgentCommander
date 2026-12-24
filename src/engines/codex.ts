@@ -6,6 +6,7 @@ import path from "node:path";
 import { CONTEXT7_URL } from "../context7.js";
 import { COLLAB_DIR, type ModelInfo } from "../store.js";
 import { mergeEnv, runShort, spawnBuilt, type BuiltProcess } from "./spawn.js";
+import { codexUsage } from "./usage.js";
 import { MODEL_ID_RE, type BuiltArgs, type EngineAdapter, type EngineStatus, type McpServer, type RunRequest, type Spawned } from "./types.js";
 import { t } from "../i18n/index.js";
 
@@ -357,6 +358,7 @@ export const codexEngine: EngineAdapter = {
     return {
       child: p.child,
       read: p.read,
+      usage: () => codexUsage(p.read()),
       // interview: the schema JSON (nulls stripped) or null; other runs: the final message, else the output tail
       result: async () => {
         const text = await finalText;

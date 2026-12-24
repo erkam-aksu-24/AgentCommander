@@ -12,6 +12,12 @@ export default {
   noReplyRetry: "Mesajınıza yanıt üretemedim; bir kez daha deneyeceğim.",
   teamChannel: "Takım yazışması ({team} ↔ {peer}):\n{text}",
   autoReviewFailed: "Otomatik inceleme #{ids} için sonuç üretemedi; lütfen elle bakın.",
+  budget: {
+    usd: "{spent} $ / {limit} $",
+    tokens: "{spent} / {limit} token",
+    all: "Günlük bütçe doldu ({amount}). Yeni görev ve otomatik inceleme başlatılmıyor, süren işler tamamlanıyor. Gece yarısı kendiliğinden devam eder; sınırı Kullanım ekranından değiştirebilirsiniz.",
+    project: "\"{name}\" projesinin günlük bütçesi doldu ({amount}). Bu projede yeni görev ve otomatik inceleme başlatılmıyor, süren işler tamamlanıyor. Gece yarısı kendiliğinden devam eder; sınırı Kullanım ekranından değiştirebilirsiniz.",
+  },
   commands: {
     help: [
       "Komutlar (üst ajana gitmez, panel anında işler):",

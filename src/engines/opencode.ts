@@ -7,6 +7,7 @@ import { WORKER_DENY } from "../commands.js";
 import { context7Server } from "../context7.js";
 import type { ModelInfo } from "../store.js";
 import { mergeEnv, runShort, spawnBuilt } from "./spawn.js";
+import { opencodeStepParts, toUsage } from "./usage.js";
 import { compact, isRecord, summarizeToolInput } from "./steps.js";
 import type { BuiltArgs, EngineAdapter, EngineStatus, McpServer, RunRequest, Spawned } from "./types.js";
 import { t } from "../i18n/index.js";
@@ -239,6 +240,7 @@ function createOpencodeTextTracker() {
   let cur: string[] = [];
   let last: string[] = [];
   let pending = "";
+  const used = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 };
   const feedLine = (line: string) => {
     const trimmed = line.trim();
     if (!trimmed.startsWith("{")) return;
@@ -247,6 +249,10 @@ function createOpencodeTextTracker() {
     if (!isRecord(parsed)) return;
     if (parsed.type === "step_start" || parsed.type === "step_finish") {
       cur = [];
+      if (parsed.type === "step_finish") {
+        const step = opencodeStepParts(parsed);
+        for (const k of Object.keys(used) as (keyof typeof used)[]) used[k] += step[k] ?? 0;
+      }
     } else if (parsed.type === "text") {
       const text = extractText(parsed);
       if (text !== null) {
@@ -284,7 +290,8 @@ function createOpencodeTextTracker() {
     text(): string | null {
       const joined = last.join("").trim();
       return joined || null;
-    }
+    },
+    usage: () => toUsage(used)
   };
 }
 
@@ -364,7 +371,8 @@ export const opencodeEngine: EngineAdapter = {
     return {
       child: p.child,
       read,
-      result: async () => tracker.text() ?? read()
+      result: async () => tracker.text() ?? read(),
+      usage: tracker.usage
     };
   },
 

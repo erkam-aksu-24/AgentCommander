@@ -9,6 +9,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { COLLAB_DIR, type RunGate, type State, type Task } from "../store.js";
 import { addMessage } from "../chat.js";
+import { budgetStates, overBudget } from "../budget.js";
 import { read, write } from "../db/tx.js";
 import { knownModels, type Route } from "../models.js";
 import { classifyFailure, clearExhausted, failKindLabel, planFailover, routeTask } from "../failover.js";
@@ -97,13 +98,14 @@ async function runWorker(taskId: number, runId: number, route: Route, label: str
     handles.delete(runId);
     endProgress(runId);
     const out = readOut();
+    const usage = sp?.usage?.();
     for (const c of chanBefore) { // team messages the worker appended → show them in the dashboard feed
       const added = await channelSince(task.team ?? "", c.peer, c.size).catch(() => "");
       if (added) await write("dispatcher", "system", st => { addMessage(st, { from: "dispatcher", to: "all", text: t("chat.teamChannel", { team: task.team ?? "undefined", peer: c.peer, text: added.slice(0, 700) }), ...(task.project ? { project: task.project } : {}) }); }).catch(() => undefined);
     }
     await write(label, "worker", st => {
       const now = new Date().toISOString();
-      st.runs.update(runId, { status, endedAt: now, output: out, pid: undefined, ...(gate ? { gate } : {}), ...(stopped ? { stopped: true } : {}) });
+      st.runs.update(runId, { status, endedAt: now, output: out, pid: undefined, ...(gate ? { gate } : {}), ...(usage ? { usage } : {}), ...(stopped ? { stopped: true } : {}) });
       const tk = orphan ? undefined : st.tasks.get(taskId);
       if (tk) {
         let next: "review" | "blocked" | "todo" = taskStatus === "retry" ? "todo" : taskStatus;
@@ -277,8 +279,9 @@ export async function startWorkers(slots: number) {
         }
       }
       const view = { tasks, teams: st.teams.all() };
+      const budgets = budgetStates(st);
       const pick = tasks
-        .filter(t => t.status === "todo" && !t.needsApproval && depsDone(view, t) && teamWaiting(view, t).length === 0)
+        .filter(t => t.status === "todo" && !overBudget(budgets, t.project) && !t.needsApproval && depsDone(view, t) && teamWaiting(view, t).length === 0)
         .sort((a, b) => (PRIORITY_RANK[a.priority ?? "medium"]! - PRIORITY_RANK[b.priority ?? "medium"]!) || a.id - b.id)[0];
       if (!pick) return null;
       const route = routeTask(pick, st.settings.get(), known);

@@ -1,5 +1,48 @@
 import { localeTag, t } from "../i18n";
-import type { EngineUsage, UsageBucket } from "../../../src/usage";
+import type { EngineUsage, UsageBucket, UsageReport } from "../../../src/usage";
+import type { ApiState, Budget, RunUsage } from "../api/types";
+
+/** "12.345" / "12,345". */
+export const fmtTokens = (n: number): string => new Intl.NumberFormat(localeTag()).format(Math.round(n));
+
+/** Estimated price; amounts under a cent keep four digits so they do not read as free. */
+export const fmtUsd = (n: number): string =>
+  new Intl.NumberFormat(localeTag(), { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", minimumFractionDigits: 2, maximumFractionDigits: n > 0 && n < 0.01 ? 4 : 2 }).format(n);
+
+/** Tokens and cost of finished runs. "—" = no runs or no numbers from the engine; "≥" = some runs reported none. */
+export function fmtSpend(b: Pick<UsageBucket, "tokens" | "costUsd" | "noData">): string {
+  if (!b.tokens && !b.costUsd) return "—";
+  return (b.noData ? "≥ " : "") + t("usage.tokens", { count: Math.round(b.tokens), n: fmtTokens(b.tokens) }) + (b.costUsd ? " · ~" + fmtUsd(b.costUsd) : "");
+}
+
+/** One run's use, or the sum of several; "" when nothing was reported. */
+export function fmtRunUsage(...runs: (RunUsage | undefined)[]): string {
+  const known = runs.filter(u => u !== undefined);
+  const b = { tokens: 0, costUsd: 0, noData: known.some(u => u.partial) ? 1 : 0 };
+  for (const u of known) { b.tokens += u.tokens; b.costUsd += u.costUsd ?? 0; }
+  return b.tokens || b.costUsd ? fmtSpend(b) : "";
+}
+
+type Spent = Pick<UsageBucket, "tokens" | "costUsd" | "noData">;
+/** all = everything together; project = can have a budget; other = runs without a project or of a removed one. */
+export interface BudgetRow { kind: "all" | "project" | "other"; name: string; today: Spent; period: Spent; budget?: Budget; over: boolean }
+
+/** The rows of the budget table: the total first, then the projects by use, unused ones last. */
+export function budgetRows(state: Pick<ApiState, "projects" | "settings" | "budgets">, report: Pick<UsageReport, "projects">): BudgetRow[] {
+  const none: Spent = { tokens: 0, costUsd: 0, noData: 0 };
+  const sum = (pick: "today" | "period") => report.projects.reduce<Spent>((a, p) => ({ tokens: a.tokens + p[pick].tokens, costUsd: a.costUsd + p[pick].costUsd, noData: a.noData + p[pick].noData }), none);
+  const over = (project: string | null) => (state.budgets ?? []).some(b => b.over && b.project === project);
+  const row = (name: string, u?: { today: Spent; period: Spent }): BudgetRow => {
+    const p = state.projects[name]!;
+    return { kind: "project", name, today: u?.today ?? none, period: u?.period ?? none, ...(p.budget ? { budget: p.budget } : {}), over: over(name) };
+  };
+  const known = (name: string | null): name is string => name !== null && Object.hasOwn(state.projects, name);
+  return [
+    { kind: "all", name: t("usage.budget.all"), today: sum("today"), period: sum("period"), ...(state.settings.budget ? { budget: state.settings.budget } : {}), over: over(null) },
+    ...report.projects.map((u): BudgetRow => known(u.project) ? row(u.project, u) : { kind: "other", name: u.project === null ? t("usage.budget.noProject") : t("usage.budget.removed", { name: u.project }), today: u.today, period: u.period, over: false }),
+    ...Object.keys(state.projects).filter(n => !report.projects.some(u => u.project === n)).map(n => row(n))
+  ];
+}
 
 /** "1 sa 5 dk", "4 dk 12 sn", "35 sn". */
 export function fmtLong(ms: number): string {

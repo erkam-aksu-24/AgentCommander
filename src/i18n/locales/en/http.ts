@@ -99,6 +99,7 @@ export default {
     managerCannot: "{engine} cannot be the manager agent.",
     managerUnknownModel: "Manager agent: unknown model \"{model}\"",
     parallelRange: "The number of parallel workers must be 0–6 (0 = pause).",
+    budgetInvalid: "The budget must be a number: 0–{usd} USD and 0–{tokens} tokens (empty = no limit).",
     cleanupDays: "The age limit must be 0–{max} days (0 = off).",
     workerCommands: {
       form: "Invalid command: \"{command}\". Enter only the program and subcommand (e.g. npm test); quotes, *, && and similar are not allowed.",

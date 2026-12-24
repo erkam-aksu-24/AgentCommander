@@ -2,7 +2,9 @@
  * Per-engine usage summary for the panel's "Kullanım" view, computed from the run records.
  *
  * Assumptions (first version):
- *  - There is no token or credit data: the engine CLIs do not report it in one common form. Usage is measured in runs and run time.
+ *  - Tokens and cost come from what each engine reports for a run (engines/usage.ts): Claude and OpenCode both, Codex one token number,
+ *    Antigravity nothing. `noData` counts the finished runs without such numbers, so a sum is never read as complete when it is not.
+ *  - The cost is the engine's estimate at API prices, not a bill; with a subscription nothing is billed per token.
  *  - The store keeps only the newest runs (see SQL_KEEP in db/sql/store.ts), so very old days may be incomplete; `oldestRunAt` says how far back the data goes.
  *  - A run counts toward the engine in `run.engine`; old records without it fall back to the "<engine>:<model>" prefix of `run.model`, else "agy"
  *    (same rule as the panel's engineLabel: worker runs from before engines were recorded ran on Antigravity).
@@ -25,7 +27,15 @@ export interface UsageBucket {
   /** Sum of run durations (running runs count up to now). */
   durationMs: number;
   quotaHits: number;
+  tokens: number;
+  /** Estimated USD at API prices. */
+  costUsd: number;
+  /** Finished runs that reported no token numbers. */
+  noData: number;
 }
+
+/** Tokens and cost of one project (null = runs without a project). */
+export interface ProjectUsage { project: string | null; today: UsageBucket; period: UsageBucket }
 
 export interface EngineUsage {
   engine: Engine;
@@ -48,9 +58,11 @@ export interface UsageReport {
   days: number; generatedAt: string;
   oldestRunAt?: string;
   engines: EngineUsage[];
+  /** Projects with runs in the period, the most used first. */
+  projects: ProjectUsage[];
 }
 
-const emptyBucket = (): UsageBucket => ({ runs: 0, ok: 0, errors: 0, stopped: 0, running: 0, durationMs: 0, quotaHits: 0 });
+const emptyBucket = (): UsageBucket => ({ runs: 0, ok: 0, errors: 0, stopped: 0, running: 0, durationMs: 0, quotaHits: 0, tokens: 0, costUsd: 0, noData: 0 });
 
 /** Local calendar date "YYYY-MM-DD" of a timestamp. */
 export function localDate(ms: number): string {
@@ -75,6 +87,8 @@ function add(b: UsageBucket, r: Run, dur: number, quota: boolean) {
   else if (r.status === "ok") b.ok++;
   else b.errors++;
   if (quota) b.quotaHits++;
+  if (r.usage) { b.tokens += r.usage.tokens; b.costUsd += r.usage.costUsd ?? 0; }
+  else if (r.status !== "running") b.noData++;
 }
 
 /** Last meaningful line of a failed run's output, for the panel. */
@@ -117,6 +131,7 @@ export function computeUsage(
   };
   for (const e of opts.engines ?? []) get(e);
 
+  const projects = new Map<string | null, ProjectUsage>();
   let oldest: number | undefined;
   for (const r of runs) {
     const start = Date.parse(r.startedAt);
@@ -130,6 +145,11 @@ export function computeUsage(
     const quota = isQuotaError(r);
     add(u.period, r, dur, quota);
     if (date === today) add(u.today, r, dur, quota);
+    const name = r.project ?? null;
+    let pu = projects.get(name);
+    if (!pu) projects.set(name, pu = { project: name, today: emptyBucket(), period: emptyBucket() });
+    add(pu.period, r, dur, quota);
+    if (date === today) add(pu.today, r, dur, quota);
     if ((r.kind ?? "worker") === "worker") u.workerRuns++; else u.managerRuns++;
     const day = u.daily.find(d => d.date === date);
     if (day) { day.runs++; if (r.status === "error" && !r.stopped) day.errors++; }
@@ -161,5 +181,5 @@ export function computeUsage(
 
   const order = { quota: 0, over: 1, near: 2, ok: 3 } as const;
   const engines = [...map.values()].sort((a, b) => order[a.warning] - order[b.warning] || b.period.runs - a.period.runs || a.engine.localeCompare(b.engine));
-  return { days, generatedAt: new Date(now).toISOString(), ...(oldest !== undefined ? { oldestRunAt: new Date(oldest).toISOString() } : {}), engines };
+  return { days, generatedAt: new Date(now).toISOString(), ...(oldest !== undefined ? { oldestRunAt: new Date(oldest).toISOString() } : {}), engines, projects: [...projects.values()].sort((a, b) => b.period.costUsd - a.period.costUsd || b.period.tokens - a.period.tokens || b.period.runs - a.period.runs) };
 }
