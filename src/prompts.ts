@@ -98,9 +98,9 @@ export function userNotesBlock(notes: string[]): string {
   return notes.length ? `\n## Instructions from the user (chat; treat as binding, newest last)\n${notes.map(n => `- ${n}`).join("\n")}` : "";
 }
 
-/** The manager's own summary note from /compact (key manager/hafiza): survives a chat-context reset and is shown in every manager run. */
-export function memoryBlock(note?: string): string {
-  return note && note.trim() ? "\n## Your memory (your own earlier summary of the project and decisions)\n" + note.trim().slice(0, 4000) : "";
+/** Records from earlier work (memory.ts memoryText), already cut to size. */
+export function memoryBlock(records?: string): string {
+  return records?.trim() ? "\n## Memory (from earlier work; it may be out of date: the files, the task text and the user's newest words come first)\n" + records.trim() : "";
 }
 
 /** Skills the user invoked with /skill-name in the message box: the manager applies them as the coordinator and attaches them to the tasks it creates. */
@@ -247,7 +247,8 @@ export function sharedNotesBlock(notes: Record<string, Note>): string {
 export function workerPrompt(
   workerName: string, task: Task, workdir: string, skills: SkillText[], extra: string, conventions?: string, language: "tr" | "en" = "tr", context7 = false, tc?: WorkerTeamCtx, sandbox = false, notes: Record<string, Note> = {},
   /** Shell commands (prefixes) the run may use; empty = the engine decides. */
-  commands: readonly string[] = []
+  commands: readonly string[] = [],
+  memory = ""
 ): string {
   // The task comes first: the command-line cap trims the END of the prompt, so skills and bridge text are what gets cut, never the task.
   return cap([
@@ -263,6 +264,7 @@ export function workerPrompt(
     `\n## Task #${task.id}: ${task.title}${task.level ? ` (difficulty ${task.level}/6)` : ""}\n${task.description || "(no description)"}`,
     task.log.length ? `\n## Notes so far\n${task.log.slice(-6).map(l => `- ${l.by}: ${l.note.slice(0, 500)}`).join("\n")}` : "",
     sharedNotesBlock(notes),
+    memoryBlock(memory),
     `\nWhen finished, reply with a SHORT summary in ${language === "en" ? "English" : "Turkish"}: what you changed (files), how you checked it, and anything the reviewer must know.`,
     tc ? teamWorkerBlock(tc, task.id) : "",
     ...skills.map(k => `\n## Skill: ${k.name}\n${k.content}`),

@@ -1,8 +1,9 @@
 /**
  * In-memory Store implementation over a plain State object (used by unit and smoke tests).
  */
-import { removeTask, type FileLock, type Message, type Run, type State, type Task } from "../store.js";
-import { PANEL, type Dict, type HistoryWindow, type MessageQuery, type RunFilter, type Store, type TaskFilter } from "./api.js";
+import { matches, matchCount, queryStems } from "../textsearch.js";
+import { removeTask, type FileLock, type Memory, type Message, type Run, type State, type Task } from "../store.js";
+import { PANEL, type Dict, type HistoryWindow, type MemoryFilter, type MessageQuery, type RunFilter, type Store, type TaskFilter } from "./api.js";
 
 const TASK_FROZEN = new Set(["id", "log"]);
 const ID_ONLY = new Set(["id"]);
@@ -39,6 +40,39 @@ function dict<T>(rec: Record<string, T>): Dict<T> {
       if (!Object.hasOwn(rec, key)) return false;
       delete rec[key];
       return true;
+    }
+  };
+}
+
+function memoriesOf(s: State): Store["memories"] {
+  const all = () => (s.memories ??= []);
+  const fits = (m: Memory, f?: MemoryFilter) =>
+    (f?.project === undefined || m.project === f.project) && (f?.status === undefined || m.status === f.status) &&
+    (f?.kind === undefined || m.kind === f.kind) && (f?.pinned === undefined || !!m.pinned === f.pinned);
+  return {
+    get(id) { const m = all().find(x => x.id === id); return m && copy(m); },
+    list(f) { return all().filter(m => fits(m, f)).map(copy); },
+    insert(m) {
+      const rec: Memory = { ...copy(m), id: (s.nextMemoryId ??= 1) };
+      s.nextMemoryId++;
+      all().push(rec);
+      return copy(rec);
+    },
+    update(id, patch) {
+      const m = all().find(x => x.id === id);
+      if (!m) return undefined;
+      applyPatch(m, patch, ID_ONLY);
+      return copy(m);
+    },
+    delete(id) {
+      const i = all().findIndex(x => x.id === id);
+      if (i >= 0) all().splice(i, 1);
+      return i >= 0;
+    },
+    search(query, f, limit = 20) {
+      const stems = queryStems(query), text = (m: Memory) => `${m.topic ?? ""} ${m.text}`;
+      return all().filter(m => fits(m, f) && matches(stems, text(m)))
+        .sort((a, b) => matchCount(stems, text(b)) - matchCount(stems, text(a)) || b.id - a.id).slice(0, limit).map(copy);
     }
   };
 }
@@ -186,6 +220,8 @@ export function storeOf(s: State): Store {
       },
       nextId() { return s.nextMessageId; }
     },
+
+    memories: memoriesOf(s),
 
     projects: dict(s.projects),
     teams: dict(s.teams),

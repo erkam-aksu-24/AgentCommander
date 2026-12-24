@@ -6,7 +6,7 @@ import { APP_DIR, addMessage } from "../chat.js";
 import { read, write } from "../db/tx.js";
 import { planPrompt } from "../prompts.js";
 import { loadSkillsForManager } from "../skills.js";
-import { failUnstartedRun, humanNotes, insertManagerRun, memoryNote, prepErrorText } from "./common.js";
+import { failUnstartedRun, humanNotes, insertManagerRun, managerMemory, prepErrorText } from "./common.js";
 import { executeManager } from "./manager-runner.js";
 import { withManagerSlot } from "./state.js";
 import { t } from "../i18n/index.js";
@@ -40,15 +40,15 @@ async function planWithSlot(projectName: string, handOff: () => () => void): Pro
     if (settings.paused) return { paused: true as const };
     const project = st.projects.get(projectName);
     if (!project) return { paused: false as const, project: undefined };
-    const skills = st.skills.all();
+    const skills = st.skills.all(), notes = humanNotes(st, project.name);
     return {
       paused: false as const,
       project,
       settings,
       before: st.tasks.list({ project: project.name }).length,
       skillCount: Object.keys(skills).length,
-      notes: humanNotes(st, project.name),
-      memory: memoryNote(st, project.name),
+      notes,
+      memory: managerMemory(st, project.name, project.brief ?? project.name, notes.join("\n")),
       teams: st.teams.all(),
       skills
     };

@@ -5,6 +5,7 @@ import { MUTATING, TOKEN_ERROR, TOKEN_EXEMPT, TOKEN_HEADER, tokenMatches } from 
 import { systemRoutes } from "./routes/system.js";
 import { tasksRoutes } from "./routes/tasks.js";
 import { teamsRoutes } from "./routes/teams.js";
+import { memoryRoutes } from "./routes/memory.js";
 import { profilesRoutes } from "./routes/profiles.js";
 import { skillsRoutes } from "./routes/skills.js";
 import { projectsRoutes } from "./routes/projects.js";
@@ -82,6 +83,7 @@ export function createApp(): Hono<Env> {
   app.route("/", cleanupRoutes);
   app.route("/", teamsRoutes);
   app.route("/", profilesRoutes);
+  app.route("/", memoryRoutes);
   app.route("/", skillsRoutes);
   app.route("/", projectsRoutes);
   app.route("/", cardsRoutes);

@@ -11,6 +11,7 @@
  *    the collab MCP server attached; see managerRoute) plans a project on request (startPlan), runs discovery interviews, answers the
  *    chat and, when settings.autoReview is on, reviews tasks that reach `review` and triages blocked ones. One manager run at a time
  *    (the manager slot in state.ts).
+ *  - memory-runner.ts: keeps the memory records up to date (memory.ts), by rules or with the memory agent; does not use the manager slot.
  *  - recovery.ts: startup clean-up of runs a previous process left "running". loop.ts: the 3 s tick.
  * No shell is used: arguments go straight to the executables.
  */
@@ -20,5 +21,6 @@ export { engineArgs } from "./dispatch/spawn.js";
 export { inboxDir, listRequirementFiles, startPlan } from "./dispatch/plan.js";
 export { startInterviewTurn } from "./dispatch/interview-runner.js";
 export { chatReplyText } from "./dispatch/chat-runner.js";
+export { memoryAgentActive, startMemoryAgent } from "./dispatch/memory-runner.js";
 export { cleanUp, sweep } from "./dispatch/housekeeping.js";
 export { startDispatcher } from "./dispatch/loop.js";

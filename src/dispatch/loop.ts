@@ -3,6 +3,7 @@ import { announceBudgets } from "./budgets.js";
 import { read } from "../db/tx.js";
 import { maybeStartChat } from "./chat-runner.js";
 import { SWEEP_EVERY_MS, sweep } from "./housekeeping.js";
+import { tendMemory } from "./memory-runner.js";
 import { recoverAfterRestart } from "./recovery.js";
 import { maybeStartReview, maybeStartTriage } from "./schedulers.js";
 import { activeWorkerCount, state } from "./state.js";
@@ -17,7 +18,9 @@ export function startDispatcher(log: (m: string) => void) {
       const { settings, todo } = await read(st => ({ settings: st.settings.get(), todo: st.tasks.list({ status: "todo" }).length > 0 }));
       await maybeStartChat(); // replying to the user is allowed while paused: it starts no workers
       if (Date.now() - state.lastSweep >= SWEEP_EVERY_MS) void sweep();
-      if (settings.paused || state.holdNewWork) return; // global pause or panel closed: start nothing (running jobs finish on their own)
+      const mayStart = !settings.paused && !state.holdNewWork;
+      await tendMemory(mayStart);
+      if (!mayStart) return; // global pause or panel closed: start nothing (running jobs finish on their own)
       await announceBudgets();
       const free = Math.max(0, Math.min(6, settings.parallel) - activeWorkerCount());
       if (free > 0 && todo) await startWorkers(free);

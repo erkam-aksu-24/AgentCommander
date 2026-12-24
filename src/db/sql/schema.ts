@@ -1,10 +1,31 @@
 /**
- * SQLite schema for state.db (version 7; MIGRATIONS upgrades older files in place).
+ * SQLite schema for state.db (version 8; MIGRATIONS upgrades older files in place).
  * Scalar fields map 1:1 to columns; short lists and nested documents use JSON TEXT; booleans use INTEGER 0/1.
  * Dictionary tables have `rowid INTEGER PRIMARY KEY` plus a UNIQUE key so `ORDER BY rowid` preserves insertion order.
  */
 
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
+
+/** Memory records and their search index: one row per record with the same rowid, holding folded text (textsearch.ts). */
+const MEMORY_SQL = `
+CREATE TABLE IF NOT EXISTS memories (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project TEXT,
+  kind TEXT NOT NULL,
+  topic TEXT,
+  text TEXT NOT NULL,
+  origin TEXT NOT NULL,
+  sources TEXT NOT NULL,
+  pinned INTEGER,
+  edited INTEGER,
+  status TEXT NOT NULL,
+  merged_into INTEGER,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS memories_project ON memories (project, status);
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(text);
+`;
 
 /** SQL that upgrades a database from version N to N + 1 (keyed by N). Fresh databases get SCHEMA_SQL directly. */
 export const MIGRATIONS: Record<number, string> = {
@@ -13,7 +34,8 @@ export const MIGRATIONS: Record<number, string> = {
   3: "ALTER TABLE projects ADD COLUMN gate TEXT; ALTER TABLE runs ADD COLUMN gate TEXT;",
   4: "ALTER TABLE tasks ADD COLUMN rework TEXT; ALTER TABLE tasks ADD COLUMN opinion TEXT; ALTER TABLE projects ADD COLUMN final_approval INTEGER;",
   5: "ALTER TABLE runs ADD COLUMN usage TEXT; ALTER TABLE projects ADD COLUMN budget TEXT;",
-  6: "ALTER TABLE teams ADD COLUMN profile TEXT;"
+  6: "ALTER TABLE teams ADD COLUMN profile TEXT;",
+  7: "ALTER TABLE projects ADD COLUMN id TEXT;" + MEMORY_SQL
 };
 
 export const SCHEMA_SQL = `
@@ -104,7 +126,8 @@ CREATE TABLE IF NOT EXISTS projects (
   interview TEXT,
   gate TEXT,
   final_approval INTEGER,
-  budget TEXT
+  budget TEXT,
+  id TEXT
 );
 
 CREATE TABLE IF NOT EXISTS teams (
@@ -183,4 +206,4 @@ CREATE TABLE IF NOT EXISTS settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   json TEXT NOT NULL
 );
-`;
+${MEMORY_SQL}`;

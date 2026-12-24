@@ -193,7 +193,7 @@ it("settings missing in the database read as defaults", async dir => {
 it("a version 1 database is upgraded in place: messages are kept and cards are stored", async dir => {
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "fresh");
   const db = new DatabaseSync(path.join(dir, "state.db"));
-  db.exec("ALTER TABLE messages DROP COLUMN card; ALTER TABLE tasks DROP COLUMN needs_approval; ALTER TABLE projects DROP COLUMN gate; ALTER TABLE runs DROP COLUMN gate; ALTER TABLE tasks DROP COLUMN rework; ALTER TABLE tasks DROP COLUMN opinion; ALTER TABLE projects DROP COLUMN final_approval; ALTER TABLE runs DROP COLUMN usage; ALTER TABLE projects DROP COLUMN budget; ALTER TABLE teams DROP COLUMN profile; PRAGMA user_version = 1;");
+  db.exec("ALTER TABLE messages DROP COLUMN card; ALTER TABLE tasks DROP COLUMN needs_approval; ALTER TABLE projects DROP COLUMN gate; ALTER TABLE runs DROP COLUMN gate; ALTER TABLE tasks DROP COLUMN rework; ALTER TABLE tasks DROP COLUMN opinion; ALTER TABLE projects DROP COLUMN final_approval; ALTER TABLE runs DROP COLUMN usage; ALTER TABLE projects DROP COLUMN budget; ALTER TABLE teams DROP COLUMN profile; ALTER TABLE projects DROP COLUMN id; DROP TABLE memories; DROP TABLE memory_fts; PRAGMA user_version = 1;");
   db.exec(`INSERT INTO messages (id, "from", "to", text, at) VALUES (1, 'you', 'manager', 'eski', '${T0}'); INSERT OR REPLACE INTO meta (key, value) VALUES ('nextMessageId', '2');`);
   db.close();
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "ready");
@@ -216,7 +216,7 @@ it("a version 1 database is upgraded in place: messages are kept and cards are s
 it("a version 2 database is upgraded in place: tasks are kept and needsApproval is stored", async dir => {
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "fresh");
   const db = new DatabaseSync(path.join(dir, "state.db"));
-  db.exec("ALTER TABLE tasks DROP COLUMN needs_approval; ALTER TABLE projects DROP COLUMN gate; ALTER TABLE runs DROP COLUMN gate; ALTER TABLE tasks DROP COLUMN rework; ALTER TABLE tasks DROP COLUMN opinion; ALTER TABLE projects DROP COLUMN final_approval; ALTER TABLE runs DROP COLUMN usage; ALTER TABLE projects DROP COLUMN budget; ALTER TABLE teams DROP COLUMN profile; PRAGMA user_version = 2;");
+  db.exec("ALTER TABLE tasks DROP COLUMN needs_approval; ALTER TABLE projects DROP COLUMN gate; ALTER TABLE runs DROP COLUMN gate; ALTER TABLE tasks DROP COLUMN rework; ALTER TABLE tasks DROP COLUMN opinion; ALTER TABLE projects DROP COLUMN final_approval; ALTER TABLE runs DROP COLUMN usage; ALTER TABLE projects DROP COLUMN budget; ALTER TABLE teams DROP COLUMN profile; ALTER TABLE projects DROP COLUMN id; DROP TABLE memories; DROP TABLE memory_fts; PRAGMA user_version = 2;");
   db.exec(`INSERT INTO tasks (id, title, description, status, created_by, created_at, updated_at) VALUES (1, 'eski', '', 'todo', 'you', '${T0}', '${T0}'); INSERT OR REPLACE INTO meta (key, value) VALUES ('nextTaskId', '2');`);
   db.close();
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "ready");
@@ -236,7 +236,7 @@ it("a version 2 database is upgraded in place: tasks are kept and needsApproval 
 it("a version 3 database is upgraded in place: projects are kept, gate settings and results are stored", async dir => {
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "fresh");
   const db = new DatabaseSync(path.join(dir, "state.db"));
-  db.exec("ALTER TABLE projects DROP COLUMN gate; ALTER TABLE runs DROP COLUMN gate; ALTER TABLE tasks DROP COLUMN rework; ALTER TABLE tasks DROP COLUMN opinion; ALTER TABLE projects DROP COLUMN final_approval; ALTER TABLE runs DROP COLUMN usage; ALTER TABLE projects DROP COLUMN budget; ALTER TABLE teams DROP COLUMN profile; PRAGMA user_version = 3;");
+  db.exec("ALTER TABLE projects DROP COLUMN gate; ALTER TABLE runs DROP COLUMN gate; ALTER TABLE tasks DROP COLUMN rework; ALTER TABLE tasks DROP COLUMN opinion; ALTER TABLE projects DROP COLUMN final_approval; ALTER TABLE runs DROP COLUMN usage; ALTER TABLE projects DROP COLUMN budget; ALTER TABLE teams DROP COLUMN profile; ALTER TABLE projects DROP COLUMN id; DROP TABLE memories; DROP TABLE memory_fts; PRAGMA user_version = 3;");
   db.exec("INSERT INTO projects (name, path, git) VALUES ('eski', '/x', 1);");
   db.close();
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "ready");
@@ -262,7 +262,7 @@ it("a version 3 database is upgraded in place: projects are kept, gate settings 
 it("a version 4 database is upgraded in place: tasks and projects are kept, review data is stored", async dir => {
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "fresh");
   const db = new DatabaseSync(path.join(dir, "state.db"));
-  db.exec("ALTER TABLE tasks DROP COLUMN rework; ALTER TABLE tasks DROP COLUMN opinion; ALTER TABLE projects DROP COLUMN final_approval; ALTER TABLE runs DROP COLUMN usage; ALTER TABLE projects DROP COLUMN budget; ALTER TABLE teams DROP COLUMN profile; PRAGMA user_version = 4;");
+  db.exec("ALTER TABLE tasks DROP COLUMN rework; ALTER TABLE tasks DROP COLUMN opinion; ALTER TABLE projects DROP COLUMN final_approval; ALTER TABLE runs DROP COLUMN usage; ALTER TABLE projects DROP COLUMN budget; ALTER TABLE teams DROP COLUMN profile; ALTER TABLE projects DROP COLUMN id; DROP TABLE memories; DROP TABLE memory_fts; PRAGMA user_version = 4;");
   db.exec(`INSERT INTO projects (name, path, git) VALUES ('eski', '/x', 1); INSERT INTO tasks (id, title, description, status, created_by, created_at, updated_at) VALUES (1, 'eski', '', 'review', 'you', '${T0}', '${T0}'); INSERT OR REPLACE INTO meta (key, value) VALUES ('nextTaskId', '2');`);
   db.close();
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "ready");
@@ -290,7 +290,7 @@ it("a version 4 database is upgraded in place: tasks and projects are kept, revi
 it("a version 5 database is upgraded in place: runs and projects are kept, usage and budgets are stored", async dir => {
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "fresh");
   const db = new DatabaseSync(path.join(dir, "state.db"));
-  db.exec("ALTER TABLE runs DROP COLUMN usage; ALTER TABLE projects DROP COLUMN budget; ALTER TABLE teams DROP COLUMN profile; PRAGMA user_version = 5;");
+  db.exec("ALTER TABLE runs DROP COLUMN usage; ALTER TABLE projects DROP COLUMN budget; ALTER TABLE teams DROP COLUMN profile; ALTER TABLE projects DROP COLUMN id; DROP TABLE memories; DROP TABLE memory_fts; PRAGMA user_version = 5;");
   db.exec(`INSERT INTO projects (name, path, git) VALUES ('eski', '/x', 1); INSERT INTO runs (id, task_id, agent, model, started_at, status, workdir, output, project) VALUES (1, 1, 'w', 'claude:sonnet', '${T0}', 'ok', '/x', '', 'eski'); INSERT OR REPLACE INTO meta (key, value) VALUES ('nextRunId', '2');`);
   db.close();
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "ready");
@@ -317,7 +317,7 @@ it("a version 5 database is upgraded in place: runs and projects are kept, usage
 it("a version 6 database is upgraded in place: teams are kept and can get a profile", async dir => {
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "fresh");
   const db = new DatabaseSync(path.join(dir, "state.db"));
-  db.exec("ALTER TABLE teams DROP COLUMN profile; PRAGMA user_version = 6;");
+  db.exec("ALTER TABLE teams DROP COLUMN profile; ALTER TABLE projects DROP COLUMN id; DROP TABLE memories; DROP TABLE memory_fts; PRAGMA user_version = 6;");
   db.exec(`INSERT INTO teams (name, skills, start_after, talks_to, created_at) VALUES ('eski', '["x"]', '[]', '[]', '${T0}');`);
   db.close();
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "ready");
@@ -329,6 +329,27 @@ it("a version 6 database is upgraded in place: teams are kept and can get a prof
       st.teams.put("eski", { ...team, profile: "titiz" });
     });
     await b.read(st => { assert.deepEqual(st.teams.get("eski"), { name: "eski", skills: ["x"], startAfter: [], talksTo: [], createdAt: T0, profile: "titiz" }); });
+  } finally { b.close(); }
+});
+
+it("a version 7 database is upgraded in place: projects are kept, memory records can be stored and found", async dir => {
+  assert.equal(await migrateIfNeeded(dir, "dashboard"), "fresh");
+  const db = new DatabaseSync(path.join(dir, "state.db"));
+  db.exec("ALTER TABLE projects DROP COLUMN id; DROP TABLE memories; DROP TABLE memory_fts; PRAGMA user_version = 7;");
+  db.exec("INSERT INTO projects (name, path, git) VALUES ('eski', '/x', 1);");
+  db.close();
+  assert.equal(await migrateIfNeeded(dir, "dashboard"), "ready");
+  const b = openSql(dir);
+  try {
+    await b.write("t", undefined, st => {
+      assert.equal("id" in st.projects.get("eski")!, false);
+      st.projects.put("eski", { ...st.projects.get("eski")!, id: "abc" });
+      st.memories.insert({ project: "abc", kind: "decision", text: "Kapı varsayılan kapalı", origin: "user", sources: [{ type: "message", id: 1 }], status: "active", createdAt: T0, updatedAt: T0 });
+    });
+    await b.read(st => {
+      assert.equal(st.projects.get("eski")!.id, "abc");
+      assert.equal(st.memories.search("kapi", { project: "abc" }).length, 1);
+    });
   } finally { b.close(); }
 });
 
