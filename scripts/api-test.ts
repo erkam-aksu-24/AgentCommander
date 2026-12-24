@@ -654,6 +654,9 @@ try {
       [{ permission: "x" }, "İzin modu: edits, sandbox veya full."],
       [{ sandboxAllow: ["bad"] }, "Geçersiz kural: bad — biçim: read_url(adres), read_file(yol), write_file(yol), command(komut)"],
       [{ managerCommands: ["a b"] }, "Komutlar: en fazla 20 adet, yalnızca harf/rakam/. _ - (örn. dotnet, npm)."],
+      [{ workerCommands: ["npm test && x"] }, 'Geçersiz komut: "npm test && x". Yalnızca program ve alt komut yazın (örn. npm test); tırnak, *, && gibi işaretler kullanılamaz.'],
+      [{ workerCommands: ["bash"] }, '"bash" listeye eklenemez: içinde her komut çalıştırılabilir, bu da Tam izin demektir.'],
+      [{ workerCommands: ["git push"] }, '"git push" listeye eklenemez: işi yayımlar veya ortak ayarları değiştirir.'],
       [{ team: { "1": { engine: "claude", model: "nope" } } }, 'Seviye 1: bilinmeyen model "nope"'],
       [{ team: { "1": { engine: "ghost", model: "x" } } }, "Bilinmeyen motor"]
     ];
@@ -662,6 +665,11 @@ try {
       assert.equal(r.status, 400, `S10 expected 400 for ${JSON.stringify(payload)}`);
       assert.deepEqual(r.json, { error: expectedErr });
     }
+    assert.equal((await get("/api/state")).json.settings.workerCommands, undefined, "no command is allowed until the user adds one");
+    assert.equal((await post("/api/settings", { workerCommands: [" npm test ", "npm test", ""] })).status, 200);
+    assert.deepEqual((await get("/api/state")).json.settings.workerCommands, ["npm test"]);
+    assert.equal((await post("/api/settings", { workerCommands: [] })).status, 200);
+    assert.equal((await get("/api/state")).json.settings.workerCommands, undefined);
 
     const ok = await post("/api/settings", {
       parallel: 1,

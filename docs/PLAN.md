@@ -22,6 +22,9 @@ Her madde uygulamaya geçmeden önce ayrıca ayrıntılı olarak planlanacak; pl
 - **A5 Kartta canlı ilerleme:** aşama, geçen süre, son çıktı satırı, değişen dosyalar, 3 dakika sessizlikte uyarı. Claude işçileri
   adımlarını canlı yazar (`stream-json`). Yüzde yok: motorlar bildirmiyor.
 
+- **A9 Güvenli komut listesi:** "Korumalı alan" modunda Claude ve OpenCode işçileri yalnızca Ayarlar'daki listeden komut çalıştırır.
+  Liste boş gelir (test komutları işçinin kodunu korumasız çalıştırdığı için, A3 kapısıyla aynı karar); hazır setler tek tıkla eklenir.
+
 ## Uygulama sırası
 
 A2 → A3 (+ A1'den "motor kurulu değilse yedeğe geç, anlaşılır hata göster") → A4 → A5 → A9 → A10 → A7 → B maddeleri → A6 → A8 → A1.
@@ -38,7 +41,7 @@ A1'deki sihirbaz bilerek en sonda: tam yayımlamadan önce, eklenen bütün öze
 6. **GitHub entegrasyonu:** PR açma ve CI durumunu geri bildirme.
 7. **Token/maliyet takibi:** motor çıktılarından okunabilen kadarı; proje ve gün bazında bütçe ve durdurma.
 8. **Linux/macOS desteği:** başlatıcı, klasör seçici, yol kuralları.
-9. **Güvenli komut izin listesi:** varsayılan modda `npm test`, `git` gibi komutlara izin; "Tam izin" son çare olsun.
+9. **Güvenli komut izin listesi** (yapıldı): varsayılan modda `npm test`, `git` gibi komutlara izin; "Tam izin" son çare olsun.
 10. **Worktree/dal temizliği:** bloke ve terk edilmiş görevlerin worktree ve `collab/*` dalları için temizleme düğmesi ve yaş sınırı.
 
 Küçük düzeltmeler:

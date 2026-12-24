@@ -99,6 +99,12 @@ export default {
     managerCannot: "{engine} cannot be the manager agent.",
     managerUnknownModel: "Manager agent: unknown model \"{model}\"",
     parallelRange: "The number of parallel workers must be 0–6 (0 = pause).",
+    workerCommands: {
+      form: "Invalid command: \"{command}\". Enter only the program and subcommand (e.g. npm test); quotes, *, && and similar are not allowed.",
+      shell: "\"{command}\" cannot be on the list: it can run any command, which is the same as Full access.",
+      denied: "\"{command}\" cannot be on the list: it publishes work or changes shared settings.",
+      count: "At most {max} commands can be added.",
+    },
     commandsRule: "Commands: at most 20, letters/digits/. _ - only (e.g. dotnet, npm).",
     permissionMode: "Permission mode: edits, sandbox or full.",
     limitsInvalid: "Daily limits are invalid.",

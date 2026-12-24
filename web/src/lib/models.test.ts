@@ -209,7 +209,7 @@ describe("models helpers", () => {
       view("agy", { label: "Antigravity", permissions: ["edits", "sandbox", "full"] }),
       view("opencode", { label: "OpenCode", permissions: ["edits", "full"] }),
     ];
-    expect(permFallbackNote(engines, "sandbox")).toBe('Claude Code ve OpenCode bu kipi desteklemez; bu kipte "Yalnız düzenleme" gibi davranır: dosya düzenler, komut çalıştıramaz.');
+    expect(permFallbackNote(engines, "sandbox")).toBe("Claude Code ve OpenCode: korumalı alanı yok. Dosya düzenler ve yalnızca aşağıdaki listedeki komutları çalıştırır.");
     expect(permFallbackNote(engines, "edits")).toBe("");
     expect(permFallbackNote(engines, "full")).toBe("");
   });

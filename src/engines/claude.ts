@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { readManagerJson } from "../interview.js";
 import type { ModelInfo } from "../store.js";
+import { WORKER_DENY } from "../commands.js";
 import { createClaudeStream } from "./claude-stream.js";
 import { mergeEnv, runShort, spawnBuilt } from "./spawn.js";
 import type { BuiltArgs, EngineAdapter, EngineStatus, RunRequest, Spawned } from "./types.js";
@@ -104,7 +105,11 @@ export const claudeEngine: EngineAdapter = {
       if (req.addDirs.length) args.push("--add-dir", ...req.addDirs);
     } else {
       args.push(...(req.permission === "full" ? ["--dangerously-skip-permissions"] : ["--permission-mode", "acceptEdits"]));
-      if (req.ctx7) args.push("--mcp-config", req.ctx7.claudeConfig, "--strict-mcp-config", "--allowedTools", "mcp__context7");
+      const commands = req.permission === "sandbox" ? req.workerCommands ?? [] : [];
+      const allow = [...(req.ctx7 ? ["mcp__context7"] : []), ...commands.map(c => `Bash(${c}:*)`)];
+      if (req.ctx7) args.push("--mcp-config", req.ctx7.claudeConfig, "--strict-mcp-config");
+      if (allow.length) args.push("--allowedTools", ...allow);
+      if (commands.length) args.push("--disallowedTools", ...WORKER_DENY.map(c => `Bash(${c}:*)`)); // a refusal wins over any allowed prefix
       if (req.addDirs.length) args.push("--add-dir", ...req.addDirs);
     }
     return { args };

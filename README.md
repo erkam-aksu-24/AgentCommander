@@ -57,12 +57,14 @@ Sunucuyu durdurmak için sol alttaki dişli simgesi. Günlükler: `%USERPROFILE%
 Varsayılan eşleme (krediler tek tarafta bitmesin diye karışık): 1→`agy` Hydrogen Low, 2→`agy` Hydrogen Medium, 3→`agy` Hydrogen High,
 4→`claude` Sonnet High, 5→`agy` Neon XHigh, 6→`claude` Opus XHigh; üst ajan `claude` Sonnet. Codex ve OpenCode'u istediğiniz seviyeye atayabilirsiniz.
 
-## İzin modları (Modeller → İzin modu)
+## İzin modları (Ayarlar → İzin modu)
 | Mod | Ne yapar |
 |---|---|
 | Yalnız düzenleme | Ajan dosya düzenler; komut çalıştıramaz (`npm`, test vb. reddedilir, görev "Engelli" olur) |
-| **Korumalı alan (varsayılan)** | Komutlar kısıtlı bir alanda çalışır: `agy --sandbox`, Codex `sandbox_mode="workspace-write"`. Korumalı alanı olmayan motorlar (Claude, OpenCode) bu modda yalnızca dosya düzenler |
+| **Korumalı alan (varsayılan)** | Komutlar kısıtlı bir alanda çalışır: `agy --sandbox`, Codex `sandbox_mode="workspace-write"`. Korumalı alanı olmayan motorlar (Claude, OpenCode) bu modda dosya düzenler ve yalnızca **Ayarlar → İşçilerin çalıştırabileceği komutlar** listesindeki komutları çalıştırır |
 | Tam izin | Her şey sormadan onaylanır — tehlikeli, yalnızca güvendiğiniz projelerde |
+
+**İşçi komutları (varsayılan boş):** `npm test`, `git status` gibi komutları her satıra bir tane yazın ya da hazır setlerden ekleyin. Bir satır, o komutla başlayan bütün komutlara izin verir. `git push`, `git config` ve paket yayımlama her zaman kapalıdır; `bash`, `cmd`, `sudo` gibi her şeyi çalıştırabilen programlar eklenemez. Bu bir güvenlik sınırı değildir: test ve derleme komutları işçinin yazdığı kodu sizin kullanıcı yetkinizle çalıştırır.
 
 ## Güvenceler
 - Her görev **en fazla 3 kez** denenir; sonra "Engelli" olur (maliyet döngüsü olmaz). İşçi hataları otomatik olarak yeniden denenir ve görev kartında "Deneme n/3" olarak görünür; zaman aşımının kendi mesajı vardır. Otomatik inceleme bir görevde en fazla 2 kez sonuçsuz kalabilir.

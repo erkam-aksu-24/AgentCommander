@@ -186,7 +186,7 @@ export function splitList(text: string, by: "lines" | "commas"): string[] {
 export function permFallbackNote(engines: EngineView[], perm: Settings["permission"]): string {
   const labels = engines.filter(e => !e.permissions.includes(perm)).map(e => e.label);
   if (!labels.length) return "";
-  return t("models.permNote", { labels: labels.join(t("models.permNoteJoiner")) });
+  return t(perm === "sandbox" ? "models.permNoteSandbox" : "models.permNote", { labels: labels.join(t("models.permNoteJoiner")) });
 }
 
 /** Quota key of a stored slot as the panel sees it (an unknown engine counts as its own key). */

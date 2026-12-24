@@ -98,6 +98,12 @@ export default {
     managerCannot: "{engine} üst ajan olamaz.",
     managerUnknownModel: "Üst ajan: bilinmeyen model \"{model}\"",
     parallelRange: "Paralel işçi sayısı 0–6 olmalı (0 = duraklat).",
+    workerCommands: {
+      form: "Geçersiz komut: \"{command}\". Yalnızca program ve alt komut yazın (örn. npm test); tırnak, *, && gibi işaretler kullanılamaz.",
+      shell: "\"{command}\" listeye eklenemez: içinde her komut çalıştırılabilir, bu da Tam izin demektir.",
+      denied: "\"{command}\" listeye eklenemez: işi yayımlar veya ortak ayarları değiştirir.",
+      count: "En fazla {max} komut eklenebilir.",
+    },
     commandsRule: "Komutlar: en fazla 20 adet, yalnızca harf/rakam/. _ - (örn. dotnet, npm).",
     permissionMode: "İzin modu: edits, sandbox veya full.",
     limitsInvalid: "Günlük sınırlar geçersiz.",
