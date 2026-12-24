@@ -1,8 +1,9 @@
 import type { EngineInfo, EngineStatus, ManagerSetupState } from "../../../src/engines/types";
 import type { ModelInfo, State } from "../../../src/store";
 
-export type { TaskStatus, Task, ReviewComment, Message, Run, RunGate, Settings, Project, ProjectGate, Team, Skill, Note, FileLock, Profile, Interview, InterviewQuestion, InterviewAnswer, InterviewDraft, DraftTeam, ChatCard, ChatQuestionsCard, ChatProjectCard } from "../../../src/store";
+export type { TaskStatus, Task, ReviewComment, Message, Run, RunGate, Settings, Project, ProjectGate, Budget, RunUsage, Team, Skill, Note, FileLock, Profile, Interview, InterviewQuestion, InterviewAnswer, InterviewDraft, DraftTeam, ChatCard, ChatQuestionsCard, ChatProjectCard } from "../../../src/store";
 
+import type { BudgetState } from "../../../src/budget";
 import type { RunProgress } from "../../../src/dispatch/progress";
 export type { RunProgress };
 
@@ -12,6 +13,8 @@ export type ApiState = State & {
   cpu: number; now: number; running: number[]; managerBusy: boolean;
   /** Live worker runs by run id: phase, last output time, changed files. */
   live: Record<string, RunProgress>;
+  /** Today's use of the daily budgets that are set. */
+  budgets?: BudgetState[];
 };
 export type { ChangedFile } from "../../../src/changes";
 export type { ReviewInfo } from "../../../src/review";

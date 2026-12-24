@@ -193,7 +193,7 @@ it("settings missing in the database read as defaults", async dir => {
 it("a version 1 database is upgraded in place: messages are kept and cards are stored", async dir => {
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "fresh");
   const db = new DatabaseSync(path.join(dir, "state.db"));
-  db.exec("ALTER TABLE messages DROP COLUMN card; ALTER TABLE tasks DROP COLUMN needs_approval; ALTER TABLE projects DROP COLUMN gate; ALTER TABLE runs DROP COLUMN gate; ALTER TABLE tasks DROP COLUMN rework; ALTER TABLE tasks DROP COLUMN opinion; ALTER TABLE projects DROP COLUMN final_approval; PRAGMA user_version = 1;");
+  db.exec("ALTER TABLE messages DROP COLUMN card; ALTER TABLE tasks DROP COLUMN needs_approval; ALTER TABLE projects DROP COLUMN gate; ALTER TABLE runs DROP COLUMN gate; ALTER TABLE tasks DROP COLUMN rework; ALTER TABLE tasks DROP COLUMN opinion; ALTER TABLE projects DROP COLUMN final_approval; ALTER TABLE runs DROP COLUMN usage; ALTER TABLE projects DROP COLUMN budget; PRAGMA user_version = 1;");
   db.exec(`INSERT INTO messages (id, "from", "to", text, at) VALUES (1, 'you', 'manager', 'eski', '${T0}'); INSERT OR REPLACE INTO meta (key, value) VALUES ('nextMessageId', '2');`);
   db.close();
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "ready");
@@ -216,7 +216,7 @@ it("a version 1 database is upgraded in place: messages are kept and cards are s
 it("a version 2 database is upgraded in place: tasks are kept and needsApproval is stored", async dir => {
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "fresh");
   const db = new DatabaseSync(path.join(dir, "state.db"));
-  db.exec("ALTER TABLE tasks DROP COLUMN needs_approval; ALTER TABLE projects DROP COLUMN gate; ALTER TABLE runs DROP COLUMN gate; ALTER TABLE tasks DROP COLUMN rework; ALTER TABLE tasks DROP COLUMN opinion; ALTER TABLE projects DROP COLUMN final_approval; PRAGMA user_version = 2;");
+  db.exec("ALTER TABLE tasks DROP COLUMN needs_approval; ALTER TABLE projects DROP COLUMN gate; ALTER TABLE runs DROP COLUMN gate; ALTER TABLE tasks DROP COLUMN rework; ALTER TABLE tasks DROP COLUMN opinion; ALTER TABLE projects DROP COLUMN final_approval; ALTER TABLE runs DROP COLUMN usage; ALTER TABLE projects DROP COLUMN budget; PRAGMA user_version = 2;");
   db.exec(`INSERT INTO tasks (id, title, description, status, created_by, created_at, updated_at) VALUES (1, 'eski', '', 'todo', 'you', '${T0}', '${T0}'); INSERT OR REPLACE INTO meta (key, value) VALUES ('nextTaskId', '2');`);
   db.close();
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "ready");
@@ -236,7 +236,7 @@ it("a version 2 database is upgraded in place: tasks are kept and needsApproval 
 it("a version 3 database is upgraded in place: projects are kept, gate settings and results are stored", async dir => {
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "fresh");
   const db = new DatabaseSync(path.join(dir, "state.db"));
-  db.exec("ALTER TABLE projects DROP COLUMN gate; ALTER TABLE runs DROP COLUMN gate; ALTER TABLE tasks DROP COLUMN rework; ALTER TABLE tasks DROP COLUMN opinion; ALTER TABLE projects DROP COLUMN final_approval; PRAGMA user_version = 3;");
+  db.exec("ALTER TABLE projects DROP COLUMN gate; ALTER TABLE runs DROP COLUMN gate; ALTER TABLE tasks DROP COLUMN rework; ALTER TABLE tasks DROP COLUMN opinion; ALTER TABLE projects DROP COLUMN final_approval; ALTER TABLE runs DROP COLUMN usage; ALTER TABLE projects DROP COLUMN budget; PRAGMA user_version = 3;");
   db.exec("INSERT INTO projects (name, path, git) VALUES ('eski', '/x', 1);");
   db.close();
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "ready");
@@ -262,7 +262,7 @@ it("a version 3 database is upgraded in place: projects are kept, gate settings 
 it("a version 4 database is upgraded in place: tasks and projects are kept, review data is stored", async dir => {
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "fresh");
   const db = new DatabaseSync(path.join(dir, "state.db"));
-  db.exec("ALTER TABLE tasks DROP COLUMN rework; ALTER TABLE tasks DROP COLUMN opinion; ALTER TABLE projects DROP COLUMN final_approval; PRAGMA user_version = 4;");
+  db.exec("ALTER TABLE tasks DROP COLUMN rework; ALTER TABLE tasks DROP COLUMN opinion; ALTER TABLE projects DROP COLUMN final_approval; ALTER TABLE runs DROP COLUMN usage; ALTER TABLE projects DROP COLUMN budget; PRAGMA user_version = 4;");
   db.exec(`INSERT INTO projects (name, path, git) VALUES ('eski', '/x', 1); INSERT INTO tasks (id, title, description, status, created_by, created_at, updated_at) VALUES (1, 'eski', '', 'review', 'you', '${T0}', '${T0}'); INSERT OR REPLACE INTO meta (key, value) VALUES ('nextTaskId', '2');`);
   db.close();
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "ready");
@@ -284,6 +284,33 @@ it("a version 4 database is upgraded in place: tasks and projects are kept, revi
     });
     await b.write("t", undefined, st => { st.tasks.update(1, { rework: undefined }); });
     await b.read(st => { assert.equal("rework" in st.tasks.get(1)!, false); });
+  } finally { b.close(); }
+});
+
+it("a version 5 database is upgraded in place: runs and projects are kept, usage and budgets are stored", async dir => {
+  assert.equal(await migrateIfNeeded(dir, "dashboard"), "fresh");
+  const db = new DatabaseSync(path.join(dir, "state.db"));
+  db.exec("ALTER TABLE runs DROP COLUMN usage; ALTER TABLE projects DROP COLUMN budget; PRAGMA user_version = 5;");
+  db.exec(`INSERT INTO projects (name, path, git) VALUES ('eski', '/x', 1); INSERT INTO runs (id, task_id, agent, model, started_at, status, workdir, output, project) VALUES (1, 1, 'w', 'claude:sonnet', '${T0}', 'ok', '/x', '', 'eski'); INSERT OR REPLACE INTO meta (key, value) VALUES ('nextRunId', '2');`);
+  db.close();
+  assert.equal(await migrateIfNeeded(dir, "dashboard"), "ready");
+  const b = openSql(dir);
+  try {
+    const usage = { tokens: 1200, input: 1000, output: 200, cacheRead: 5000, cacheWrite: 0, costUsd: 0.25 };
+    await b.write("t", undefined, st => {
+      assert.equal("budget" in st.projects.get("eski")!, false, "no budget for existing projects");
+      assert.equal("usage" in st.runs.get(1)!, false);
+      assert.deepEqual(st.runs.spend("1970-01-01T00:00:00.000Z"), []);
+      st.projects.put("eski", { ...st.projects.get("eski")!, budget: { usd: 2 } });
+      st.runs.update(1, { usage });
+      st.runs.update(1, { output: "x" }); // an unrelated patch keeps it
+    });
+    await b.read(st => {
+      assert.deepEqual(st.projects.get("eski")!.budget, { usd: 2 });
+      assert.deepEqual(st.runs.get(1)!.usage, usage);
+      assert.deepEqual(st.runs.spend(T0), [{ project: "eski", usd: 0.25, tokens: 1200 }]);
+      assert.deepEqual(st.runs.spend(new Date(Date.parse(T0) + 1).toISOString()), []);
+    });
   } finally { b.close(); }
 });
 

@@ -81,6 +81,9 @@ export default {
   },
   pauseBar: {
     paused: "⏸ Paused",
+    budgetAll: "Daily budget used up: no new tasks are started",
+    budgetProjects: "Projects with a used-up daily budget: {names}",
+    budgetHint: "Running jobs finish and work continues by itself at midnight. You can change the limit on the Usage page.",
     since: " · since {time}",
     hint: "Tasks waiting: {todo}",
     hintActive: " · {active} finishing, no new ones will start",

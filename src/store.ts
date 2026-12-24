@@ -59,6 +59,8 @@ export interface Settings {
   uiLanguage: "tr" | "en";
   /** Command prefixes the manager may run while reviewing (e.g. dotnet, npm). Each becomes Bash(<cmd>:*). */
   managerCommands: string[];
+  /** Daily budget for all projects together. */
+  budget?: Budget;
   /** Task folders untouched for this many days are removed, their branches stay (see cleanup.ts). Unset = never. */
   cleanupDays?: number;
   /** Command prefixes workers may run in "sandbox" mode on engines without a sandbox of their own (see commands.ts). Unset = none. */
@@ -177,11 +179,25 @@ export interface Project {
   gate?: ProjectGate;
   /** Only the user finishes this project's tasks: the manager reviews and records a recommendation, it cannot set a task to done. */
   finalApproval?: boolean;
+  /** Daily budget of this project. */
+  budget?: Budget;
   planStatus?: "idle" | "planning" | "ready" | "error"; plannedAt?: string; planNote?: string;
   /** Chat messages with an id below this are not shown to the manager in this project's chat (set by /temizle and after /compact). */
   chatFrom?: number;
   interview?: Interview;
 }
+/** What a run used, as far as its engine reports it (engines/usage.ts). */
+export interface RunUsage {
+  /** Input that did not come from the cache, plus output: the number that compares between engines. */
+  tokens: number;
+  input?: number; output?: number; cacheRead?: number; cacheWrite?: number;
+  /** The engine's own estimate at API prices. With a subscription nothing is billed per token. */
+  costUsd?: number;
+  /** The run was cut off before its final numbers; the real use may be higher. */
+  partial?: boolean;
+}
+/** Daily limits; an unset field means no limit (budget.ts). */
+export interface Budget { usd?: number; tokens?: number }
 export interface Run {
   id: number; taskId: number; agent: string; model: string; startedAt: string; endedAt?: string;
   status: "running" | "ok" | "error"; workdir: string; branch?: string; output: string; pid?: number;
@@ -193,6 +209,7 @@ export interface Run {
   baseCommit?: string;
   /** Automatic checks of this worker run (Project.gate). */
   gate?: RunGate;
+  usage?: RunUsage;
 }
 export interface Note { content: string; updatedBy: string; updatedAt: string }
 export interface FileLock { owner: string; reason: string; acquiredAt: string; expiresAt: number }

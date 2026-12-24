@@ -6,6 +6,7 @@ import { useToast } from "../../components/Toast";
 import { LEVEL_NAMES, PRIORITY_LABELS, STATUSES, applyDraftBody, isTaskRunning, liveWorkerRun, priorityOf, taskCode, waitingDeps, type Priority, type TaskDraft } from "../../lib/board";
 import { who } from "../../lib/derive";
 import { hms, paletteIndex } from "../../lib/format";
+import { fmtRunUsage } from "../../lib/usage";
 import { RunLog } from "./RunLog";
 import { t as tr } from "../../i18n";
 import { TaskDeps } from "./TaskDeps";
@@ -49,6 +50,7 @@ export function TaskDialog({ taskId, onClose, onWatch, onReview, onApprove }: { 
   }
   const dr = !stale && draft && draft.id === t.id ? draft : null;
   const runs = s.runs.filter(r => r.taskId === t.id && r.kind !== "plan").reverse();
+  const total = fmtRunUsage(...runs.map(r => r.usage));
   const curModel = dr?.model !== undefined ? dr.model : t.model || "";
   const dirty = !!dr && (dr.level !== undefined || dr.model !== undefined);
   const stName = STATUSES.find(x => x.id === t.status)?.label ?? t.status;
@@ -111,10 +113,10 @@ export function TaskDialog({ taskId, onClose, onWatch, onReview, onApprove }: { 
           </div>
         ))
         : <div className="empty">{tr("board.taskDialog.noLog")}</div>}
-      {runs.length > 0 && <h3>{tr("board.taskDialog.runsTitle")}</h3>}
+      {runs.length > 0 && <h3>{tr("board.taskDialog.runsTitle") + (total ? " · " + total : "")}</h3>}
       {runs.map(r => (
         <details key={r.id} open={r.status === "running"}>
-          <summary>{tr("board.taskDialog.run", { id: r.id, agent: r.agent, model: r.model, status: r.status }) + (r.branch ? tr("board.taskDialog.runBranch", { branch: r.branch }) : "")}</summary>
+          <summary>{tr("board.taskDialog.run", { id: r.id, agent: r.agent, model: r.model, status: r.status }) + (r.branch ? tr("board.taskDialog.runBranch", { branch: r.branch }) : "") + (r.usage ? " · " + fmtRunUsage(r.usage) : "")}</summary>
           <div className="meta">{tr("board.taskDialog.folder", { path: r.workdir })}</div>
           <RunLog text={r.output || tr("board.taskDialog.noOutput")} follow={r.status === "running"} />
         </details>

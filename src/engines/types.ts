@@ -1,7 +1,7 @@
 /** Common engine adapter interface shared by claude, agy, and future CLI engines. */
 import type { ChildProcess } from "node:child_process";
 import type { Ctx7Files } from "../context7.js";
-import type { ModelInfo, Permission } from "../store.js";
+import type { ModelInfo, Permission, RunUsage } from "../store.js";
 
 export const MODEL_ID_RE = /^[A-Za-z0-9._:/-]{1,80}$/;
 export const RUN_TIMEOUT_S = 900;
@@ -49,6 +49,8 @@ export interface Spawned {
   result: () => Promise<string | null>;
   /** Set when read() also holds the steps on the way: how the run ended, without them. Summaries and failure checks use this. */
   outcome?: () => string;
+  /** Tokens and cost so far, when the engine reports them. */
+  usage?: () => RunUsage | undefined;
 }
 export interface EngineStatus { state: "missing" | "logged-out" | "ready"; detail?: string }
 export type ManagerSetupState = { state: "ok" | "missing" | "stale"; legacy: string[] };

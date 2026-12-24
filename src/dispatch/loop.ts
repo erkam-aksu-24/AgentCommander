@@ -1,4 +1,5 @@
 /** The dispatcher tick (every 3 s): manager chat, worktree sweep, workers, automatic review and triage. */
+import { announceBudgets } from "./budgets.js";
 import { read } from "../db/tx.js";
 import { maybeStartChat } from "./chat-runner.js";
 import { SWEEP_EVERY_MS, sweep } from "./housekeeping.js";
@@ -17,6 +18,7 @@ export function startDispatcher(log: (m: string) => void) {
       await maybeStartChat(); // replying to the user is allowed while paused: it starts no workers
       if (Date.now() - state.lastSweep >= SWEEP_EVERY_MS) void sweep();
       if (settings.paused || state.holdNewWork) return; // global pause or panel closed: start nothing (running jobs finish on their own)
+      await announceBudgets();
       const free = Math.max(0, Math.min(6, settings.parallel) - activeWorkerCount());
       if (free > 0 && todo) await startWorkers(free);
       await maybeStartReview();

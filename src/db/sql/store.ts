@@ -14,7 +14,7 @@ import {
   type Profile,
   type Project,
   type ProjectGate,
-  type RunGate,
+  type RunGate, RunUsage, Budget,
   type Run,
   type Settings,
   type Skill,
@@ -36,7 +36,7 @@ const SQL_KEEP: HistoryWindow = { messages: 10_000, runs: 2_000 };
 export const TASK_COLS =
   "id, title, description, status, project, priority, level, model, depends_on, skills, team, attempts_since, triages, triaged_log, assignee, created_by, created_at, updated_at, needs_approval, rework, opinion";
 export const RUN_COLS =
-  "id, task_id, agent, model, started_at, ended_at, status, workdir, branch, output, pid, kind, engine, project, stopped, base_commit, gate";
+  "id, task_id, agent, model, started_at, ended_at, status, workdir, branch, output, pid, kind, engine, project, stopped, base_commit, gate, usage";
 export const MSG_COLS = 'id, "from", "to", text, at, project, kind, card';
 
 export function taskParams(id: number, t: Omit<Task, "id">): SQLInputValue[] {
@@ -83,7 +83,8 @@ export function runParams(id: number, r: Omit<Run, "id">): SQLInputValue[] {
     r.project ?? null,
     r.stopped === undefined ? null : r.stopped ? 1 : 0,
     r.baseCommit ?? null,
-    r.gate ? JSON.stringify(r.gate) : null
+    r.gate ? JSON.stringify(r.gate) : null,
+    r.usage ? JSON.stringify(r.usage) : null
   ];
 }
 
@@ -190,6 +191,7 @@ function rowToRun(row: Row): Run {
   if (row.stopped !== null) out.stopped = (row.stopped as number) !== 0;
   if (row.base_commit !== null) out.baseCommit = row.base_commit as string;
   if (row.gate !== null) out.gate = JSON.parse(row.gate as string) as RunGate;
+  if (row.usage !== null) out.usage = JSON.parse(row.usage as string) as RunUsage;
   return out;
 }
 
@@ -222,6 +224,7 @@ function rowToProject(row: Row): Project {
   if (row.interview !== null) out.interview = JSON.parse(row.interview as string) as Interview;
   if (row.gate !== null) out.gate = JSON.parse(row.gate as string) as ProjectGate;
   if (row.final_approval) out.finalApproval = true;
+  if (row.budget !== null) out.budget = JSON.parse(row.budget as string) as Budget;
   return out;
 }
 
@@ -343,25 +346,25 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
 
   const projects: Dict<Project> = {
     get(key) {
-      const row = stmt("SELECT name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate, final_approval FROM projects WHERE name = ?").get(key);
+      const row = stmt("SELECT name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate, final_approval, budget FROM projects WHERE name = ?").get(key);
       return row ? rowToProject(row) : undefined;
     },
     all() {
       const out: Record<string, Project> = {};
-      for (const row of stmt("SELECT name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate, final_approval FROM projects ORDER BY rowid").all()) {
+      for (const row of stmt("SELECT name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate, final_approval, budget FROM projects ORDER BY rowid").all()) {
         out[row.name as string] = rowToProject(row);
       }
       return out;
     },
     put(key, v) {
       stmt(
-        `INSERT INTO projects (name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate, final_approval)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO projects (name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate, final_approval, budget)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(name) DO UPDATE SET
            path = excluded.path, git = excluded.git, brief = excluded.brief, conventions = excluded.conventions,
            plan_status = excluded.plan_status, planned_at = excluded.planned_at, plan_note = excluded.plan_note,
            chat_from = excluded.chat_from, interview = excluded.interview, gate = excluded.gate,
-           final_approval = excluded.final_approval`
+           final_approval = excluded.final_approval, budget = excluded.budget`
       ).run(
         key,
         v.path,
@@ -374,7 +377,8 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
         v.chatFrom ?? null,
         v.interview !== undefined ? JSON.stringify(v.interview) : null,
         v.gate ? JSON.stringify(v.gate) : null,
-        v.finalApproval ? 1 : null
+        v.finalApproval ? 1 : null,
+        v.budget ? JSON.stringify(v.budget) : null
       );
     },
     delete(key) { return Number(stmt("DELETE FROM projects WHERE name = ?").run(key).changes) > 0; }
@@ -695,7 +699,7 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
       insert(r) {
         const id = allocId("nextRunId");
         stmt(
-          `INSERT INTO runs (${RUN_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO runs (${RUN_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).run(...runParams(id, r));
         return getRun(id)!;
       },
@@ -707,7 +711,7 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
           `UPDATE runs SET
              task_id = ?, agent = ?, model = ?, started_at = ?, ended_at = ?, status = ?,
              workdir = ?, branch = ?, output = ?, pid = ?, kind = ?, engine = ?, project = ?,
-             stopped = ?, base_commit = ?, gate = ?
+             stopped = ?, base_commit = ?, gate = ?, usage = ?
            WHERE id = ?`
         ).run(
           reqVal<number>(row, "task_id", p, "taskId"),
@@ -726,9 +730,16 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
           optBool(row, "stopped", p, "stopped"),
           optVal<string>(row, "base_commit", p, "baseCommit"),
           optJson(row, "gate", p, "gate"),
+          optJson(row, "usage", p, "usage"),
           id
         );
         return getRun(id);
+      },
+      spend(since) {
+        return stmt(
+          `SELECT project, SUM(COALESCE(json_extract(usage, '$.costUsd'), 0)) AS usd, SUM(COALESCE(json_extract(usage, '$.tokens'), 0)) AS tokens
+           FROM runs WHERE usage IS NOT NULL AND started_at >= ? GROUP BY project ORDER BY project`
+        ).all(since).map(r => ({ project: (r.project as string | null) ?? null, usd: Number(r.usd), tokens: Number(r.tokens) }));
       },
       attempts(taskId, sinceRunId) {
         const row = stmt(

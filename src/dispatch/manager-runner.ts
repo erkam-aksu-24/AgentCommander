@@ -36,9 +36,10 @@ export async function runManager(
       if (flush) clearInterval(flush);
       const out = sp?.read() ?? "";
       const textOut = out.trim() ? out : note;
-      const parsedOut = ok && sp ? (await sp.result().catch(() => null)) ?? out : textOut;
+      const usage = sp?.usage?.();
+      const parsedOut = ok && sp ? (await sp.result().catch(() => null)) ?? out : (!ok && sp?.outcome?.().trim()) || textOut;
       await write("manager", "manager", st => {
-        st.runs.update(runId, { status: ok ? "ok" : "error", endedAt: new Date().toISOString(), output: textOut, pid: undefined, ...(stopped ? { stopped: true } : {}) });
+        st.runs.update(runId, { status: ok ? "ok" : "error", endedAt: new Date().toISOString(), output: textOut, pid: undefined, ...(usage ? { usage } : {}), ...(stopped ? { stopped: true } : {}) });
       });
       if (!ok && backoff) startManagerBackoff();
       await onDone(ok, parsedOut, stopped).catch(() => undefined);

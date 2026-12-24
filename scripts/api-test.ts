@@ -672,6 +672,12 @@ try {
     assert.equal((await get("/api/state")).json.settings.workerCommands, undefined);
     assert.equal((await get("/api/state")).json.settings.cleanupDays, undefined, "nothing is removed by age until the user asks for it");
     for (const v of [-1, 1.5, 366, "x"]) assert.equal((await post("/api/settings", { cleanupDays: v })).status, 400, `cleanupDays ${v}`);
+    assert.equal((await get("/api/state")).json.settings.budget, undefined, "no budget until the user sets one");
+    for (const budget of [5, { usd: -1 }, { usd: 1e9 }, { tokens: "x" }]) assert.equal((await post("/api/settings", { budget })).status, 400);
+    assert.equal((await post("/api/settings", { budget: { usd: 3, tokens: "100000" } })).status, 200);
+    assert.deepEqual((await get("/api/state")).json.settings.budget, { usd: 3, tokens: 100000 });
+    assert.equal((await post("/api/settings", { budget: { usd: "", tokens: 0 } })).status, 200);
+    assert.equal((await get("/api/state")).json.settings.budget, undefined);
     assert.equal((await post("/api/settings", { cleanupDays: 30 })).status, 200);
     assert.equal((await get("/api/state")).json.settings.cleanupDays, 30);
     assert.equal((await post("/api/settings", { cleanupDays: 0 })).status, 200);
@@ -989,6 +995,17 @@ try {
     const gs = (await get("/api/state")).json as { projects: Record<string, { gate?: unknown }> };
     assert.deepEqual(gs.projects.p1!.gate, { enabled: true, commands: ["npm test"] });
     assert.equal((await post("/api/project/gate", { name: "p1", enabled: false, commands: [] })).status, 200);
+
+    const budgetOf = async () => (await get("/api/state")).json as { projects: Record<string, { budget?: unknown }>; budgets: { project: string | null; over: boolean }[] };
+    assert.deepEqual((await budgetOf()).budgets, [], "no budget by default");
+    assert.equal((await post("/api/project/budget", { name: "p1", budget: { usd: "2.5", tokens: "" } })).status, 200);
+    const withBudget = await budgetOf();
+    assert.deepEqual(withBudget.projects.p1!.budget, { usd: 2.5 });
+    assert.deepEqual(withBudget.budgets.map(b => [b.project, b.over]), [["p1", false]]);
+    for (const budget of [undefined, 5, { usd: -1 }, { tokens: "x" }]) assert.equal((await post("/api/project/budget", { name: "p1", budget })).status, 400);
+    assert.equal((await post("/api/project/budget", { name: "yok", budget: null })).status, 404);
+    assert.equal((await post("/api/project/budget", { name: "p1", budget: null })).status, 200);
+    assert.equal((await budgetOf()).projects.p1!.budget, undefined);
 
     const r2 = await post("/api/project/brief", { name: "yok" });
     assert.equal(r2.status, 404);

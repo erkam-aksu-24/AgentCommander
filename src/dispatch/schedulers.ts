@@ -6,6 +6,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { COLLAB_DIR, type Project, type Task, type Team } from "../store.js";
 import { addMessage } from "../chat.js";
+import { budgetStates, overBudget } from "../budget.js";
 import { read, write } from "../db/tx.js";
 import type { Store } from "../db/api.js";
 import { reviewPrompt, triagePrompt } from "../prompts.js";
@@ -51,7 +52,8 @@ async function maybeStartReviewWithSlot(handOff: () => () => void) {
   const snap = await read(st => {
     const settings = st.settings.get();
     if (!settings.autoReview) return null;
-    const eligible = st.tasks.list({ status: "review" }).filter(t => (reviewAttempts.get(t.id) ?? 0) < 2 && !recommended(st, t));
+    const budgets = budgetStates(st);
+    const eligible = st.tasks.list({ status: "review" }).filter(t => !overBudget(budgets, t.project) && (reviewAttempts.get(t.id) ?? 0) < 2 && !recommended(st, t));
     if (!eligible.length) return null;
     const projects = st.projects.all();
     const { proj, tasks } = projectBatch(eligible, projects, 8);
@@ -109,7 +111,8 @@ async function maybeStartTriageWithSlot(handOff: () => () => void) {
   const snap = await read(st => {
     const settings = st.settings.get();
     if (!settings.autoReview) return null; // same switch as the automatic review
-    const eligible = st.tasks.list({ status: "blocked" }).filter(t => (t.triages ?? 0) < TRIAGE_MAX && (t.triagedLog ?? -1) !== t.log.length);
+    const budgets = budgetStates(st);
+    const eligible = st.tasks.list({ status: "blocked" }).filter(t => !overBudget(budgets, t.project) && (t.triages ?? 0) < TRIAGE_MAX && (t.triagedLog ?? -1) !== t.log.length);
     if (!eligible.length) return null;
     const projects = st.projects.all();
     const { proj, tasks } = projectBatch(eligible, projects, TRIAGE_BATCH);

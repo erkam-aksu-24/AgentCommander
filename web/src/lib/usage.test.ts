@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Run } from "../../../src/store";
 import { computeUsage, engineOf, isQuotaError, localDate } from "../../../src/usage";
-import { avgDur, errorRate, fmtLong, limitPct } from "./usage";
+import { avgDur, budgetRows, errorRate, fmtLong, fmtRunUsage, fmtSpend, limitPct } from "./usage";
 
 const NOW = new Date(2026, 11, 5, 18, 0, 0).getTime();
 const at = (hoursAgo: number) => new Date(NOW - hoursAgo * 3600_000).toISOString();
@@ -87,11 +87,37 @@ describe("usage formatting", () => {
     expect(fmtLong(35_000)).toBe("35 sn");
     expect(fmtLong(252_000)).toBe("4 dk 12 sn");
     expect(fmtLong(3_900_000)).toBe("1 sa 5 dk");
-    const b = { runs: 4, ok: 3, errors: 1, stopped: 0, running: 0, durationMs: 240_000, quotaHits: 0 };
+    const b = { runs: 4, ok: 3, errors: 1, stopped: 0, running: 0, durationMs: 240_000, quotaHits: 0, tokens: 0, costUsd: 0, noData: 0 };
     expect(errorRate(b)).toBe("25%");
     expect(avgDur(b)).toBe("1 dk 0 sn");
     expect(errorRate({ ...b, ok: 0, errors: 0 })).toBe("—");
     expect(limitPct({ today: b, limit: 2 })).toBe(100);
     expect(limitPct({ today: b })).toBeNull();
+  });
+});
+
+describe("tokens and cost", () => {
+  it("marks estimates, incomplete sums and missing numbers", () => {
+    expect(fmtSpend({ tokens: 0, costUsd: 0, noData: 3 })).toBe("—");
+    expect(fmtSpend({ tokens: 12_345, costUsd: 0, noData: 0 })).toBe("12.345 token");
+    expect(fmtSpend({ tokens: 12_345, costUsd: 1.5, noData: 1 })).toMatch(/^≥ 12\.345 token · ~\$?1,50/);
+    expect(fmtSpend({ tokens: 5, costUsd: 0.0012, noData: 0 })).toContain("0,0012");
+  });
+  it("sums the runs of a task, skipping those without numbers", () => {
+    expect(fmtRunUsage(undefined, undefined)).toBe("");
+    expect(fmtRunUsage({ tokens: 100 }, undefined, { tokens: 50 })).toBe("150 token");
+    expect(fmtRunUsage({ tokens: 100, partial: true })).toBe("≥ 100 token");
+  });
+  it("lists the total first, then used projects, others and unused projects", () => {
+    const b = (tokens: number) => ({ runs: 1, ok: 1, errors: 0, stopped: 0, running: 0, durationMs: 0, quotaHits: 0, tokens, costUsd: 0, noData: 0 });
+    const project = (name: string, budget?: object) => ({ name, path: "/" + name, git: true, ...(budget ? { budget } : {}) });
+    const state = { projects: { a: project("a", { usd: 1 }), c: project("c") }, settings: {}, budgets: [{ project: "a", spent: { usd: 1, tokens: 5 }, limit: { usd: 1 }, over: true }] };
+    const report = { projects: [{ project: "a", today: b(5), period: b(9) }, { project: null, today: b(1), period: b(2) }, { project: "constructor", today: b(0), period: b(3) }] };
+    const rows = budgetRows(state as unknown as Parameters<typeof budgetRows>[0], report);
+    expect(rows.map(r => [r.kind, r.name, r.today.tokens, r.period.tokens, r.over])).toEqual([
+      ["all", "Tüm projeler", 6, 14, false], ["project", "a", 5, 9, true], ["other", "Projesiz çalışmalar", 1, 2, false],
+      ["other", "constructor (kaldırılmış)", 0, 3, false], ["project", "c", 0, 0, false]
+    ]);
+    expect(rows[1]!.budget).toEqual({ usd: 1 });
   });
 });

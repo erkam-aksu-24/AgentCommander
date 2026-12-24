@@ -1,6 +1,6 @@
 /**
  * Dispatcher reliability: single manager slot, worker retry/timeout semantics, worktree lifecycle + merge verification, process trees,
- * worker auto-commit on the task branch, automatic checks (gate), an engine that is not installed, work sent back from review, final approval by the user, live progress of a Claude run.
+ * worker auto-commit on the task branch, automatic checks (gate), an engine that is not installed, work sent back from review, final approval by the user, live progress of a Claude run, daily budgets.
  * Run: npx tsx scripts/dispatcher-test.ts   (needs git on PATH; uses a temp COLLAB_DIR and fake engines, starts no real agent)
  */
 import { strict as assert } from "node:assert";
@@ -8,6 +8,8 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { Store } from "../src/db/api.js";
+import type { RunUsage } from "../src/store.js";
 
 const dir = mkdtempSync(path.join(os.tmpdir(), "collab-disp-"));
 process.env.COLLAB_DIR = dir;
@@ -32,7 +34,7 @@ const gitOk = (cwd: string, ...args: string[]) => { try { git(cwd, ...args); ret
 let groups = 0;
 
 // ---------------------------------------------------------------- fake engine ----
-type Behaviour = { code: number; out: string; delayMs?: number; /** file the fake engine writes into its working folder */ writeFile?: string };
+type Behaviour = { code: number; out: string; delayMs?: number; /** file the fake engine writes into its working folder */ writeFile?: string; usage?: RunUsage };
 let behaviour: Behaviour = { code: 0, out: "ok" };
 const spawned: string[] = [];
 const prompts: string[] = [];
@@ -46,7 +48,7 @@ const fake = {
     const b = behaviour;
     const writeJs = b.writeFile ? `require("node:fs").writeFileSync(${JSON.stringify(b.writeFile)}, "work\\n");` : "";
     const child = spawn(process.execPath, ["-e", `${writeJs}setTimeout(() => process.exit(${b.code}), ${b.delayMs ?? 0})`], { stdio: ["ignore", "pipe", "pipe"], ...(b.writeFile ? { cwd: req.cwd } : {}) });
-    return { child, read: () => b.out, result: async () => b.out };
+    return { child, read: () => b.out, result: async () => b.out, usage: () => b.usage };
   }
 };
 setEnginesForTest([fake as never]);
@@ -583,6 +585,47 @@ if (process.platform !== "win32") {
   assert.match(note, /All done/);
   assert.doesNotMatch(note, /→ Write/, "the summary is the final message, not the steps");
   assert.deepEqual(runProgress(true), {}, "an ended run leaves nothing behind");
+  groups++;
+}
+
+// ---------------------------------------------------------------- 11. tokens, cost and daily budgets ----
+{
+  setEnginesForTest([fake as never]);
+  behaviour = { code: 0, out: "done", usage: { tokens: 700, costUsd: 0.6 } };
+  const now = new Date().toISOString();
+  const add = (st: Store, title: string, project?: string) =>
+    st.tasks.insert({ title, description: "", status: "todo", ...(project ? { project } : {}), model: "fake:m", assignee: null, createdBy: "t", createdAt: now, updatedAt: now, log: [] }).id;
+  const [first, second, other] = await write("test", "system", st => {
+    const p = st.projects.get("p")!; delete p.gate; p.budget = { usd: 1 }; st.projects.put("p", p);
+    for (const x of st.tasks.list()) if (x.status !== "done") st.tasks.delete(x.id);
+    const ids = [add(st, "first", "p"), add(st, "second", "p"), add(st, "other")];
+    st.settings.set({ ...st.settings.get(), paused: false, worktrees: false, autoReview: false, parallel: 1 });
+    return ids;
+  }) as [number, number, number];
+  const status = async (id: number) => (await read(st => st.tasks.get(id)))!.status;
+  await waitFor("the budget lets the first two run", async () => (await status(first)) === "review" && (await status(second)) === "review", 30_000);
+  await waitFor("work outside the project goes on", async () => (await status(other)) === "review", 30_000);
+  const run = (await read(st => st.runs.list({ kind: "worker", taskId: first }))).at(-1)!;
+  assert.deepEqual(run.usage, { tokens: 700, costUsd: 0.6 });
+  const spawnsBefore = spawned.length;
+  const [held, free] = await write("test", "system", st => {
+    const s = st.settings.get(); s.autoReview = true; st.settings.set(s); // reviews of the project are held back too
+    st.tasks.update(other, { status: "done" });
+    return [add(st, "held", "p"), add(st, "free")];
+  }) as [number, number];
+  await waitFor("a task outside the project still runs", async () => (await status(free)) !== "todo", 30_000);
+  await write("test", "system", st => { st.tasks.delete(free); });
+  await sleep(3500); // one more tick: `held` was already passed over when `free` was picked, the review gets its chance now
+  assert.equal(await status(held), "todo", "the used-up budget holds the task back");
+  assert.equal(await status(first), "review", "and the automatic review");
+  assert.ok(spawned.slice(spawnsBefore).filter(k => k === "worker").length === 1, "only the free task ran");
+  const notices = (await read(st => st.snapshot())).messages.filter(m => m.from === "dispatcher" && /günlük bütçesi doldu/.test(m.text));
+  assert.equal(notices.length, 1, "announced once");
+  assert.match(notices[0]!.text, /1\.20 \$ \/ 1\.00 \$/);
+  behaviour = { code: 0, out: "done" };
+  await write("test", "system", st => { const p = st.projects.get("p")!; p.budget = { usd: 100 }; st.projects.put("p", p); const s = st.settings.get(); s.autoReview = false; st.settings.set(s); });
+  await waitFor("a raised budget releases the task", async () => (await status(held)) === "review", 30_000);
+  assert.equal("usage" in (await read(st => st.runs.list({ kind: "worker", taskId: held }))).at(-1)!, false, "nothing reported, nothing stored");
   groups++;
 }
 

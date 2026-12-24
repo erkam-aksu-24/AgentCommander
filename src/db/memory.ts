@@ -128,6 +128,17 @@ export function storeOf(s: State): Store {
         applyPatch(r, patch as Record<string, unknown>, ID_ONLY);
         return copy(r);
       },
+      spend(since) {
+        const by = new Map<string | null, { project: string | null; usd: number; tokens: number }>();
+        for (const r of s.runs) {
+          if (!r.usage || r.startedAt < since) continue;
+          const project = r.project ?? null;
+          const x = by.get(project) ?? { project, usd: 0, tokens: 0 };
+          x.usd += r.usage.costUsd ?? 0; x.tokens += r.usage.tokens;
+          by.set(project, x);
+        }
+        return [...by.values()].sort((a, b) => (a.project ?? "").localeCompare(b.project ?? ""));
+      },
       attempts(taskId, sinceRunId) {
         let n = 0;
         for (const r of s.runs) if (r.kind === "worker" && r.taskId === taskId && !r.stopped && r.id >= sinceRunId) n++;

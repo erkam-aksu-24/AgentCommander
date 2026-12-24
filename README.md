@@ -82,6 +82,8 @@ Varsayılan eşleme (krediler tek tarafta bitmesin diye karışık): 1→`agy` H
 - Panel yalnızca `127.0.0.1`'e bağlanır; host/origin denetimi vardır; panel bir `iframe` içine alınamaz ve `/api`'ye yapılan siteler arası (cross-site) istekler reddedilir. Proje yolları uzun biçime çevrilir (Windows 8.3 kısa adları Claude'un izin denetimini tetikler).
 - **Maliyet:** her çalıştırma kendi motorunun hesabından harcar: `claude` Claude kullanım hakkınızdan, `agy` Antigravity kotanızdan,
   `codex` OpenAI/ChatGPT hesabınızdan, `opencode` OpenCode'da bağlı sağlayıcıdan. Üst ajan da seçtiğiniz motorun hesabını kullanır.
+  **Kullanım** sekmesi token ve tahmini tutarı motor ve proje bazında gösterir; motor ne bildiriyorsa odur: Claude ve OpenCode ikisini de, Codex yalnızca token sayısını bildirir, Antigravity hiçbirini. Tutar API fiyatıyla tahmindir, fatura değildir.
+- **Günlük bütçe (varsayılan yok):** Kullanım sekmesinde tüm projeler için ve proje başına $ ve/veya token sınırı koyabilirsiniz. Bütçe dolunca yeni görev, otomatik inceleme ve triyaj başlatılmaz; süren işler tamamlandığı için sınır biraz aşılabilir. Sohbet ve plan gibi sizin başlattığınız işler çalışır. Token bilgisi olmayan çalışmalar bütçeye sayılamaz.
 
 ## MCP araçları (Claude Code'a elle bağlamak isterseniz)
 ```bash
