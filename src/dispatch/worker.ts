@@ -156,12 +156,15 @@ async function runWorker(taskId: number, runId: number, route: Route, label: str
       : undefined;
     const runCwd = sbxAgy ? await neutralCwd() : workdir;
     const engineLabel = getEngine(route.engine)?.label ?? route.engine;
+    // engines with their own sandbox run any command inside it; the others get the user's list of allowed commands
+    const commands = s0.settings.permission === "sandbox" && !getEngine(route.engine)?.permissions.includes("sandbox") ? s0.settings.workerCommands ?? [] : [];
     sp = spawnEngine(route.engine, {
       model: route.model,
-      prompt: workerPrompt(label, task, workdir, skills, extra, proj?.conventions, s0.settings.language, !!ctx7, tc, sbxAgy, s0.notes),
+      prompt: workerPrompt(label, task, workdir, skills, extra, proj?.conventions, s0.settings.language, !!ctx7, tc, sbxAgy, s0.notes, commands),
       cwd: runCwd,
       permission: s0.settings.permission,
       addDirs: sbxAgy ? [] : [...new Set(dirs)],
+      workerCommands: commands,
       ctx7,
       agySettings,
       env: collabEnv({ role: "worker", agent: label })

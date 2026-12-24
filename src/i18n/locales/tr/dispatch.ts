@@ -42,7 +42,7 @@ export default {
     engineMissing: "{engine} kurulu değil. Aracı kurun ya da Modeller sekmesinde seviye {level} için kurulu bir motor veya yedek seçin.",
     stopped: "Durduruldu (kullanıcı); kaldığı yerden yeniden denenecek.",
     noOutput: "(çıktı yok)",
-    permissionPrompt: "Bu görev komut çalıştırma izni istedi ama izin modu buna izin vermiyor ({permission}). Modeller > İzin modu'nu \"Korumalı alan\" yapın ya da görevi dosya düzenlemeye indirgeyin.\n{summary}",
+    permissionPrompt: "Bu görev komut çalıştırma izni istedi ama izin modu buna izin vermiyor ({permission}). Ayarlar > İzin modu'nu \"Korumalı alan\" yapın, gereken komutu Ayarlar > \"İşçilerin çalıştırabileceği komutlar\" listesine ekleyin ya da görevi dosya düzenlemeye indirgeyin.\n{summary}",
     emptyOutput: "Uyarı: ajan çıktı vermedi; izin reddedilmiş olabilir. Sonucu inceleyin.",
     committed: "Değişiklikler dala commit edildi ({sha}).",
     commitFailed: "Uyarı: değişiklikler otomatik commit edilemedi: {error}",

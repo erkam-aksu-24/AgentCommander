@@ -40,7 +40,7 @@ export default {
     engineMissing: "{engine} is not installed. Install it, or pick an installed engine or fallback for level {level} on the Models tab.",
     stopped: "Stopped (user); will be retried from where it left off.",
     noOutput: "(no output)",
-    permissionPrompt: "This task asked for permission to run commands, but the permission mode does not allow it ({permission}). Set Models > Permission mode to \"Sandbox\" or reduce the task to file editing.\n{summary}",
+    permissionPrompt: "This task asked for permission to run commands, but the permission mode does not allow it ({permission}). Set Settings > Permission mode to \"Sandbox\", add the command under Settings > \"Commands workers may run\", or reduce the task to file editing.\n{summary}",
     emptyOutput: "Warning: the agent produced no output; a permission may have been denied. Review the result.",
     committed: "Changes were committed to the branch ({sha}).",
     commitFailed: "Warning: the changes could not be committed automatically: {error}",

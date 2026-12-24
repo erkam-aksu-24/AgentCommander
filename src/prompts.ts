@@ -238,13 +238,16 @@ export function sharedNotesBlock(notes: Record<string, Note>): string {
 }
 
 export function workerPrompt(
-  workerName: string, task: Task, workdir: string, skills: SkillText[], extra: string, conventions?: string, language: "tr" | "en" = "tr", context7 = false, tc?: WorkerTeamCtx, sandbox = false, notes: Record<string, Note> = {}
+  workerName: string, task: Task, workdir: string, skills: SkillText[], extra: string, conventions?: string, language: "tr" | "en" = "tr", context7 = false, tc?: WorkerTeamCtx, sandbox = false, notes: Record<string, Note> = {},
+  /** Shell commands (prefixes) the run may use; empty = the engine decides. */
+  commands: readonly string[] = []
 ): string {
   // The task comes first: the command-line cap trims the END of the prompt, so skills and bridge text are what gets cut, never the task.
   return cap([
     `You are a worker agent "${workerName}" on a team coordinated by a manager agent. Complete exactly the task below, nothing more.`,
     `Work inside this directory: ${workdir}${tc?.bridges.length ? " (plus the shared bridge folders named below)" : ""}`,
     sandbox ? `Terminal note: your terminal starts in a neutral read-only folder and every command starts fresh (cd does not persist). Always use absolute paths inside ${workdir}: for example git -C <dir> status, dotnet build <dir>/App, or chain in ONE command: Set-Location <dir>; npm install. Never try to write outside ${workdir} and the shared folders named in this prompt.` : "",
+    commands.length ? `Shell commands you may run: ${commands.map(c => `\`${c}\``).join(", ")} (each also with arguments; use the Bash tool). Everything else, and publishing or pushing, is refused. Run them one at a time from the working directory and check your work with them before you finish.` : "",
     `You may edit files freely; if a shell command is denied, do not look for a way around it — say so in your summary.`,
     `Shell note: on Windows your terminal may be PowerShell 5.1, where \`&&\` and \`||\` are not valid; run commands one at a time or separate them with \`;\`.`,
     extra ? `\n## Instructions\n${extra}` : "",

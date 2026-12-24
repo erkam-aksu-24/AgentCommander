@@ -178,6 +178,11 @@ describe("workerPrompt", () => {
     expect(q).toContain("(no description)");
     expect(q).toContain("English");
   });
+  it("names the allowed commands only when there are some", () => {
+    const q = workerPrompt("w", t, "/d", [], "", undefined, "tr", false, undefined, false, {}, ["npm test", "git"]);
+    expect(q).toContain("Shell commands you may run: `npm test`, `git`");
+    expect(p).not.toContain("Shell commands you may run");
+  });
   it("renders team instructions and bridges for owners and consumers", () => {
     const tc = {
       team: team("api", { instructions: "Use hono", description: "backend" }), index: [{ name: "a", file: "a.md", description: "does a" }], skillsDir: "/skills",

@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { WORKER_DENY } from "../commands.js";
 import { context7Server } from "../context7.js";
 import type { ModelInfo } from "../store.js";
 import { mergeEnv, runShort, spawnBuilt } from "./spawn.js";
@@ -122,16 +123,24 @@ function dirRules(base: string, dirs: string[], effect: string): Record<string, 
 
 const externalDirRules = (addDirs: string[]) => dirRules("deny", addDirs, "allow");
 
+/** Only the `allow` prefixes, minus the `deny` ones: OpenCode applies the last matching rule. */
+function commandRules(allow: readonly string[], deny: readonly string[] = []): Record<string, string> {
+  const rules: Record<string, string> = { "*": "deny" };
+  for (const [list, effect] of [[allow, "allow"], [deny, "deny"]] as const) {
+    for (const cmd of list) {
+      rules[cmd] = effect;
+      rules[`${cmd} *`] = effect;
+    }
+  }
+  return rules;
+}
+
 /** Builds the per-run JSON object passed via `OPENCODE_CONFIG_CONTENT` (takes effect with `--standalone`). */
 export function opencodeConfig(req: RunRequest): Record<string, unknown> {
   if (req.kind === "interview") return { permission: { "*": "deny" } };
   let permission: Record<string, unknown>;
   if (req.kind === "manager") {
-    const bash: Record<string, string> = { "*": "deny" };
-    for (const cmd of req.managerCommands ?? []) {
-      bash[cmd] = "allow";
-      bash[`${cmd} *`] = "allow";
-    }
+    const bash = commandRules(req.managerCommands ?? []);
     // read-only folders are reachable (external_directory) but not editable
     const readDirs = req.readDirs ?? [];
     const edit = readDirs.length ? dirRules("allow", readDirs, "deny") : "allow";
@@ -139,9 +148,10 @@ export function opencodeConfig(req: RunRequest): Record<string, unknown> {
   } else if (req.permission === "full") {
     permission = { edit: "allow", bash: "allow", question: "deny" };
   } else {
+    const commands = req.permission === "sandbox" ? req.workerCommands ?? [] : [];
     permission = {
       edit: "allow",
-      bash: "deny",
+      bash: commands.length ? commandRules(commands, WORKER_DENY) : "deny",
       external_directory: externalDirRules(req.addDirs),
       webfetch: "deny",
       websearch: "deny",

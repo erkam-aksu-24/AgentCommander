@@ -5,6 +5,7 @@ import { BUILD_ID, DISPLAY_NAME, HUMAN, VERSION, act, cpuPct, viewer } from "../
 import { COLLAB_DIR, LEVELS, type Engine } from "../../store.js";
 import { abandonTaskRuns, isRunning, managerActive, managerSetupError, startPlan, stopAll, stopRun } from "../../dispatcher.js";
 import { CLAUDE_ALIASES, allQualified, knownModels, parseQualified, validModel } from "../../models.js";
+import { WORKER_COMMANDS_MAX, parseWorkerCommands } from "../../commands.js";
 import { getEngine } from "../../engines/index.js";
 import { pickFolder } from "../../folderpick.js";
 import { sttStart, sttStatus, sttStop, transcribe } from "../../stt.js";
@@ -43,6 +44,7 @@ const SettingsBody = z.object({
   language: f.any(),
   uiLanguage: f.any(),
   managerCommands: f.any(),
+  workerCommands: f.any(),
   permission: f.text(10),
   autoReview: f.bool(),
   worktrees: f.bool(),
@@ -370,6 +372,12 @@ systemRoutes.post("/api/settings", async c => {
     cmds = (b.managerCommands as unknown[]).filter((x): x is string => typeof x === "string").map(x => x.trim()).filter(Boolean);
     if (cmds.length > 20 || cmds.some(x => !/^[\w.-]{1,20}$/.test(x))) return bad(c, t("http.system.commandsRule"));
   }
+  let workerCmds: string[] | undefined;
+  if (b.workerCommands !== undefined) {
+    const r = parseWorkerCommands(b.workerCommands);
+    if (!Array.isArray(r)) return bad(c, t(`http.system.workerCommands.${r.problem}`, { command: r.command, max: WORKER_COMMANDS_MAX }));
+    workerCmds = r;
+  }
   const permRaw = b.permission, perm = (permRaw === "edits" || permRaw === "sandbox" || permRaw === "full") ? permRaw : undefined;
   if (permRaw && !perm) return bad(c, t("http.system.permissionMode"));
   let limits: Record<string, number> | undefined;
@@ -398,6 +406,7 @@ systemRoutes.post("/api/settings", async c => {
     if (b.managerFigma !== undefined) { if (b.managerFigma) settings.managerFigma = true; else delete settings.managerFigma; }
     if (sbxAllow) { if (sbxAllow.length) settings.sandboxAllow = sbxAllow; else delete settings.sandboxAllow; }
     if (cmds) settings.managerCommands = cmds;
+    if (workerCmds) { if (workerCmds.length) settings.workerCommands = workerCmds; else delete settings.workerCommands; }
     if (limits) {
       const next = { ...settings.usageLimits };
       for (const [id, n] of Object.entries(limits)) { if (n > 0) next[id] = n; else delete next[id]; }

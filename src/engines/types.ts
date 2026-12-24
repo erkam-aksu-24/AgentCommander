@@ -14,6 +14,7 @@ export interface RunRequest {
   prompt: string; cwd: string; permission: Permission; addDirs: string[];
   mcp?: { configFile?: string; servers: Record<string, McpServer>; allowTools: string[] }; // configFile: claude's --mcp-config path
   managerCommands?: string[];    // manager only
+  workerCommands?: string[];     // worker only: command prefixes an engine without a sandbox may run in "sandbox" mode (commands.ts)
   readDirs?: string[];           // manager only: folders outside cwd the run may read but not edit (e.g. the skills library)
   schema?: string;               // interview only (JSON text)
   agySettings?: string;          // agy only: --settings file

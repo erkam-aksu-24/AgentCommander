@@ -16,6 +16,8 @@ export interface RunOptions {
   manager?: ManagerOpts;
   /** Extra folders of a worker run. */
   addDirs?: string[];
+  /** Command prefixes a worker may run (Settings.workerCommands). */
+  workerCommands?: string[];
   ctx7?: Ctx7Files;
   agySettings?: string;
   /** A discovery-interview run (JSON schema, no tools). Takes precedence over `manager`. */
@@ -24,7 +26,7 @@ export interface RunOptions {
 }
 
 export function buildRunRequest(o: RunOptions): RunRequest {
-  const { model, prompt, cwd, permission, manager, addDirs = [], ctx7, agySettings, interview, env } = o;
+  const { model, prompt, cwd, permission, manager, addDirs = [], workerCommands, ctx7, agySettings, interview, env } = o;
   if (interview) {
     return {
       kind: "interview", model, prompt, cwd, permission, addDirs: [], schema: interview.schema,
@@ -45,7 +47,7 @@ export function buildRunRequest(o: RunOptions): RunRequest {
       ...(env ? { env } : {})
     };
   }
-  return { kind: "worker", model, prompt, cwd, permission, addDirs, ctx7, agySettings, ...(env ? { env } : {}) };
+  return { kind: "worker", model, prompt, cwd, permission, addDirs, ctx7, agySettings, ...(workerCommands?.length ? { workerCommands } : {}), ...(env ? { env } : {}) };
 }
 
 /**
