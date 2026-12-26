@@ -4,7 +4,7 @@
  * pinned or corrected are out of its reach. A merge keeps the merged records as history.
  */
 import type { Store } from "./db/api.js";
-import { MEMORY_KINDS, MEMORY_LONG_MAX, MEMORY_TEXT_MAX, memoryTextMax, PREFERENCE_MAX } from "./memory-config.js";
+import { MEMORY_KINDS, MEMORY_LONG_MAX, MEMORY_TEXT_MAX, memoryTextMax, PREFERENCE_MAX, PREFERENCES_MAX } from "./memory-config.js";
 import { addMemory, cut, mergeSources, taskOutcome, type RawBatch } from "./memory.js";
 import type { Memory, MemoryKind, MemorySettings, MemorySource } from "./store.js";
 
@@ -63,7 +63,7 @@ export function memoryPrompt(projectName: string | null, items: RawItem[], known
     `Memory tells an agent how this user works and what output they expect, so that they never have to explain it twice. It is NOT a log or a summary of the conversation: what was asked, done, finished, reported or is still open is on the task board and in the chat already.`,
     `Test for every record: would it still change what an agent does months from now, in a task nobody has thought of yet? If not, leave it out. A few good records beat many.`,
     `\n## Kinds`,
-    `- preference: how the user works and what they expect in ANY project. Go through these one by one: what they want to see or approve before work starts; how results and reports should look (format, language, length, detail); what they keep for themselves; which rules they set for the agents' work; how they check quality; what they reject or do not care about. Look for what they repeat, correct, refuse or complain about, and for the reason behind it. Write a rule an agent can follow, at most ${PREFERENCE_MAX} characters, without project names, task numbers, file names or dates. An order for one task is not a preference; the habit behind several such orders is.`,
+    `- preference: how the user works and what they expect in ANY project. Go through these one by one: what they want to see or approve before work starts; how results and reports should look (format, language, length, detail); what they keep for themselves; which rules they set for the agents' work; how they check quality; what they reject or do not care about. Look for what they repeat, correct, refuse or complain about, and for the reason behind it. Write a rule an agent can follow, at most ${PREFERENCE_MAX} characters, without project names, task numbers, file names or dates. An order for one task is not a preference; the habit behind several such orders is. All preferences together stay under ${PREFERENCES_MAX} characters: when they get close, merge or shorten instead of adding.`,
     ...(projectName ? [
       `- constraint: a lasting rule or limit of this project only. decision: a choice later work must follow, with its reason. fact: something lasting about the project that is not obvious from its files.`,
       `- module: how one part of the project works now (topic = its name). Keep one record per module and update it instead of adding another.`,

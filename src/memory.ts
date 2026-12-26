@@ -215,7 +215,7 @@ const memoryLine = (m: Memory) => {
   return `- [${m.kind}${m.topic ? `: ${m.topic}` : ""}] ${m.text}${quote ? ` (their words: "${cut(quote, 160)}")` : ""}`.replace(/\s*\n\s*/g, "\n  ");
 };
 
-const WORKER_BUDGET = 2000;
+const WORKER_BUDGET = 4000;
 /** What a worker should know for its task. */
 export const workerMemory = (st: Pick<Store, "memories" | "projects" | "settings" | "notes">, task: Task | undefined): string =>
   task ? memoryText(st, { project: task.project, about: `${task.title}\n${task.description}`, seen: task.description, budget: WORKER_BUDGET, reader: "worker" }) : "";

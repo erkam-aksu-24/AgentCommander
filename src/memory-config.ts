@@ -8,6 +8,8 @@ export const MEMORY_TEXT_MAX = 600;
 export const MEMORY_LONG_MAX = 3000;
 /** Preferences go into every prompt, so they are short. */
 export const PREFERENCE_MAX = 300;
+/** What the memory agent may let all preferences grow to; every prompt has room for them (memory.ts). */
+export const PREFERENCES_MAX = 1800;
 export const memoryTextMax = (kind: MemoryKind) => (kind === "preference" ? PREFERENCE_MAX : LONG_KINDS.includes(kind) ? MEMORY_LONG_MAX : MEMORY_TEXT_MAX);
 
 export const MEMORY_DEFAULTS: MemorySettings = { enabled: true, everyMessages: 10, idleMinutes: 10, minIntervalMinutes: 30 };

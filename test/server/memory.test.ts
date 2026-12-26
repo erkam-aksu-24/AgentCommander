@@ -5,6 +5,7 @@ import {
   MEMORY_MAX, addMemory, folderId, memoryScope, memoryText, pendingRaw, pickMemories, projectId, recordByRules, saysSomething, skipRaw, takeSummaryNotes, workerMemory
 } from "../../src/memory.js";
 import { applyMemoryOps, knownRecords, memoryDue, memoryPrompt, parseMemoryOps, rawItems, type MemoryOps } from "../../src/memory-agent.js";
+import { PREFERENCES_MAX } from "../../src/memory-config.js";
 import { foldText, matches, queryStems } from "../../src/textsearch.js";
 
 const T0 = "2026-12-24T10:00:00.000Z";
@@ -154,6 +155,15 @@ describe("memory in prompts", () => {
     expect(prefs.reduce((n, m) => n + m.text.length, 0)).toBeLessThanOrEqual(1000);
     expect(prefs[0]!.text).toMatch(/^29 /);
     expect(texts(list)).toContain("Ödeme sayfası Stripe kullanır");
+  });
+  it("a worker gets the whole set of preferences the agent may keep", () => {
+    const { st, add } = filled();
+    const size = 220, n = Math.floor(PREFERENCES_MAX / size);
+    for (let i = 0; i < n; i++) add("preference", `${i} `.padEnd(size, "t"));
+    const text = workerMemory(st, { ...done(st, "Ödeme sayfası", ""), description: "" });
+    expect(text.match(/\[preference\]/g)).toHaveLength(n);
+    expect(text.length).toBeLessThanOrEqual(4000); // memoryBlock cuts there
+    expect(memoryPrompt(null, [], [], "tr")).toContain(`${PREFERENCES_MAX} characters`);
   });
   it("shows the user's own words next to an agent's reading of them, and keeps records on their own lines", () => {
     const { st, add } = filled();
