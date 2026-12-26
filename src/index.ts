@@ -154,9 +154,9 @@ Their answers arrive as their next chat message; after calling this, end your tu
     title: "Propose a new project",
     description:
       `Manager chat only. Propose a new project the user described in chat. It appears as a card; nothing is created until the user clicks "Oluştur"
-(then the folder is created if missing and the project is added to the Projects tab). Ask for the folder if the user did not give one.
+(then the folder is created if missing and the project is added to the project list). Ask for the folder if the user did not give one.
 Optionally include a full draft: requirements (GEREKSINIMLER.md) and agents (AGENTS.md) together, plus teams using exact skill names from the library;
-the user then reviews and applies the draft in the Projects tab.`,
+the user then reviews and applies the draft in the Project tab.`,
     inputSchema: z.strictObject({
       name: z.string().min(1).max(60).describe("Project name: ASCII letters, digits, spaces, . _ - (no ü, ş, ç…)"),
       path: z.string().min(1).max(400).describe("Absolute folder path on the user's computer, e.g. C:\\Users\\me\\Projects\\shop"),
@@ -214,7 +214,7 @@ Set unread_only=false to review recent history (does not move your read cursor).
       title: z.string().min(1).max(200).describe("Short task title"),
       description: z.string().max(4000).default("").describe("Details, acceptance criteria, relevant files"),
       assignee: z.string().max(64).optional().describe("Agent name to assign to; omit to leave unassigned"),
-      project: z.string().max(60).optional().describe("Registered project name the task belongs to (see the dashboard Projects tab)"),
+      project: z.string().max(60).optional().describe("Registered project name the task belongs to (see the project list on the dashboard)"),
       priority: z.enum(["low", "medium", "high", "critical"]).optional().describe("Task priority shown on the dashboard board (default medium)"),
       level: z.number().int().min(1).max(6).optional().describe("Difficulty 1-6 (1 trivial, 6 hardest). The dashboard maps the level to a model via the team table (collab_list_models shows it). Always pick the LOWEST level that can do the job well: 1 rename/one-line change, 2 one small function or file, 3 normal feature or fix in a few files, 4 tricky logic or debugging, 5 architecture/concurrency/security-sensitive, 6 open-ended design or deep refactor. Split big work into many small low-level tasks."),
       dependsOn: z.array(z.number().int().min(1)).max(20).optional().describe("Task ids that must be done before this one starts (use ids returned by earlier collab_create_task calls)"),

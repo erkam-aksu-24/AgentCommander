@@ -78,7 +78,7 @@ cardsRoutes.post("/api/message/project", async c => {
   return json(c, 200, { ok: true });
 });
 
-/** A proposal with a draft opens in the Projects tab like a finished interview, so the user reviews and applies it there. */
+/** A proposal with a draft opens in the Project tab like a finished interview, so the user reviews and applies it there. */
 function draftInterview(card: ChatProjectCard): Interview | undefined {
   if (!card.draft) return undefined;
   const now = new Date().toISOString();

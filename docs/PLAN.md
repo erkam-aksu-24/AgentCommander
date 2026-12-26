@@ -35,6 +35,9 @@ Her madde uygulamaya geçmeden önce ayrıca ayrıntılı olarak planlanacak; pl
   seçilmemiş gelir: mesajlar ve görev sonuçları sabit kurallarla kaydedilir, motor çağrılmaz. Ajanın önerdiği her değişikliği kod denetler
   (kaynak zorunlu, "kullanıcı söyledi" etiketi birebir alıntı ister, sabitlenen ve düzeltilen kayıtlar kilitli).
   - Kapsam dışı bırakıldı: anlamsal arama, diff ve test sonucundan kayıt (B5 ile), hedef rol ve genel/proje terfisi (B3).
+- **Proje arşivi ve yeni yerleşim:** biten proje arşivlenir ve hiçbir şey silinmeden geri alınır; arşivdeki ya da listeden kaldırılmış
+  projede iş başlamaz. Solda proje listesi (seçince kapanır), üstte üst ajan düğmesi, her projede üç nokta menüsü; yeni proje tek bir
+  pencereden eklenir.
 
 ## Uygulama sırası
 
@@ -58,7 +61,7 @@ A1'deki sihirbaz bilerek en sonda: tam yayımlamadan önce, eklenen bütün öze
 Küçük düzeltmeler:
 - "Engelli" yerine "Takıldı" / "Engellendi".
 - Seviye 1–6'nın kartta ve Pano'da açıklanması.
-- Sekme yapısının sadeleştirilmesi; çift "Yeni proje ekle" girişinin birleştirilmesi.
+- Sekme yapısının sadeleştirilmesi (çift "Yeni proje ekle" girişi birleştirildi).
 - **Sağ paneldeki "Kilitler ve Notlar" bölümünü kaldır.** Her zaman görünüyor, projeye göre süzülmüyor ve çoğunlukla boş;
   sohbet alanına yer açılsın.
 - **Kilitler yalnızca varken görünsün:** aktif kilit varsa ilgili görev kartında rozet ya da Canlı sekmesinde bir satır.

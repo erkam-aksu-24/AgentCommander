@@ -1,4 +1,4 @@
-/** Registers a project folder in state; shared by the Projects tab and the chat project card. */
+/** Registers a project folder in state; shared by the new project dialog and the chat project card. */
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
