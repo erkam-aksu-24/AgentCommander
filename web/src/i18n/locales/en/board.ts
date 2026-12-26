@@ -11,7 +11,7 @@ export default {
   movedNote: "Moved on the board: {status}",
   levelChangedNote: "Level/model changed; the run was stopped and is restarting with the new settings.",
   notRunningToast: "This task is not running right now",
-  emptyTodo: "No tasks yet. Add a quick task or plan a project from the Projects tab.",
+  emptyTodo: "No tasks yet. Add a quick task or plan a project from the Project tab.",
   errors: {
     depNotFound: "Task not found. Pick one from the list.",
     depSelf: "A task cannot depend on itself.",

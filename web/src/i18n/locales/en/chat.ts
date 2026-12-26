@@ -13,7 +13,7 @@ export default {
     title: "Project proposal: {name}",
     brief: "Brief",
     created: "Created",
-    goToProjects: "Go to Projects",
+    goToProjects: "Open project",
     draftHint: "Review the draft in the project with \"Back to conversation\" and apply it.",
     dismissed: "Dismissed.",
     summary: "Folder and project record",

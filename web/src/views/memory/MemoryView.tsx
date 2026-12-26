@@ -17,7 +17,7 @@ export function MemoryView({ projFilter }: { projFilter: string }) {
   const { state, act } = useApp();
   const { engines } = useEngines();
   const toast = useToast();
-  // The scope starts at the sidebar's project filter and follows it when it changes.
+  // The scope starts at the project picked in the left list and follows it when it changes.
   const [scope, setScope] = useState(projFilter);
   const [seenFilter, setSeenFilter] = useState(projFilter);
   if (seenFilter !== projFilter) { setSeenFilter(projFilter); setScope(projFilter); }

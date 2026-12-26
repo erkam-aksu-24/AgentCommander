@@ -2,7 +2,7 @@ import { createRoot } from "react-dom/client";
 import "./theme/tokens.css";
 import "./theme/base.css";
 import "./theme/layout.css";
-import "./theme/sidebar.css";
+import "./theme/projectpanel.css";
 import "./theme/header.css";
 import "./theme/palette.css";
 import "./theme/right.css";

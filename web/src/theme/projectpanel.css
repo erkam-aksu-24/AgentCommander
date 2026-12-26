@@ -1,0 +1,20 @@
+/* Left panel: the project list and the three-dot menu of its rows */
+.left{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:8px;min-height:0;overflow:auto;padding:14px}
+.left>*{flex:none}
+.left ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.left details>summary{padding:6px 2px}
+.prow{position:relative;display:flex;align-items:center;gap:4px}
+/* "All projects" has no menu: keep its count in line with the others. */
+.prow.all{padding-right:32px}
+.pname{flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;padding:0 8px 0 10px;border:1px solid transparent;border-radius:var(--r-in);background:none;color:var(--fg);font:500 13px/18px var(--sans);text-align:left}
+.pname .pn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pname .cnt{flex:none}
+button.pname{cursor:pointer}button.pname:hover{background:var(--card2)}
+button.pname[aria-current="true"]{background:var(--card);border-color:var(--line);box-shadow:inset 3px 0 0 var(--btn)}
+span.pname{color:var(--mut)}
+.menu{flex:none}
+.menu>button{width:28px;height:28px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:var(--pill);background:none;color:var(--mut2);cursor:pointer}
+.menu>button:hover,.menu>button[aria-expanded="true"]{background:var(--card2);color:var(--fg)}
+.menubox{position:absolute;right:0;top:100%;z-index:20;min-width:140px;display:flex;flex-direction:column;padding:4px;background:var(--card);border:1px solid var(--line3);border-radius:var(--r-in);box-shadow:var(--sh-toast)}
+.menubox button{border:0;border-radius:6px;background:none;padding:6px 10px;text-align:left;color:var(--fg);font:500 13px/18px var(--sans);white-space:nowrap;cursor:pointer}
+.menubox button:hover,.menubox button:focus-visible{background:var(--card2)}.menubox button:focus-visible{outline-offset:-2px}
+.menubox button.danger{color:var(--rose)}

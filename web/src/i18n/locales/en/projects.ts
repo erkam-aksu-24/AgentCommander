@@ -12,12 +12,9 @@ export default {
     newTitle: "Create a new project",
     defineByChat: "Define by chat",
     defineByChatTitle: "Describe your idea to the manager agent in a chat; it suggests the folder and the project entry",
-    empty: "No projects yet. Add a folder above.",
-  },
-  summary: {
-    noTasks: "No tasks yet",
-    detailsOpen: "Details open",
-    openDetails: "Open details",
+    empty: "No projects yet.",
+    pick: "Pick a project from the list on the left.",
+    openList: "Open the project list",
   },
   newForm: {
     nameLabel: "Project name",
@@ -29,9 +26,6 @@ export default {
     submit: "Create project",
   },
   card: {
-    remove: "Remove",
-    removeTitle: "Remove project",
-    removeMessage: "Remove {name} from the list? (The folder is not deleted.)",
     backToChat: "Back to chat",
     defineByChat: "Define by chat",
     wantTitle: "1 · What do you want?",

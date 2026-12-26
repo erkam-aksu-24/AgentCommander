@@ -5,11 +5,11 @@ import { postJson } from "../../api/client";
 import { suggestProjectName } from "../../lib/projects";
 import { t as tr } from "../../i18n";
 
-// The fields live outside the component because the projects view unmounts on every view switch;
-// the old UI only hid it, so a half-typed project survived the same way.
+// The fields live outside the component because the dialog drops its content when closed;
+// a half-typed project survives that way.
 let draft = { name: "", path: "" };
 
-export function NewProjectForm() {
+export function NewProjectForm({ onAdded }: { onAdded: (name: string) => void }) {
   const { act } = useApp();
   const toast = useToast();
   const [form, setFormState] = useState(draft);
@@ -23,7 +23,9 @@ export function NewProjectForm() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const r = await act("/api/project", { name, path });
-    if (r) set({ name: "", path: "" });
+    if (!r) return;
+    set({ name: "", path: "" });
+    onAdded(name.trim()); // the server stores the trimmed name
   };
 
   // The server opens the Windows folder dialog: a browser cannot return a folder's absolute path.

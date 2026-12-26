@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { useConfirm } from "../../components/Confirm";
 import { useApp } from "../../api/AppState";
 import type { Project } from "../../api/types";
 import { interviewStatusText } from "../../lib/interview";
@@ -33,7 +32,6 @@ export function ProjectCard({ project, onShowOnBoard, onOpenDoc }: {
   onOpenDoc: (name: string, which: "roadmap" | "report") => void;
 }) {
   const { state, act } = useApp();
-  const confirm = useConfirm();
   const [brief, setBrief] = useDraft(briefDrafts, project.name);
   const [conventions, setConventions] = useDraft(conventionsDrafts, project.name);
   const [interviewOpen, setInterviewOpen] = useState(false);
@@ -52,7 +50,6 @@ export function ProjectCard({ project, onShowOnBoard, onOpenDoc }: {
         </div>
         <div className="row">
           <button className="btn sm" onClick={() => onShowOnBoard(project.name)}>{tr("projects.showOnBoard")}</button>
-          <button className="btn sm bad" onClick={async () => { if (await confirm({ title: tr("projects.card.removeTitle"), message: tr("projects.card.removeMessage", { name: project.name }), confirmLabel: tr("projects.card.remove"), danger: true })) void act("/api/project/delete", { name: project.name }, { quiet: true }); }}>{tr("projects.card.remove")}</button>
         </div>
       </div>
       <div className="row">
