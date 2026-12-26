@@ -17,6 +17,7 @@ export default {
   unknownModel: "Bilinmeyen model: {model}",
   unknownSkill: "Bilinmeyen beceri: {names}",
   unknownProject: "Bilinmeyen proje: {name}",
+  projectArchived: "{name} arşivde. Önce arşivden çıkarın.",
   unknownEngine: "Bilinmeyen motor",
   tasks: {
     /** Task log note: persisted, rendered once in the language active when written. */

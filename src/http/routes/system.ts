@@ -18,6 +18,7 @@ import { syncClaudeSkills } from "../../skillsync.js";
 import { addMessage, memoryKey, setChatFrom } from "../../chat.js";
 import { agentProfile } from "../../profiles.js";
 import { read } from "../../db/tx.js";
+import { activeProjects, isArchived } from "../../projects.js";
 import { runProgress } from "../../dispatch/progress.js";
 import { t } from "../../i18n/index.js";
 
@@ -100,6 +101,14 @@ async function parseMemorySettings(raw: unknown, known: Parameters<typeof validM
   return out;
 }
 
+/** Why a request may not name this project, or null (no project, or an active one). */
+async function projectError(name: string | undefined): Promise<string | null> {
+  if (!name) return null;
+  const p = await read(st => st.projects.get(name));
+  if (!p) return t("http.unknownProject", { name });
+  return p.archivedAt ? t("http.projectArchived", { name }) : null;
+}
+
 const engineLabel = (id: string) => getEngine(id)?.label ?? id;
 
 const fold = (v: string) => v.toLowerCase().replace(/ı/g, "i").replace(/ö/g, "o").replace(/ü/g, "u").replace(/ş/g, "s").replace(/ç/g, "c").replace(/ğ/g, "g");
@@ -112,15 +121,16 @@ async function runCommand(cmdText: string, project?: string): Promise<{ text: st
     settings: st.settings.get(),
     tasks: st.tasks.list(),
     runs: st.runs.list({ status: "running" }),
-    projects: Object.keys(st.projects.all()),
+    projects: st.projects.all(),
     skills: Object.keys(st.skills.all())
   }));
   switch (cmd) {
     case "yardim": case "help": case "?": return { text: t("chat.commands.help") };
     case "durum": case "status": {
-      const by = (st: string) => s.tasks.filter(t => t.status === st).length;
+      const tasks = s.tasks.filter(t => !isArchived(s.projects, t.project));
+      const by = (st: string) => tasks.filter(t => t.status === st).length;
       const running = s.runs.filter(r => r.kind === "worker" && isRunning(r.id));
-      const blocked = s.tasks.filter(t => t.status === "blocked").slice(0, 6).map(t => `#${t.id} ${t.title.slice(0, 50)}`);
+      const blocked = tasks.filter(t => t.status === "blocked").slice(0, 6).map(t => `#${t.id} ${t.title.slice(0, 50)}`);
       return { text: [
         t("chat.commands.status.line", {
           state: s.settings.paused ? t("chat.commands.status.paused") : t("chat.commands.status.running"),
@@ -156,7 +166,7 @@ async function runCommand(cmdText: string, project?: string): Promise<{ text: st
       return { text: t("chat.resumed") };
     }
     case "planla": case "plan": {
-      if (!arg) return { text: t("chat.commands.planUsage", { projects: s.projects.join(", ") || t("chat.commands.none") }) };
+      if (!arg) return { text: t("chat.commands.planUsage", { projects: Object.keys(activeProjects(s.projects)).join(", ") || t("chat.commands.none") }) };
       const r = await startPlan(arg);
       return { text: r.ok ? t("chat.commands.planStarted", { name: arg }) : t("chat.commands.planFailed", { error: String(r.error) }) };
     }
@@ -319,7 +329,8 @@ systemRoutes.post("/api/command", async c => {
   const b = await readJson(c, CommandBody);
   if (!b.text.startsWith("/")) return bad(c, t("http.system.commandSlash"));
   const project = b.project || undefined;
-  if (project && !(await read(st => !!st.projects.get(project)))) return bad(c, t("http.unknownProject", { name: project }));
+  const refused = await projectError(project);
+  if (refused) return bad(c, refused);
   const reply = await runCommand(b.text, project);
   const scope = project ? { project } : {};
   if (reply.skill) { // /<skill-name> ...: the user's own message goes to the manager, which applies the skill
@@ -346,7 +357,8 @@ systemRoutes.post("/api/message", async c => {
   const to = b.to || "all";
   if (!b.text) return bad(c, "text required");
   const project = b.project || undefined;
-  if (project && !(await read(st => !!st.projects.get(project)))) return bad(c, t("http.unknownProject", { name: project }));
+  const refused = await projectError(project);
+  if (refused) return bad(c, refused);
   const id = await act(st => addMessage(st, { from: HUMAN, to, text: b.text, ...(project ? { project } : {}) }).id);
   return json(c, 200, { ok: true, id });
 });

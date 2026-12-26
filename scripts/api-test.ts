@@ -1095,6 +1095,43 @@ try {
     assert.equal((await post("/api/project/brief", { name: "p1", brief: brief ?? "" })).status, 200);
   });
 
+  await test("J2b", async () => {
+    const archive = (on: boolean) => post("/api/project/archive", { name: "p1", on });
+    const state = async () => (await get("/api/state")).json as { projects: Record<string, { interview?: unknown }>; tasks: { title: string }[]; messages: { from: string; text: string }[] };
+    const lastReply = async () => (await state()).messages.filter(m => m.from === "dispatcher").at(-1)!.text;
+    const todo = async () => { assert.equal((await post("/api/command", { text: "/durum" })).status, 200); return Number(/yapılacak (\d+)/.exec(await lastReply())![1]); };
+    const added = await post("/api/task", { title: "J2b", project: "p1" });
+    assert.equal(added.status, 200);
+    const before = await todo(), tasks = (await state()).tasks.length;
+
+    assert.equal((await archive(true)).status, 200);
+    try {
+      const refused = { error: "p1 arşivde. Önce arşivden çıkarın." };
+      for (const [route, body] of [
+        ["/api/task", { title: "x", project: "p1" }],
+        ["/api/message", { text: "x", project: "p1" }],
+        ["/api/command", { text: "/durum", project: "p1" }],
+        ["/api/project/plan", { name: "p1" }],
+        ["/api/project/interview/start", { name: "p1" }]
+      ] as const) {
+        const r = await post(route, body);
+        assert.equal(r.status, 400, "J2b " + route);
+        assert.deepEqual(r.json, refused, "J2b " + route);
+      }
+      assert.equal("interview" in (await state()).projects.p1!, false, "the refused interview is rolled back");
+      const unknown = await post("/api/task", { title: "x", project: "yok" });
+      assert.equal(unknown.status, 400);
+      assert.deepEqual(unknown.json, { error: "Bilinmeyen proje: yok" });
+      assert.equal((await state()).tasks.length, tasks, "nothing was added");
+      assert.equal(await todo(), before - 1, "/durum leaves archived tasks out");
+      assert.equal((await post("/api/command", { text: "/planla" })).status, 200);
+      assert.doesNotMatch(await lastReply(), /\bp1\b/, "/planla lists active projects only");
+    } finally {
+      assert.equal((await archive(false)).status, 200);
+      assert.equal((await post("/api/task/delete", { id: added.json.id })).status, 200);
+    }
+  });
+
   await test("J3", async () => {
     const r1 = await get("/api/project/roadmap?name=p1");
     assert.equal(r1.status, 404);

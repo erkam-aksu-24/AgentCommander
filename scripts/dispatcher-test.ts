@@ -629,6 +629,36 @@ if (process.platform !== "win32") {
   groups++;
 }
 
+// ---------------------------------------------------------------- 12. archived and removed projects hold their work ----
+{
+  behaviour = { code: 0, out: "done" };
+  const now = new Date().toISOString();
+  const add = (st: Store, title: string, o: { project?: string; team?: string; dependsOn?: number[]; status?: "todo" | "review" } = {}) =>
+    st.tasks.insert({ title, description: "", status: "todo", model: "fake:m", assignee: null, createdBy: "t", createdAt: now, updatedAt: now, log: [], ...o }).id;
+  const status = async (id: number) => (await read(st => st.tasks.get(id)))!.status;
+  const spawnsBefore = spawned.length; // before the tasks are added
+  const [archived, removed, dependent, inReview, free] = await write("test", "system", st => {
+    for (const x of st.tasks.list()) st.tasks.delete(x.id);
+    const p = st.projects.get("p")!; delete p.budget; p.archivedAt = now; st.projects.put("p", p);
+    st.teams.put("api12", { name: "api12", skills: [], startAfter: [], talksTo: [], createdAt: "" });
+    st.teams.put("web12", { name: "web12", skills: [], startAfter: ["api12"], talksTo: [], createdAt: "" });
+    st.settings.set({ ...st.settings.get(), paused: false, worktrees: false, autoReview: false, parallel: 1 });
+    const first = add(st, "archived", { project: "p", team: "api12" });
+    return [first, add(st, "removed", { project: "yok" }), add(st, "dependent", { dependsOn: [first] }), add(st, "inReview", { project: "p", status: "review" }), add(st, "free", { team: "web12" })];
+  }) as [number, number, number, number, number];
+  await waitFor("a team is not held up by an archived project", async () => (await status(free)) !== "todo", 30_000);
+  await write("test", "system", st => { st.tasks.delete(free); const s = st.settings.get(); s.autoReview = true; st.settings.set(s); });
+  await sleep(3500);
+  assert.equal(await status(archived), "todo", "archived project: nothing starts");
+  assert.equal(await status(removed), "todo", "removed project: nothing starts");
+  assert.equal(await status(dependent), "todo", "a task in the archive still counts as unfinished");
+  assert.equal(await status(inReview), "review");
+  assert.deepEqual(spawned.slice(spawnsBefore), ["worker"], "only `free` ran, and inReview got no automatic review");
+  await write("test", "system", st => { const p = st.projects.get("p")!; delete p.archivedAt; st.projects.put("p", p); const s = st.settings.get(); s.autoReview = false; st.settings.set(s); });
+  await waitFor("a restored project goes on", async () => (await status(archived)) === "review", 30_000);
+  groups++;
+}
+
 setEnginesForTest(null);
 console.log(`dispatcher-test: ${groups} groups passed`);
 process.exit(0);

@@ -685,6 +685,57 @@ r = await call(scoped, "collab_read_messages", { unread_only: false, limit: 100 
 assert.ok(r.t.includes("MSG-A-SCOPE") && r.t.includes("MSG-GEN-SCOPE") && !r.t.includes("MSG-B-SCOPE"), "collab_read_messages returns project + general only: " + r.t);
 await scoped.close();
 
+// archived and unregistered projects: agents can neither create nor take their work, and do not see archived tasks
+{
+  const now = new Date().toISOString();
+  const [kept, gone] = await write("smoke", undefined, st => {
+    st.projects.put("arsiv", { name: "arsiv", path: pdirA, git: false, archivedAt: now });
+    const add = (title: string, project: string) =>
+      st.tasks.insert({ title, description: "", status: "todo", project, assignee: null, createdBy: "smoke", createdAt: now, updatedAt: now, log: [] }).id;
+    return [add("ARCHIVED-TASK", "arsiv"), add("REMOVED-TASK", "kayitsiz")] as const;
+  });
+  const mgr = await connect("arsiv-mgr", "manager");
+  const hand = await connect("arsiv-worker", "worker");
+  const registered = Object.entries((await readState()).projects).filter(([, p]) => !p.archivedAt).map(([n]) => n).join(", ");
+  r = await call(mgr, "collab_create_task", { title: "x", project: "yok" });
+  assert.ok(r.isError, "unknown project: " + r.t);
+  assert.equal(r.t, `Unknown project "yok". Registered projects: ${registered}.`);
+  const refusal = 'Project "arsiv" is archived. Ask the user to restore it on the dashboard first.';
+  r = await call(mgr, "collab_create_task", { title: "x", project: "arsiv" });
+  assert.ok(r.isError && r.t === refusal, "archived project: " + r.t);
+  const scopedArchived = await connect("arsiv-scoped", "manager", { COLLAB_PROJECT: "arsiv" });
+  r = await call(scopedArchived, "collab_create_task", { title: "x" });
+  assert.ok(r.isError && r.t === refusal, "archived project from COLLAB_PROJECT: " + r.t);
+  await scopedArchived.close();
+  for (const name of ["collab_list_tasks", "collab_status"]) {
+    r = await call(mgr, name);
+    assert.ok(!r.t.includes("ARCHIVED-TASK") && r.t.includes("REMOVED-TASK"), name + ": " + r.t);
+  }
+  const open = (await readState()).tasks.filter(t => t.status !== "done" && t.project !== "arsiv").length;
+  assert.ok((await call(mgr, "collab_status")).t.includes(`## Open tasks: ${open}\n`), "archived tasks are not counted");
+  r = await call(hand, "collab_wait_for_work", { timeout_seconds: 1 });
+  assert.ok(!r.t.includes("ARCHIVED-TASK") && !r.t.includes("REMOVED-TASK"), "held work is not offered to a worker: " + r.t);
+  for (const id of [kept, gone]) {
+    r = await call(hand, "collab_update_task", { id, claim: true });
+    assert.ok(r.isError && /archived or no longer registered/.test(r.t), "claim: " + r.t);
+    r = await call(hand, "collab_update_task", { id, note: "still reporting" });
+    assert.ok(!r.isError, "a note still works: " + r.t);
+  }
+
+  // held tasks do not fill the approval queue
+  const set = (permission: "full" | "sandbox") => write("smoke", undefined, st => { st.settings.set({ ...st.settings.get(), permission }); });
+  const previous = await read(st => st.settings.get().permission);
+  const filler = await write("smoke", undefined, st => Array.from({ length: 20 }, () =>
+    st.tasks.insert({ title: "held approval", description: "", status: "todo", project: "arsiv", needsApproval: true, assignee: null, createdBy: "smoke", createdAt: now, updatedAt: now, log: [] }).id));
+  await set("full");
+  r = await call(mgr, "collab_create_task", { title: "Fits the queue" });
+  assert.ok(!r.isError, "held tasks do not count: " + r.t);
+  await set(previous);
+  await write("smoke", undefined, st => { for (const id of [...filler, kept, gone]) st.tasks.delete(id); st.projects.delete("arsiv"); });
+  await mgr.close();
+  await hand.close();
+}
+
 // chat cards over MCP: only during a manager chat run (COLLAB_CHAT=1); messages land in the run's project conversation
 {
   const ask = { questions: [{ id: "a", header: "Platform", text: "Nerede çalışsın?", multi: false, options: [{ label: "Web" }, { label: "Masaüstü" }] }] };

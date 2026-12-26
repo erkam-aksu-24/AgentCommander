@@ -10,6 +10,7 @@ import { getEngine } from "../engines/index.js";
 import { readManagerJson } from "../interview.js";
 import { applyMemoryOps, knownRecords, memoryDue, memoryPrompt, MEMORY_SCHEMA, parseMemoryOps, rawItems } from "../memory-agent.js";
 import { memorySettings } from "../memory-config.js";
+import { activeProjects } from "../projects.js";
 import { humanNames, markSeen, memoryScope, pendingRaw, recordByRules, saysSomething, takeSummaryNotes, type RawBatch } from "../memory.js";
 import { prepareAgySettings } from "../sandbox.js";
 import { COLLAB_DIR, type Settings } from "../store.js";
@@ -30,7 +31,8 @@ const failKey = (project: string | null) => project ?? "";
 
 export const memoryAgentActive = () => starting || [...handles.values()].some(h => h.kind === "memory");
 
-const conversations = (st: Pick<Store, "projects">): (string | null)[] => [null, ...Object.keys(st.projects.all())];
+// an archived project's records wait until it is restored
+const conversations = (st: Pick<Store, "projects">): (string | null)[] => [null, ...Object.keys(activeProjects(st.projects.all()))];
 const newestAt = (b: RawBatch) => Math.max(0, Date.parse(b.messages.at(-1)?.at ?? "") || 0, Date.parse(b.tasks.at(-1)?.updatedAt ?? "") || 0);
 
 /** Called on every dispatcher tick. `mayRun` = engines may start (not paused, a panel is open). */

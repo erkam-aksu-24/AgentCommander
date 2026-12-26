@@ -19,7 +19,7 @@ setStoreRole("dashboard");
 const { claudeEngine, setEnginesForTest } = await import("../src/engines/index.js");
 const { memoryScope } = await import("../src/memory.js");
 const { memorySettings } = await import("../src/memory-config.js");
-const { startDispatcher } = await import("../src/dispatcher.js");
+const { startDispatcher, startInterviewTurn, startPlan } = await import("../src/dispatcher.js");
 const { saveSkill } = await import("../src/skills.js");
 const { handles, managerActive } = await import("../src/dispatch/state.js");
 
@@ -166,6 +166,69 @@ startDispatcher(m => console.error(m));
   assert.deepEqual((await runs()).map(r => r.project), ["p", "p", "p"]);
 
   await write("test", "system", st => { const s = st.settings.get(); delete s.memory; st.settings.set(s); });
+  output.interview = "done";
+  groups++;
+}
+
+// ---------------------------------------------------------------- archived projects ----
+{
+  const folder = path.join(dir, "arsivlik-klasor");
+  mkdirSync(folder, { recursive: true });
+  const at = new Date().toISOString();
+  const archive = (name: string, on: boolean) => write("test", "system", st => {
+    const p = st.projects.get(name)!;
+    if (on) p.archivedAt = at; else delete p.archivedAt;
+    st.projects.put(name, p);
+  });
+  const recorded = async (name: string, text: string) => {
+    const scope = (await read(st => memoryScope(st, name)))!;
+    return (await read(st => st.memories.list({ project: scope }))).some(m => m.text === text);
+  };
+
+  // memory: what was said in an archived project waits until it is restored
+  await archive("q", true);
+  const held = "Sevk fişleri her zaman iki nüsha basılsın", free = "Sunucu saati her zaman UTC olsun";
+  await write("you", "human", st => {
+    for (const [project, text] of [["q", held], ["p", free]] as const) st.messages.insert({ from: "you", to: "all", project, text, at });
+  });
+  await waitFor("the active project's record", () => recorded("p", free));
+  assert.equal(await recorded("q", held), false, "no record for an archived project");
+  await archive("q", false);
+  await waitFor("the restored project's record", () => recorded("q", held));
+
+  // chat: the archived conversation is not answered, the general one is told nothing about the archived project
+  await write("test", "system", st => {
+    st.projects.put("arsivlik", { name: "arsivlik", path: folder, git: false, archivedAt: at, interview: { status: "thinking", turns: [], startedAt: at, updatedAt: at } });
+    st.teams.put("gizli-takim", { name: "gizli-takim", project: "arsivlik", skills: [], startAfter: [], talksTo: [], createdAt: "" });
+  });
+  await add({ title: "gizli-gorev", project: "arsivlik", status: "done" });
+  const before = requests.length;
+  await write("you", "human", st => {
+    st.messages.insert({ from: "you", to: "manager", project: "arsivlik", text: "Arşivden soru", at });
+    st.messages.insert({ from: "you", to: "manager", text: "Genel durum nedir", at });
+  });
+  await waitFor("the general chat reply", async () => (await read(st => st.messages.query({ conversation: null, from: "manager" }))).length > 0 && !managerActive());
+  const chats = requests.slice(before).filter(r => r.kind === "manager");
+  assert.equal(chats.length, 1, "only the general conversation is answered");
+  assert.ok(chats[0]!.prompt.includes("Genel durum nedir") && chats[0]!.prompt.includes(proj));
+  assert.doesNotMatch(chats[0]!.prompt, /arsivlik|gizli-gorev|gizli-takim|Arşivden soru/);
+  assert.ok(![chats[0]!.cwd, ...chats[0]!.addDirs].includes(folder), "no access to the archived folder");
+
+  // plan and interview refuse an archived project
+  const refused = { ok: false, error: "arsivlik arşivde. Önce arşivden çıkarın." };
+  assert.deepEqual(await startPlan("arsivlik"), refused);
+  assert.deepEqual(await startInterviewTurn("arsivlik"), refused);
+  assert.equal((await read(st => st.runs.list({ project: "arsivlik" }))).length, 0);
+
+  // archived while an interview turn runs: its unreadable answer starts no further run
+  await archive("arsivlik", false);
+  await waitFor("the chat in the restored project", async () => (await read(st => st.messages.query({ conversation: "arsivlik", from: "manager" }))).length > 0 && !managerActive());
+  output.interview = "not json";
+  assert.equal((await startInterviewTurn("arsivlik")).ok, true);
+  await archive("arsivlik", true);
+  await waitFor("the interview turn to end", async () => !managerActive() && (await read(st => st.projects.get("arsivlik")))!.interview!.status !== "thinking");
+  assert.equal((await read(st => st.runs.list({ kind: "interview", project: "arsivlik" }))).length, 1, "no chained run");
+  assert.equal((await read(st => st.projects.get("arsivlik")))!.interview!.error, refused.error);
   output.interview = "done";
   groups++;
 }

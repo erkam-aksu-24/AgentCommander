@@ -38,7 +38,12 @@ function runInterview(projectName: string, runId: number, manager: Settings["man
       }
       const skills = st.skills.all();
       const checked = validateTurn(readManagerJson(out), mustDraft, new Set(Object.keys(skills)));
-      const chain = (nextMustDraft: boolean, nextIsRetry: boolean, reason: string | undefined, catalog: string): NextTurn => {
+      const chain = (nextMustDraft: boolean, nextIsRetry: boolean, reason: string | undefined, catalog: string): NextTurn | null => {
+        if (p.archivedAt) { // archived between the end of this turn and here
+          iv.status = "error"; iv.error = t("http.projectArchived", { name: projectName }); delete iv.runId; iv.updatedAt = now;
+          st.projects.put(projectName, p);
+          return null;
+        }
         const settings = st.settings.get();
         const r = insertManagerRun(st, { kind: "interview", project: projectName, workdir: p.path, manager: settings.manager, startedAt: now });
         iv.status = "thinking"; iv.runId = r.id; delete iv.error; iv.updatedAt = now;
@@ -78,6 +83,8 @@ export function startInterviewTurn(projectName: string): Promise<{ ok: boolean; 
 async function interviewTurnWithSlot(projectName: string, handOff: () => () => void): Promise<{ ok: boolean; error?: string }> {
   const proj = await read(st => st.projects.get(projectName));
   if (!proj) return { ok: false, error: t("interview.projectNotFound") };
+  const archived = () => ({ ok: false, error: t("http.projectArchived", { name: projectName }) });
+  if (proj.archivedAt) return archived();
   if (!proj.interview) return { ok: false, error: t("interview.noInterview") };
   let cwd = COLLAB_DIR;
   try { if ((await fs.stat(proj.path)).isDirectory()) cwd = proj.path; } catch { /* missing */ }
@@ -85,6 +92,7 @@ async function interviewTurnWithSlot(projectName: string, handOff: () => () => v
     const p = st.projects.get(projectName);
     const iv = p?.interview;
     if (!p || !iv) return null;
+    if (p.archivedAt) return "archived" as const;
     const settings = st.settings.get();
     const now = new Date().toISOString();
     const r = insertManagerRun(st, { kind: "interview", project: projectName, workdir: p.path, manager: settings.manager, startedAt: now });
@@ -95,6 +103,7 @@ async function interviewTurnWithSlot(projectName: string, handOff: () => () => v
     return { runId: r.id, manager: settings.manager, mustDraft, prompt: interviewPrompt(p, iv, settings, mustDraft, undefined, catalog) };
   });
   if (!started) return { ok: false, error: t("interview.projectNotFound") };
+  if (started === "archived") return archived();
   runInterview(projectName, started.runId, started.manager, started.prompt, cwd, started.mustDraft, false, handOff());
   return { ok: true };
 }

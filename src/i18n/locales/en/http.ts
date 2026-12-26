@@ -18,6 +18,7 @@ export default {
   unknownModel: "Unknown model: {model}",
   unknownSkill: "Unknown skill: {names}",
   unknownProject: "Unknown project: {name}",
+  projectArchived: "{name} is archived. Restore it first.",
   unknownEngine: "Unknown engine",
   tasks: {
     /** Task log note: persisted, rendered once in the language active when written. */

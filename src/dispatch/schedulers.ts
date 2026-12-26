@@ -7,6 +7,7 @@ import path from "node:path";
 import { COLLAB_DIR, type Project, type Task, type Team } from "../store.js";
 import { addMessage } from "../chat.js";
 import { budgetStates, overBudget } from "../budget.js";
+import { isArchived, onHold } from "../projects.js";
 import { read, write } from "../db/tx.js";
 import type { Store } from "../db/api.js";
 import { reviewPrompt, triagePrompt } from "../prompts.js";
@@ -52,10 +53,9 @@ async function maybeStartReviewWithSlot(handOff: () => () => void) {
   const snap = await read(st => {
     const settings = st.settings.get();
     if (!settings.autoReview) return null;
-    const budgets = budgetStates(st);
-    const eligible = st.tasks.list({ status: "review" }).filter(t => !overBudget(budgets, t.project) && (reviewAttempts.get(t.id) ?? 0) < 2 && !recommended(st, t));
+    const budgets = budgetStates(st), projects = st.projects.all();
+    const eligible = st.tasks.list({ status: "review" }).filter(t => !onHold(projects, t.project) && !overBudget(budgets, t.project) && (reviewAttempts.get(t.id) ?? 0) < 2 && !recommended(st, t));
     if (!eligible.length) return null;
-    const projects = st.projects.all();
     const { proj, tasks } = projectBatch(eligible, projects, 8);
     const notes = humanNotes(st, proj);
     const checks = Object.fromEntries(tasks.map(t => [t.id, gateReviewNote(st.runs.list({ kind: "worker", taskId: t.id }).at(-1)?.gate)]));
@@ -77,7 +77,8 @@ async function maybeStartReviewWithSlot(handOff: () => () => void) {
   let cwd = COLLAB_DIR;
   if (projDir) { try { await fs.access(projDir); cwd = projDir; } catch { /* missing */ } }
   const dirs = [...new Set([...(projDir && cwd === projDir ? [projDir] : []), path.join(COLLAB_DIR, "worktrees")])];
-  const run = await write("manager", "manager", st => insertManagerRun(st, { kind: "review", taskId: tasks[0]!.id, project: proj, workdir: cwd }));
+  const run = await write("manager", "manager", st => isArchived(st.projects.all(), proj) ? null : insertManagerRun(st, { kind: "review", taskId: tasks[0]!.id, project: proj, workdir: cwd }));
+  if (!run) return;
   const ids = tasks.map(t => t.id);
   const scope = batchScope(proj, tasks, projects, teams);
   const prompt = await buildOrFail(run.id, async () => reviewPrompt(tasks, settings, scope.projects, notes, await loadSkillsForManager(snap), scope.teams, memory, snap.checks));
@@ -112,10 +113,9 @@ async function maybeStartTriageWithSlot(handOff: () => () => void) {
   const snap = await read(st => {
     const settings = st.settings.get();
     if (!settings.autoReview) return null; // same switch as the automatic review
-    const budgets = budgetStates(st);
-    const eligible = st.tasks.list({ status: "blocked" }).filter(t => !overBudget(budgets, t.project) && (t.triages ?? 0) < TRIAGE_MAX && (t.triagedLog ?? -1) !== t.log.length);
+    const budgets = budgetStates(st), projects = st.projects.all();
+    const eligible = st.tasks.list({ status: "blocked" }).filter(t => !onHold(projects, t.project) && !overBudget(budgets, t.project) && (t.triages ?? 0) < TRIAGE_MAX && (t.triagedLog ?? -1) !== t.log.length);
     if (!eligible.length) return null;
-    const projects = st.projects.all();
     const { proj, tasks } = projectBatch(eligible, projects, TRIAGE_BATCH);
     const items = tasks.map(t => ({ task: t, lastOut: st.runs.lastWorkerOutput(t.id)?.output ?? "" }));
     return {
@@ -138,6 +138,7 @@ async function maybeStartTriageWithSlot(handOff: () => () => void) {
   const cwd = projs.length === 1 ? projs[0]!.path : COLLAB_DIR;
   const dirs = [...new Set([...projs.map(p => p.path), COLLAB_DIR])].filter(d => d !== cwd);
   const run = await write("manager", "manager", st => {
+    if (isArchived(st.projects.all(), proj)) return null;
     const r = insertManagerRun(st, { kind: "triage", taskId: ids[0]!, project: proj, workdir: cwd });
     for (const id of ids) {
       const t = st.tasks.get(id);
@@ -145,6 +146,7 @@ async function maybeStartTriageWithSlot(handOff: () => () => void) {
     }
     return r;
   });
+  if (!run) return;
   const scope = batchScope(proj, tasks, projects, teams);
   const prompt = await buildOrFail(run.id, async () => triagePrompt(items, settings, scope.projects, scope.teams, memory));
   void executeManager("triage", prompt, run.id, cwd, dirs, run.manager, settings.managerCommands, async () => {
