@@ -35,6 +35,7 @@ export default {
   loadFailed: "Could not load the memory: {error}",
   truncated: "Showing the newest {count} records; search to find the rest.",
   kind: {
+    preference: "Preference",
     request: "Request",
     decision: "Decision",
     constraint: "Constraint",
@@ -62,8 +63,9 @@ export default {
   add: {
     title: "Add a record",
     kind: "Kind",
+    everywhere: "General · applies to every project",
     text: "Text",
-    placeholder: "Something you want the agents to know…",
+    placeholder: "How you want the work done or the output to look…",
     button: "Add",
   },
   notes: {

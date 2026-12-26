@@ -191,8 +191,8 @@ export interface RunGate {
   /** While running: which step this is, counting the dependency install as one. */
   at?: { step: number; total: number };
 }
-/** Everything a memory record can be. request…result are single facts; a module describes one part of the project; profile and summary describe the whole. */
-export type MemoryKind = "request" | "decision" | "constraint" | "fact" | "result" | "module" | "profile" | "summary";
+/** Everything a memory record can be. preference = how the user works and what output they expect, in every project; request…result are single facts of one project; a module describes one part of the project; profile and summary describe the whole. */
+export type MemoryKind = "preference" | "request" | "decision" | "constraint" | "fact" | "result" | "module" | "profile" | "summary";
 /** The raw record a memory comes from. `quote` is a passage that code found in it word for word; it outlives the raw record. */
 export interface MemorySource { type: "message" | "task" | "note" | "panel"; id: number; at?: string; quote?: string }
 /** One memory record (src/memory.ts). */

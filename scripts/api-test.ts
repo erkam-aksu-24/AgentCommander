@@ -1606,6 +1606,9 @@ try {
       assert.equal(after.counts.active, before.counts.active + 1, "Y1 a record without a project is general");
       assert.equal(after.records[0]!.id, general[0]);
       assert.deepEqual((await view("?project=y1")).records.map(m => m.id), [second, first], "Y1 newest first, only this project's");
+      const preference = await add("y1", "preference", "t".repeat(700)); // about the user: kept for every project, and short
+      assert.deepEqual([(await record(preference)).text.length, (await record(preference)).project], [300, null], "Y1 preference");
+      assert.deepEqual((await post("/api/memory/delete", { id: preference })).json, { ok: true });
       await refused("/api/memory", { project: "y1", kind: "fact", text: "   " }, 400, "Kayıt boş olamaz.");
       await refused("/api/memory", { project: "y1", kind: "dedikodu", text: "metin" }, 400, "Geçersiz kayıt türü.");
       await refused("/api/memory", { project: "yok", kind: "fact", text: "metin" }, 404, "project not found");

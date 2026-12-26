@@ -4,6 +4,7 @@ import { localeTag, t } from "../i18n";
 import { taskCode } from "./board";
 
 export const KIND_LABEL: Record<MemoryKind, string> = {
+  preference: t("memory.kind.preference"),
   request: t("memory.kind.request"),
   decision: t("memory.kind.decision"),
   constraint: t("memory.kind.constraint"),

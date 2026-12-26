@@ -82,6 +82,8 @@ TencentDB Agent Memory'den **esinlenilecek**, bağımlılık olarak kullanılmay
 - **Kanıt bağı zorunlu:** her kayıt kaynağını (görev, mesaj, diff) gösterir; özet, ham kaydı silmez.
 - **Hafıza ajanı:** motoru ve modeli kullanıcı seçer (Modeller sekmesinde, üst ajanın yanında). Kayıtları **otomatik** üretir:
   çıkarma, sıkıştırma, birleştirme, bayatlık işareti. Tetikleyiciler ayarlanabilir (her N konuşma, boşta kalma, en az aralık).
+- **Hafıza bir döküm değildir:** ne istendi, ne bitti bilgisi pano ve sohbette zaten var. Ajan kullanıcının nasıl çalıştığını ve nasıl
+  çıktı istediğini (**tercih**; bütün projelerde geçerli, yalnızca kullanıcının birebir sözünden) ve projenin kalıcı bilgilerini tutar.
 - **Panelde görünür:** kullanıcı kaydı görür, sabitler, düzeltir, siler.
 - **Yedek:** hafıza ajanı seçilmemişse kural tabanlı kayıt (kullanıcı istekleri ve görev sonuçları olduğu gibi).
 - **Güvenlik:** işçi çıktısı hafızaya talimat olarak değil veri olarak girer; kullanıcının söyledikleri ile ajanın ürettikleri ayrı etiketlenir.

@@ -1,12 +1,14 @@
 /** Kinds, limits and default settings of the memory records. Free of Node imports: the panel uses them too. */
 import type { Memory, MemoryKind, MemorySettings, Settings } from "./store.js";
 
-export const MEMORY_KINDS: readonly MemoryKind[] = ["request", "decision", "constraint", "fact", "result", "module", "profile", "summary"];
+export const MEMORY_KINDS: readonly MemoryKind[] = ["preference", "request", "decision", "constraint", "fact", "result", "module", "profile", "summary"];
 /** Records that describe more than one fact may be longer. */
 const LONG_KINDS: readonly MemoryKind[] = ["module", "profile", "summary"];
 export const MEMORY_TEXT_MAX = 600;
 export const MEMORY_LONG_MAX = 3000;
-export const memoryTextMax = (kind: MemoryKind) => (LONG_KINDS.includes(kind) ? MEMORY_LONG_MAX : MEMORY_TEXT_MAX);
+/** Preferences go into every prompt, so they are short. */
+export const PREFERENCE_MAX = 300;
+export const memoryTextMax = (kind: MemoryKind) => (kind === "preference" ? PREFERENCE_MAX : LONG_KINDS.includes(kind) ? MEMORY_LONG_MAX : MEMORY_TEXT_MAX);
 
 export const MEMORY_DEFAULTS: MemorySettings = { enabled: true, everyMessages: 10, idleMinutes: 10, minIntervalMinutes: 30 };
 export const MEMORY_LIMITS = { everyMessages: [1, 200], idleMinutes: [1, 1440], minIntervalMinutes: [0, 1440] } as const;

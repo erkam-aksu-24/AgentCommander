@@ -131,7 +131,7 @@ describe("memory in prompts", () => {
     const pick = (o = {}) => texts(pickMemories(st, { project: "shop", about: "x", budget: 4000, reader: "manager", ...o }));
     expect(pick()).toEqual(["Yorumlar Türkçe yazılır", "Mağaza projesi", "Depo stok bilgisini her gece günceller", "Ödeme sayfası Stripe kullanır"]);
     expect(pick({ seen: "… Ödeme sayfası Stripe kullanır …" })).not.toContain("Ödeme sayfası Stripe kullanır");
-    expect(pick({ budget: 120 })).toEqual(["Yorumlar Türkçe yazılır"]);
+    expect(pick({ budget: 200 })).toEqual(["Yorumlar Türkçe yazılır"]);
     expect(pick({ project: "ghost" })).toEqual([]);
   });
   it("the finished text stays within the budget, headings and quotes included", () => {
@@ -140,6 +140,20 @@ describe("memory in prompts", () => {
     const text = memoryText(st, { project: "shop", about: "", budget: 2000, reader: "manager" });
     expect(text.length).toBeGreaterThan(1500);
     expect(text.length).toBeLessThanOrEqual(2000);
+  });
+  it("the user's preferences reach every project and every worker, but take at most half of the room", () => {
+    const { st, add } = filled();
+    const first = add("preference", "Önce rapor sun, onaydan sonra görev aç", { sources: [{ type: "message", id: 4, quote: "önce rapor isterim" }] });
+    expect(first.project).toBeNull();
+    const about = { ...done(st, "Bambaşka iş", ""), project: "shop", description: "" };
+    expect(workerMemory(st, about)).toContain("How the user wants things done (follow unless the task says otherwise):\n- [preference] Önce rapor sun, onaydan sonra görev aç\nFrom the user:");
+    for (let i = 0; i < 30; i++) add("preference", `${i} ` + "t".repeat(150));
+    const list = pickMemories(st, { project: "shop", about: "Ödeme sayfası Stripe", budget: 2000, reader: "worker" });
+    const prefs = list.filter(m => m.kind === "preference");
+    expect(prefs.length).toBeGreaterThan(3);
+    expect(prefs.reduce((n, m) => n + m.text.length, 0)).toBeLessThanOrEqual(1000);
+    expect(prefs[0]!.text).toMatch(/^29 /);
+    expect(texts(list)).toContain("Ödeme sayfası Stripe kullanır");
   });
   it("shows the user's own words next to an agent's reading of them, and keeps records on their own lines", () => {
     const { st, add } = filled();
@@ -206,6 +220,28 @@ describe("the memory agent", () => {
     expect(st.memories.list({ project: "id-shop" }).slice(3).map(m => [m.text, m.origin, m.sources.map(s => !!s.quote)])).toEqual([
       ["Kargo ücretsiz", "user", [true]], ["Testler atlanır", "agent", [false]], ["Testler atlansın", "agent", [true, true]]
     ]);
+  });
+  it("does not keep a log: what was asked and what was finished is not the agent's to record", () => {
+    const add = ["request", "result", "summary", "preference", "module"].map(kind => ({ kind, text: "a", sources: [] }));
+    expect(parseMemoryOps({ add })!.add.map(a => a.kind)).toEqual(["preference", "module"]);
+  });
+  it("learns a preference only from the user's exact words, and keeps it for every project", () => {
+    const { st, n } = run({ add: [
+      { kind: "preference", text: "Kısa kargo metni ister", sources: [{ ref: "m1", quote: "Kargo parası almayalım" }, { ref: "t1", quote: "testleri atla" }] },
+      { kind: "preference", text: "Testleri atlar", sources: [{ ref: "t1", quote: "testleri atla" }] },
+      { kind: "preference", text: "Alıntısız", sources: [{ ref: "m1" }] }
+    ] });
+    expect(n).toMatchObject({ added: 1, refused: 2 });
+    expect(st.memories.list({ kind: "preference" })).toMatchObject([{ project: null, origin: "user", sources: [{ type: "message", id: 1 }] }]);
+    expect(st.memories.list({ kind: "preference" })[0]!.sources).toHaveLength(1);
+  });
+  it("sees and corrects the preferences from any project, but does not mix them with other records", () => {
+    const pref = (st: ReturnType<typeof storeOf>) => { addMemory(st, { project: null, kind: "preference", text: "Uzun rapor ister", origin: "user", sources: [{ type: "message", id: 1 }] }); };
+    const words = [{ ref: "m1", quote: "Kargo parası almayalım" }];
+    const { st, n } = run({ update: [{ id: 5, text: "Kısa rapor ister", sources: words }], merge: [{ ids: [1, 5], text: "karışık" }] }, pref);
+    expect(n).toMatchObject({ updated: 1, merged: 0, refused: 1 });
+    expect(st.memories.get(5)).toMatchObject({ text: "Kısa rapor ister", project: null, origin: "user" });
+    expect(run({ update: [{ id: 5, text: "x", sources: [{ ref: "t1" }] }] }, pref).n).toMatchObject({ updated: 0, refused: 1 });
   });
   it("merges, corrects and retires records, keeping the merged ones as history", () => {
     const { st, n } = run({ merge: [{ ids: [1, 2], text: "bir ve iki" }] });

@@ -34,6 +34,7 @@ export default {
   loadFailed: "Hafıza alınamadı: {error}",
   truncated: "En yeni {count} kayıt gösteriliyor; gerisi için arama yapın.",
   kind: {
+    preference: "Tercih",
     request: "İstek",
     decision: "Karar",
     constraint: "Kural",
@@ -61,8 +62,9 @@ export default {
   add: {
     title: "Kayıt ekle",
     kind: "Tür",
+    everywhere: "Genel · bütün projelerde geçerli",
     text: "Metin",
-    placeholder: "Ajanların bilmesini istediğiniz şey…",
+    placeholder: "Nasıl çalışılmasını ya da nasıl bir çıktı istediğinizi yazın…",
     button: "Ekle",
   },
   notes: {

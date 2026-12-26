@@ -6,7 +6,7 @@ import { t } from "../../i18n";
 import { ADD_KINDS, KIND_LABEL } from "../../lib/memory";
 
 // The unsaved form lives outside the component because the view unmounts on every view switch.
-let addDraft: { kind: MemoryKind; text: string } = { kind: "decision", text: "" };
+let addDraft: { kind: MemoryKind; text: string } = { kind: "preference", text: "" };
 
 export function AddForm({ project, onAdded }: { project: string; onAdded(): void }) {
   const { act } = useApp();
@@ -23,7 +23,7 @@ export function AddForm({ project, onAdded }: { project: string; onAdded(): void
 
   return (
     <form className="box memadd" onSubmit={e => void submit(e)}>
-      <div className="boxh"><h3>{t("memory.add.title")}</h3><span className="sub">{project || t("memory.general")}</span></div>
+      <div className="boxh"><h3>{t("memory.add.title")}</h3><span className="sub">{form.kind === "preference" ? t("memory.add.everywhere") : project || t("memory.general")}</span></div>
       <label className="fld">
         <span>{t("memory.add.kind")}</span>
         <select className="sel memkind" value={form.kind} onChange={e => setForm({ ...form, kind: e.target.value as MemoryKind })}>
