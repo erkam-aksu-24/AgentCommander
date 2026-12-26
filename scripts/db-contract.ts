@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Backend, Store } from "../src/db/api.js";
 import { PANEL } from "../src/db/api.js";
-import { defaultSettings, type Message, type Run, type Settings, type Task } from "../src/store.js";
+import { defaultSettings, type Memory, type Message, type Run, type Settings, type Task } from "../src/store.js";
 import { locale as serverLocale, setLocale } from "../src/i18n/index.js";
 
 const T0 = "2026-11-28T10:00:00.000Z";
@@ -46,6 +46,43 @@ it("insert allocates increasing ids and never reuses a deleted id", async b => {
   assert.deepEqual(r, [1, 2]);
   const m = await w(b, st => { const x = st.messages.insert(newMsg()); return [x.id, st.messages.nextId()]; });
   assert.deepEqual(m, [1, 2]);
+});
+
+it("memories: filters, search with Turkish endings, updates, ids that are never reused", async b => {
+  const mem = (text: string, extra: Partial<Memory> = {}): Omit<Memory, "id"> =>
+    ({ project: "p1", kind: "decision", text, origin: "user", sources: [{ type: "message", id: 1 }], status: "active", createdAt: T0, updatedAt: T0, ...extra });
+  const [a, c, d] = await w(b, st => [
+    st.memories.insert(mem("Otomatik kontrol varsayılan kapalı gelsin", { pinned: true })),
+    st.memories.insert(mem("Şema sürümü her PR'da bir artar", { project: "p2", kind: "constraint" })),
+    st.memories.insert(mem("Giriş ekranı", { project: null, kind: "module", topic: "İstemci", origin: "agent", status: "stale", mergedInto: 1 }))
+  ]);
+  assert.deepEqual([a!.id, c!.id, d!.id], [1, 2, 3]);
+  await b.read(st => {
+    assert.deepEqual(st.memories.get(3), { id: 3, ...mem("Giriş ekranı", { project: null, kind: "module", topic: "İstemci", origin: "agent", status: "stale", mergedInto: 1 }) });
+    assert.deepEqual(st.memories.list().map(m => m.id), [1, 2, 3]);
+    assert.deepEqual(st.memories.list({ project: null }).map(m => m.id), [3]);
+    assert.deepEqual(st.memories.list({ project: "p1", status: "active", pinned: true }).map(m => m.id), [1]);
+    assert.deepEqual(st.memories.list({ pinned: false }).map(m => m.id), [2, 3]);
+    assert.deepEqual(st.memories.list({ kind: "constraint" }).map(m => m.id), [2]);
+    assert.deepEqual(st.memories.search("KONTROLLERİ", {}).map(m => m.id), [1]);
+    assert.deepEqual(st.memories.search("istemci").map(m => m.id), [3], "the topic is searched too");
+    assert.deepEqual(st.memories.search("sema", { project: "p1" }), []);
+    assert.deepEqual(st.memories.search('" OR * ('), [], "query syntax is not interpreted");
+  });
+  await w(b, st => {
+    const m = st.memories.update(1, { text: "Bütçe yok", pinned: undefined })!;
+    assert.equal("pinned" in m, false);
+    assert.equal(st.memories.update(99, { text: "x" }), undefined);
+    assert.equal(st.memories.delete(3), true);
+    assert.equal(st.memories.delete(3), false);
+    assert.equal(st.memories.insert(mem("yeni")).id, 4);
+    st.memories.insert(mem("Kart bilgisi yazılmaz"));
+  });
+  await b.read(st => {
+    assert.deepEqual(st.memories.search("kontrol"), [], "the index follows the text");
+    assert.deepEqual(st.memories.search("butce").map(m => m.id), [1]);
+    assert.deepEqual(st.memories.search("kartların").map(m => m.id), [5], "a short root is found by the word with its endings");
+  });
 });
 
 it("returned objects are copies", async b => {

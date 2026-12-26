@@ -11,7 +11,7 @@ import { pct } from "../lib/format";
 type Props = { view: ViewId; projFilter: string; rightOpen: boolean; onToggleRight: () => void; slotRef: Ref<HTMLDivElement> };
 
 // The design leaves the metrics out where the row needs room for the view's own buttons.
-const NO_METRICS: ViewId[] = ["skills", "usage", "settings"];
+const NO_METRICS: ViewId[] = ["memory", "skills", "usage", "settings"];
 
 export function Header({ view, projFilter, rightOpen, onToggleRight, slotRef }: Props) {
   const { state: s, act } = useApp();

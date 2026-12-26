@@ -4,7 +4,8 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { COLLAB_DIR, type Engine, type Run, type Settings } from "../store.js";
-import { chatContext, memoryKey } from "../chat.js";
+import { chatContext } from "../chat.js";
+import { memoryText } from "../memory.js";
 import type { Store } from "../db/api.js";
 import { write } from "../db/tx.js";
 import type { Route } from "../models.js";
@@ -40,8 +41,9 @@ export function humanNotes(st: Store, project?: string | null): string[] {
     .map(m => `[${m.at.slice(0, 16).replace("T", " ")}] ${m.text.slice(0, 600)}`);
 }
 
-export const memoryNote = (st: Store, project?: string | null) =>
-  (st.notes.get(memoryKey(project ?? null))?.content ?? "").slice(0, 4000);
+/** Memory for a manager run; `seen` is text its prompt carries anyway. */
+export const managerMemory = (st: Store, project: string | null | undefined, about: string, seen = "") =>
+  memoryText(st, { project, about, seen, budget: 4000, reader: "manager" });
 
 export const workerLabel = (r: Pick<Route, "engine" | "model">) => {
   const s = (r.engine === "agy" ? r.model : `${r.engine}-${r.model}`).replace(/[/~#:]/g, "-");

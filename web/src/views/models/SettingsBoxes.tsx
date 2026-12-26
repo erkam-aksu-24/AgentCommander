@@ -4,7 +4,7 @@ import { Loading } from "../../components/Loading";
 import { useConfirm } from "../../components/Confirm";
 import { useApp } from "../../api/AppState";
 import { useEngines } from "../../api/useEngines";
-import { managerDefaultModel, managerEngines, permFallbackNote, splitList, stateBadge } from "../../lib/models";
+import { managerChoices, managerDefaultModel, permFallbackNote, splitList, stateBadge } from "../../lib/models";
 import type { Settings } from "../../api/types";
 import { WORKER_PRESETS } from "../../../../src/commands";
 import { ModelPicker } from "./ModelPicker";
@@ -14,7 +14,7 @@ import { ownPermission } from "../../lib/profiles";
 import { t } from "../../i18n";
 
 /** Saves a settings patch; a server warning (e.g. Context7 without agy) is shown like the old UI did. */
-function useSave() {
+export function useSave() {
   const { act } = useApp();
   const toast = useToast();
   return async (patch: Record<string, unknown>) => {
@@ -24,7 +24,7 @@ function useSave() {
   };
 }
 
-function Toggle({ label, hint, checked, disabled, onChange }: { label: string; hint?: string; checked: boolean; disabled?: boolean; onChange(v: boolean): void }) {
+export function Toggle({ label, hint, checked, disabled, onChange }: { label: string; hint?: string; checked: boolean; disabled?: boolean; onChange(v: boolean): void }) {
   return (
     <div className="set-toggle">
       <label className="chk">
@@ -46,15 +46,7 @@ export function ManagerBox() {
   if (!state) return <Loading />;
   const st = state.settings;
   const eng = engines.find(e => e.id === st.manager.engine);
-  // Engines that can manage, with their state; the stored engine stays visible even when it is not listed (yet).
-  const choices = managerEngines(engines).map(e => ({
-    id: e.id,
-    label: e.state === "ready" ? e.label : t("models.manager.engineLabel", { label: e.label, state: stateBadge(e.state).text }),
-    disabled: !e.models.length,
-  }));
-  if (!choices.some(c => c.id === st.manager.engine)) {
-    choices.push({ id: st.manager.engine, label: eng?.label ?? st.manager.engine, disabled: false });
-  }
+  const choices = managerChoices(engines, st.manager.engine);
   const pickEngine = (id: string) => {
     const next = engines.find(e => e.id === id);
     const model = next?.models.length ? managerDefaultModel(next) : undefined;

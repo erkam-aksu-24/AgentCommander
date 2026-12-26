@@ -37,7 +37,7 @@ const cc = await connect("claude-code");
 const ag = await connect("antigravity", "worker");
 
 const { tools } = await cc.listTools();
-assert.equal(tools.length, 15, "expected 15 tools");
+assert.equal(tools.length, 16, "expected 16 tools");
 
 // messaging
 await call(cc, "collab_send_message", { to: "antigravity", text: "hello from claude" });
@@ -197,7 +197,7 @@ assert.match(chatP(["hi"], [], [], memSettings, {}, [], {}, "MEM-IN-CHAT"), /MEM
 assert.match(triP([], memSettings, {}, {}, "MEM-IN-TRIAGE"), /MEM-IN-TRIAGE/);
 assert.match(revP([], memSettings, {}, [], [], {}, "MEM-IN-REVIEW"), /MEM-IN-REVIEW/);
 assert.match(planP({ name: "p", path: "C:\\p", git: false }, [], memSettings, 0, [], [], {}, "MEM-IN-PLAN"), /MEM-IN-PLAN/);
-assert.ok(!/Your memory/.test(chatP(["hi"], [], [], memSettings, {}, [], {}, "")), "no memory section without a note");
+assert.ok(!/## Memory/.test(chatP(["hi"], [], [], memSettings, {}, [], {}, "")), "no memory section without a note");
 
 // /<skill-name> in the message box: the invoked skill text reaches the manager prompt (and only then)
 const { invokedSkillsBlock } = await import("../dist/prompts.js");

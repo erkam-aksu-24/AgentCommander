@@ -113,6 +113,19 @@ export function managerEngines(list: EngineView[]): EngineView[] {
   return list.filter(e => e.canManage);
 }
 
+/** Options of an engine select for an agent that needs a managing engine; the stored engine stays listed even when it is not (yet). */
+export function managerChoices(list: EngineView[], current?: string): { id: string; label: string; disabled: boolean }[] {
+  const choices = managerEngines(list).map(e => ({
+    id: e.id,
+    label: e.state === "ready" ? e.label : t("models.manager.engineLabel", { label: e.label, state: stateBadge(e.state).text }),
+    disabled: !e.models.length,
+  }));
+  if (current && !choices.some(c => c.id === current)) {
+    choices.push({ id: current, label: list.find(e => e.id === current)?.label ?? current, disabled: false });
+  }
+  return choices;
+}
+
 /** Display label of an engine from `/api/engines`, falling back to its id (legacy runs without `engine` are "agy"). */
 export function engineLabel(list: EngineView[], id: string | undefined): string {
   const key = id || "agy";
@@ -167,12 +180,13 @@ export function runLabel(s: ApiState, run: Run): string {
   if (run.kind === "interview") return t("models.run.interview", { project: run.project ?? "" });
   if (run.kind === "chat") return t("models.run.chat");
   if (run.kind === "review") return t("models.run.review");
+  if (run.kind === "memory") return run.project ? t("models.run.memory", { project: run.project }) : t("models.run.memoryGeneral");
   const task = s.tasks.find(x => x.id === run.taskId);
   return task ? t("models.run.task", { id: task.id, title: task.title }) : t("models.run.taskFallback");
 }
 
 export function runKindTag(kind: Run["kind"]): string {
-  return kind === "plan" ? t("models.kindTag.plan") : kind === "review" ? t("models.kindTag.review") : kind === "chat" ? t("models.kindTag.chat") : kind === "triage" ? t("models.kindTag.triage") : kind === "interview" ? t("models.kindTag.interview") : t("models.kindTag.worker");
+  return kind === "plan" ? t("models.kindTag.plan") : kind === "review" ? t("models.kindTag.review") : kind === "chat" ? t("models.kindTag.chat") : kind === "triage" ? t("models.kindTag.triage") : kind === "interview" ? t("models.kindTag.interview") : kind === "memory" ? t("models.kindTag.memory") : t("models.kindTag.worker");
 }
 
 export function splitList(text: string, by: "lines" | "commas"): string[] {

@@ -79,6 +79,13 @@ export default {
     projectExists: "Bu adda bir proje zaten var: {name}",
     folderCreateFailed: "Klasör oluşturulamadı: {error}"
   },
+  memory: {
+    empty: "Kayıt boş olamaz.",
+    kind: "Geçersiz kayıt türü.",
+    engineCannot: "{engine} hafıza ajanı olamıyor.",
+    unknownModel: "Hafıza ajanı için bilinmeyen model: {model}",
+    range: "Geçersiz değer: mesaj sayısı 1–200, boşta kalma 1–1440 dk, en az aralık 0–1440 dk olmalı.",
+  },
   profiles: {
     nameRule: "Profil adı: en fazla 40 karakter (harf, rakam, boşluk, . _ -).",
     unknown: "Bilinmeyen profil: {name}",

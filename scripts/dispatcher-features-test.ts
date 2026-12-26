@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { RunRequest } from "../src/engines/types.js";
-import type { Task } from "../src/store.js";
+import type { MemorySettings, Task } from "../src/store.js";
 
 const dir = mkdtempSync(path.join(os.tmpdir(), "collab-feat-"));
 process.env.COLLAB_DIR = dir;
@@ -17,8 +17,11 @@ process.env.COLLAB_DIR = dir;
 const { setStoreRole, read, write } = await import("../src/db/tx.js");
 setStoreRole("dashboard");
 const { claudeEngine, setEnginesForTest } = await import("../src/engines/index.js");
+const { memoryScope } = await import("../src/memory.js");
+const { memorySettings } = await import("../src/memory-config.js");
 const { startDispatcher } = await import("../src/dispatcher.js");
 const { saveSkill } = await import("../src/skills.js");
+const { handles, managerActive } = await import("../src/dispatch/state.js");
 
 const waitFor = async (what: string, fn: () => Promise<boolean>, ms = 20_000) => {
   const end = Date.now() + ms;
@@ -28,7 +31,8 @@ const waitFor = async (what: string, fn: () => Promise<boolean>, ms = 20_000) =>
 let groups = 0;
 
 const requests: RunRequest[] = [];
-const output = "done";
+/** What the fake engines answer, per kind of run (the memory agent runs as "interview"). */
+const output: Record<RunRequest["kind"], string> = { worker: "done", manager: "done", interview: "done" };
 const engine = (id: string, permissions: string[]) => ({
   ...claudeEngine, id, label: id, canManage: true, mcp: false, figma: false, managerSetup: undefined, permissions,
   models: async () => [{ id: "m", name: "m" }, { id: "big", name: "big" }],
@@ -36,8 +40,9 @@ const engine = (id: string, permissions: string[]) => ({
   status: async () => ({ state: "ready" as const }),
   run: (req: RunRequest) => {
     requests.push(req);
-    const text = output;
-    return { child: spawn(process.execPath, ["-e", ""], { stdio: ["ignore", "pipe", "pipe"] }), read: () => text, result: async () => text };
+    const text = output[req.kind];
+    // a memory run stays alive for a moment, so the group below can look at the dispatcher while it runs
+    return { child: spawn(process.execPath, ["-e", req.kind === "interview" ? "setTimeout(() => {}, 1500)" : ""], { stdio: ["ignore", "pipe", "pipe"] }), read: () => text, result: async () => text };
   }
 });
 setEnginesForTest([engine("fake", ["edits", "full"]), engine("boxed", ["edits", "sandbox", "full"])] as never);
@@ -91,6 +96,77 @@ startDispatcher(m => console.error(m));
   const team = await runTask({ level: 2, team: "ui" });
   assert.equal((await read(st => st.runs.list({ kind: "worker", taskId: team.id })))[0]!.model, "boxed:m", "the team's profile goes before the level's");
   assert.equal(team.req.permission, "sandbox", "no own permission: the general mode");
+  groups++;
+}
+
+// ---------------------------------------------------------------- memory ----
+{
+  const other = path.join(dir, "other");
+  mkdirSync(other, { recursive: true });
+  await write("test", "system", st => { st.projects.put("q", { name: "q", path: other, git: false }); });
+  const scope = (await read(st => memoryScope(st, "p")))!;
+  const records = () => read(st => st.memories.list({ project: scope }));
+  const agentCalls = () => requests.filter(r => r.kind === "interview");
+  /** Said to "all", so that no chat run starts. */
+  const say = (text: string) => write("you", "human", st => st.messages.insert({ from: "you", to: "all", project: "p", text, at: new Date().toISOString() }).id);
+  const memory = (patch: Partial<MemorySettings>) => write("test", "system", st => {
+    const s = st.settings.get();
+    s.memory = { ...memorySettings(s), ...patch };
+    st.settings.set(s);
+  });
+
+  // rules: no agent set
+  const asked = "Raporlar her zaman CSV olarak dışa aktarılsın";
+  const message = await say(asked);
+  const finished = await add({ title: "Rapor ekranını ekle", status: "done", log: [{ by: "w", at: new Date().toISOString(), note: "Testler geçti" }] });
+  await waitFor("records by the rules", async () => (await records()).length === 2);
+  const [request, result] = (await records()).sort((a, b) => a.kind.localeCompare(b.kind));
+  assert.deepEqual([request!.kind, request!.origin, request!.text], ["request", "user", asked]);
+  assert.deepEqual(request!.sources.map(s => [s.type, s.id]), [["message", message]]);
+  assert.deepEqual([result!.kind, result!.origin, result!.text], ["result", "agent", `#${finished} Rapor ekranını ekle — Testler geçti`]);
+  assert.equal(agentCalls().length, 0, "the rules need no engine");
+
+  // worker prompt
+  const title = "Raporları CSV dışa aktar";
+  assert.match((await runTask({ title })).req.prompt, /## Memory[^\n]*\nFrom the user:\n- \[request\] Raporlar her zaman CSV olarak dışa aktarılsın/);
+  assert.doesNotMatch((await runTask({ title, project: "q" })).req.prompt, /## Memory|her zaman CSV olarak/, "another project's records stay out");
+  await memory({ enabled: false });
+  assert.doesNotMatch((await runTask({ title })).req.prompt, /## Memory/, "memory off");
+
+  // agent run
+  const said = "Ödeme sayfasında kart bilgisi hiçbir zaman saklanmasın", quote = "kart bilgisi hiçbir zaman saklanmasın";
+  output.interview = JSON.stringify({ add: [{ kind: "constraint", text: "Kart bilgisi saklanmaz.", sources: [{ ref: "REF", quote }] }], update: [], merge: [], stale: [] });
+  await memory({ enabled: true, agent: { engine: "fake", model: "big" }, everyMessages: 1, minIntervalMinutes: 0 });
+  await write("you", "human", st => {
+    const id = st.messages.insert({ from: "you", to: "all", project: "p", text: said, at: new Date().toISOString() }).id;
+    output.interview = output.interview.replace("REF", `m${id}`); // the answer names the message before the dispatcher can see it
+  });
+  await waitFor("the memory agent", async () => [...handles.values()].some(h => h.kind === "memory"));
+  assert.equal(managerActive(), false, "the manager's slot stays free");
+  const runs = () => read(st => st.runs.list({ kind: "memory" }));
+  await waitFor("the agent's summary", async () => (await runs())[0]?.output.startsWith("Hafıza güncellendi") === true);
+  assert.equal(agentCalls().length, 1);
+  const call = agentCalls()[0]!;
+  assert.equal(call.model, "big");
+  assert.deepEqual(JSON.parse(call.schema!).required, ["add", "update", "merge", "stale"]);
+  assert.ok(call.prompt.includes(said));
+  const learned = (await records()).find(m => m.kind === "constraint")!;
+  assert.deepEqual([learned.text, learned.origin, learned.sources[0]!.quote], ["Kart bilgisi saklanmaz.", "user", quote]);
+  const [run] = await runs();
+  assert.deepEqual([run!.project, run!.status, run!.output], ["p", "ok", "Hafıza güncellendi: 1 yeni, 0 düzeltildi, 0 birleştirildi, 0 eskidi, 0 reddedildi."]);
+
+  // fallback: two answers that are not JSON, then the rules
+  output.interview = "I could not do that.";
+  const again = "Giriş ekranında şifre en az on karakter olsun";
+  await say(again);
+  await waitFor("the message recorded by the rules", async () => (await records()).some(m => m.text === again), 40_000);
+  const fallen = (await records()).find(m => m.text === again)!;
+  assert.deepEqual([fallen.kind, fallen.origin], ["request", "user"]);
+  assert.equal(agentCalls().length, 3, "two tries for the second message, no third");
+  assert.deepEqual((await runs()).map(r => r.project), ["p", "p", "p"]);
+
+  await write("test", "system", st => { const s = st.settings.get(); delete s.memory; st.settings.set(s); });
+  output.interview = "done";
   groups++;
 }
 

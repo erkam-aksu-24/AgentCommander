@@ -2,7 +2,9 @@ import { Hono } from "hono";
 import * as z from "zod/v4";
 import { bad, f, json, readJson, text, trimText, type Env } from "../body.js";
 import { BUILD_ID, DISPLAY_NAME, HUMAN, VERSION, act, cpuPct, viewer } from "../runtime.js";
-import { COLLAB_DIR, LEVELS, type Engine } from "../../store.js";
+import { COLLAB_DIR, LEVELS, type Engine, type MemorySettings } from "../../store.js";
+import { MEMORY_LIMITS, memorySettings } from "../../memory-config.js";
+import { skipRaw } from "../../memory.js";
 import { abandonTaskRuns, isRunning, managerActive, managerSetupError, startPlan, stopAll, stopRun } from "../../dispatcher.js";
 import { CLAUDE_ALIASES, allQualified, knownModels, parseQualified, validModel } from "../../models.js";
 import { BUDGET_MAX_TOKENS, BUDGET_MAX_USD, budgetStates, parseBudget } from "../../budget.js";
@@ -55,7 +57,8 @@ const SettingsBody = z.object({
   worktrees: f.bool(),
   context7: f.bool(),
   managerFigma: f.bool(),
-  usageLimits: f.any()
+  usageLimits: f.any(),
+  memory: f.any()
 });
 
 const RunStopBody = z.object({
@@ -73,6 +76,28 @@ async function managerChoiceError(engine: string, model: string): Promise<string
   if (!e.canManage) return t("http.system.managerCannot", { engine: e.label });
   const known = await e.models().catch(() => []);
   return validModel(engine, model, { [engine]: known }) ? null : t("http.system.managerUnknownModel", { model });
+}
+
+/** The changed fields of Settings.memory, or why they are not valid. `agent: null` = back to the fixed rules. */
+async function parseMemorySettings(raw: unknown, known: Parameters<typeof validModel>[2]): Promise<Partial<MemorySettings> | string> {
+  if (typeof raw !== "object" || raw === null) return t("http.memory.range");
+  const r = raw as Record<string, unknown>, out: Partial<MemorySettings> = {};
+  if (r.enabled !== undefined) out.enabled = r.enabled === true;
+  for (const key of ["everyMessages", "idleMinutes", "minIntervalMinutes"] as const) {
+    if (r[key] === undefined) continue;
+    const n = r[key] === "" ? NaN : Number(r[key]), [min, max] = MEMORY_LIMITS[key];
+    if (!Number.isInteger(n) || n < min || n > max) return t("http.memory.range");
+    out[key] = n;
+  }
+  if (r.agent === null) out.agent = undefined;
+  else if (r.agent !== undefined) {
+    const a = r.agent as { engine?: unknown; model?: unknown }, engine = getEngine(trimText(a.engine, 40)), model = trimText(a.model, 200);
+    if (!engine) return t("http.unknownEngine");
+    if (!engine.canManage) return t("http.memory.engineCannot", { engine: engine.label });
+    if (!validModel(engine.id, model, known)) return t("http.memory.unknownModel", { model });
+    out.agent = { engine: engine.id, model };
+  }
+  return out;
 }
 
 const engineLabel = (id: string) => getEngine(id)?.label ?? id;
@@ -336,7 +361,7 @@ systemRoutes.post("/api/settings", async c => {
   }
   const team = (typeof b.team === "object" && b.team !== null ? b.team : {}) as Record<string, { engine?: unknown; model?: unknown; profile?: unknown }>;
   const fb = (typeof b.fallback === "object" && b.fallback !== null ? b.fallback : {}) as Record<string, { engine?: unknown; model?: unknown } | null>;
-  const known = LEVELS.some(l => team[String(l)] || fb[String(l)]) ? await knownModels() : {};
+  const known = LEVELS.some(l => team[String(l)] || fb[String(l)]) || (b.memory as { agent?: unknown } | undefined)?.agent ? await knownModels() : {};
   const nextTeam: Record<string, { engine: Engine; model: string }> = {};
   const nextProfiles: Record<string, string> = {}; // { "3": { profile: "x" } }: the level keeps its model for when the profile is taken off again
   for (const l of LEVELS) {
@@ -407,8 +432,16 @@ systemRoutes.post("/api/settings", async c => {
       limits[id] = n;
     }
   }
+  const memory = b.memory === undefined ? undefined : await parseMemorySettings(b.memory, known);
+  if (typeof memory === "string") return bad(c, memory);
   await act(st => {
     const settings = st.settings.get();
+    if (memory) {
+      if (memory.enabled && !memorySettings(settings).enabled) skipRaw(st);
+      const next = { ...memorySettings(settings), ...memory };
+      if (!next.agent) delete next.agent;
+      settings.memory = next;
+    }
     Object.assign(settings.team, nextTeam);
     for (const [l, profile] of Object.entries(nextProfiles)) {
       const p = agentProfile(settings, profile);

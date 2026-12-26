@@ -31,6 +31,10 @@ Her madde uygulamaya geçmeden önce ayrıca ayrıntılı olarak planlanacak; pl
   Bütçe dolunca kendiliğinden başlayan işler durur, süren işler tamamlanır.
 - **B1 Ajan profilleri:** Takımlar sekmesinde oluşturulur, bir seviyeye ya da takıma atanır (takımınki önce gelir). Profili yalnızca
   kullanıcı değiştirir, ajanların bunun için aracı yoktur. Alt ajan izni B7 ile gelecek; göreve tek tek profil atama yok.
+- **B2 Hafıza sistemi:** proje başına kaynaklı kayıtlar, Türkçe ek uyumlu metin araması, Hafıza sekmesi. Varsayılan açık ama hafıza ajanı
+  seçilmemiş gelir: mesajlar ve görev sonuçları sabit kurallarla kaydedilir, motor çağrılmaz. Ajanın önerdiği her değişikliği kod denetler
+  (kaynak zorunlu, "kullanıcı söyledi" etiketi birebir alıntı ister, sabitlenen ve düzeltilen kayıtlar kilitli).
+  - Kapsam dışı bırakıldı: anlamsal arama, diff ve test sonucundan kayıt (B5 ile), hedef rol ve genel/proje terfisi (B3).
 
 ## Uygulama sırası
 
@@ -69,7 +73,7 @@ Takımlar'ın gelişmiş hâli. Bir profil şunları taşır: motor, model, izin
 Seviye tablosu "seviye → model" yerine "seviye → profil" de diyebilir; mevcut model eşlemesi, yalnızca model alanı dolu
 bir profil olarak çalışmaya devam eder (geriye dönük uyum).
 
-### 2. Hafıza sistemi
+### 2. Hafıza sistemi (yapıldı)
 TencentDB Agent Memory'den **esinlenilecek**, bağımlılık olarak kullanılmayacak. Kendi SQLite depomuz üzerinde yazılacak;
 önce metin araması (FTS), anlamsal arama gerekirse sonra.
 
@@ -78,6 +82,8 @@ TencentDB Agent Memory'den **esinlenilecek**, bağımlılık olarak kullanılmay
 - **Kanıt bağı zorunlu:** her kayıt kaynağını (görev, mesaj, diff) gösterir; özet, ham kaydı silmez.
 - **Hafıza ajanı:** motoru ve modeli kullanıcı seçer (Modeller sekmesinde, üst ajanın yanında). Kayıtları **otomatik** üretir:
   çıkarma, sıkıştırma, birleştirme, bayatlık işareti. Tetikleyiciler ayarlanabilir (her N konuşma, boşta kalma, en az aralık).
+- **Hafıza bir döküm değildir:** ne istendi, ne bitti bilgisi pano ve sohbette zaten var. Ajan kullanıcının nasıl çalıştığını ve nasıl
+  çıktı istediğini (**tercih**; bütün projelerde geçerli, yalnızca kullanıcının birebir sözünden) ve projenin kalıcı bilgilerini tutar.
 - **Panelde görünür:** kullanıcı kaydı görür, sabitler, düzeltir, siler.
 - **Yedek:** hafıza ajanı seçilmemişse kural tabanlı kayıt (kullanıcı istekleri ve görev sonuçları olduğu gibi).
 - **Güvenlik:** işçi çıktısı hafızaya talimat olarak değil veri olarak girer; kullanıcının söyledikleri ile ajanın ürettikleri ayrı etiketlenir.

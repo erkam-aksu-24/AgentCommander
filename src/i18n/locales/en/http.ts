@@ -80,6 +80,13 @@ export default {
     projectExists: "A project with this name already exists: {name}",
     folderCreateFailed: "Could not create the folder: {error}"
   },
+  memory: {
+    empty: "A record cannot be empty.",
+    kind: "Unknown kind of record.",
+    engineCannot: "{engine} cannot be the memory agent.",
+    unknownModel: "Unknown model for the memory agent: {model}",
+    range: "Invalid value: messages must be 1–200, idle time 1–1440 min, minimum interval 0–1440 min.",
+  },
   profiles: {
     nameRule: "Profile name: at most 40 characters (letters, digits, spaces, . _ -).",
     unknown: "Unknown profile: {name}",

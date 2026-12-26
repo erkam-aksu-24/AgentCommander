@@ -1,8 +1,10 @@
 /** Registers a project folder in state; shared by the Projects tab and the chat project card. */
+import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { longPath, type Project } from "../store.js";
 import { readChatLines, restoreProjectChat } from "../chat.js";
+import { folderId, projectId } from "../memory.js";
 import { act } from "./runtime.js";
 import { t } from "../i18n/index.js";
 
@@ -22,7 +24,10 @@ export async function addProject(
   const lines = await readChatLines(fullPath);
   const defined = Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined && v !== ""));
   await act(store => {
-    const proj: Project = { ...(store.projects.get(name) ?? {}), name, path: fullPath, git, ...defined };
+    const known = store.projects.get(name);
+    const taken = new Set(Object.values(store.projects.all()).filter(p => p.name !== name).map(projectId));
+    const id = known ? projectId(known) : taken.has(folderId(fullPath)) ? randomUUID().slice(0, 12) : folderId(fullPath);
+    const proj: Project = { ...known, id, name, path: fullPath, git, ...defined };
     store.projects.put(name, proj);
     restoreProjectChat(store, proj, lines);
   });

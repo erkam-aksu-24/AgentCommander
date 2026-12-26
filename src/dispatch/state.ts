@@ -28,7 +28,8 @@ export const state = {
   /** Set while no panel is open: running jobs finish, but nothing new is started. */
   holdNewWork: false,
   sweeping: false,
-  lastSweep: 0
+  lastSweep: 0,
+  lastMemory: 0
 };
 
 export function resetManagerBackoffForTest() { state.managerBackoffUntil = 0; }
@@ -37,7 +38,7 @@ export function startManagerBackoff() { state.managerBackoffUntil = Date.now() +
 export const managerBackingOff = () => Date.now() < state.managerBackoffUntil;
 
 export const isRunning = (runId: number) => handles.has(runId);
-export const managerActive = () => state.managerStarting > 0 || [...handles.values()].some(h => h.kind !== "worker");
+export const managerActive = () => state.managerStarting > 0 || [...handles.values()].some(h => h.kind !== "worker" && h.kind !== "memory");
 export const activeRunCount = () => handles.size;
 export const activeWorkerCount = () => [...handles.values()].filter(h => h.kind === "worker").length;
 export function setHoldNewWork(hold: boolean) { state.holdNewWork = hold; }

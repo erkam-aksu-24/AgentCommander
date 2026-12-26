@@ -9,6 +9,7 @@ import {
   defaultSettings,
   type FileLock,
   type Interview,
+  type Memory,
   type Message,
   type Note,
   type Profile,
@@ -24,11 +25,12 @@ import {
   type Team,
   type ChatCard
 } from "../../store.js";
-import { PANEL, type Backend, type Dict, type HistoryWindow, type MessageQuery, type RunFilter, type Store, type TaskFilter } from "../api.js";
+import { PANEL, type Backend, type Dict, type HistoryWindow, type MemoryFilter, type MessageQuery, type RunFilter, type Store, type TaskFilter } from "../api.js";
 import { collectAppends, flushAppends } from "../appendQueue.js";
 import { inTransaction, runInTransaction } from "../guard.js";
 import { isBusy, openDatabase } from "./open.js";
 import { setLocale } from "../../i18n/index.js";
+import { foldText, ftsQuery, matches, queryStems } from "../../textsearch.js";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -225,6 +227,7 @@ function rowToProject(row: Row): Project {
   if (row.gate !== null) out.gate = JSON.parse(row.gate as string) as ProjectGate;
   if (row.final_approval) out.finalApproval = true;
   if (row.budget !== null) out.budget = JSON.parse(row.budget as string) as Budget;
+  if (row.id !== null) out.id = row.id as string;
   return out;
 }
 
@@ -345,27 +348,98 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
     return row ? rowToMessage(row) : undefined;
   };
 
+  const MEM_COLS = "id, project, kind, topic, text, origin, sources, pinned, edited, status, merged_into, created_at, updated_at";
+  const rowToMemory = (r: Row): Memory => ({
+    id: r.id as number,
+    project: r.project as string | null,
+    kind: r.kind as Memory["kind"],
+    ...(r.topic !== null ? { topic: r.topic as string } : {}),
+    text: r.text as string,
+    origin: r.origin as Memory["origin"],
+    sources: JSON.parse(r.sources as string) as Memory["sources"],
+    ...(r.pinned ? { pinned: true } : {}),
+    ...(r.edited ? { edited: true } : {}),
+    status: r.status as Memory["status"],
+    ...(r.merged_into !== null ? { mergedInto: r.merged_into as number } : {}),
+    createdAt: r.created_at as string,
+    updatedAt: r.updated_at as string
+  });
+  const memoryParams = (m: Omit<Memory, "id">): SQLInputValue[] => [
+    m.project, m.kind, m.topic ?? null, m.text, m.origin, JSON.stringify(m.sources), m.pinned ? 1 : null, m.edited ? 1 : null, m.status,
+    m.mergedInto ?? null, m.createdAt, m.updatedAt
+  ];
+  const memoryIndexText = (m: Pick<Memory, "topic" | "text">) => foldText(`${m.topic ?? ""} ${m.text}`);
+  const memoryWhere = (f: MemoryFilter | undefined): { conds: string[]; params: SQLInputValue[] } => {
+    const conds: string[] = [], params: SQLInputValue[] = [];
+    if (f?.project !== undefined) { conds.push("project IS ?"); params.push(f.project); }
+    if (f?.status !== undefined) { conds.push("status = ?"); params.push(f.status); }
+    if (f?.kind !== undefined) { conds.push("kind = ?"); params.push(f.kind); }
+    if (f?.pinned !== undefined) conds.push(f.pinned ? "pinned = 1" : "pinned IS NULL");
+    return { conds, params };
+  };
+  const memories: Store["memories"] = {
+    get(id) {
+      const row = stmt(`SELECT ${MEM_COLS} FROM memories WHERE id = ?`).get(id);
+      return row ? rowToMemory(row) : undefined;
+    },
+    list(f) {
+      const { conds, params } = memoryWhere(f);
+      return stmt(`SELECT ${MEM_COLS} FROM memories${conds.length ? ` WHERE ${conds.join(" AND ")}` : ""} ORDER BY id`).all(...params).map(rowToMemory);
+    },
+    insert(m) {
+      const id = Number(stmt(
+        "INSERT INTO memories (project, kind, topic, text, origin, sources, pinned, edited, status, merged_into, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      ).run(...memoryParams(m)).lastInsertRowid);
+      stmt("INSERT INTO memory_fts (rowid, text) VALUES (?, ?)").run(id, memoryIndexText(m));
+      return memories.get(id)!;
+    },
+    update(id, patch) {
+      const cur = memories.get(id);
+      if (!cur) return undefined;
+      const next: Memory = { ...cur, ...patch, id };
+      stmt(
+        `UPDATE memories SET project = ?, kind = ?, topic = ?, text = ?, origin = ?, sources = ?, pinned = ?, edited = ?, status = ?, merged_into = ?,
+           created_at = ?, updated_at = ? WHERE id = ?`
+      ).run(...memoryParams(next), id);
+      if (next.text !== cur.text || next.topic !== cur.topic) stmt("UPDATE memory_fts SET text = ? WHERE rowid = ?").run(memoryIndexText(next), id);
+      return memories.get(id);
+    },
+    delete(id) {
+      stmt("DELETE FROM memory_fts WHERE rowid = ?").run(id);
+      return Number(stmt("DELETE FROM memories WHERE id = ?").run(id).changes) > 0;
+    },
+    search(query, f, limit = 20) {
+      const stems = queryStems(query);
+      if (!stems.length) return [];
+      const { conds, params } = memoryWhere(f);
+      const cols = MEM_COLS.split(", ").map(c => "m." + c).join(", ");
+      return stmt(
+        `SELECT ${cols} FROM memory_fts JOIN memories m ON m.id = memory_fts.rowid WHERE memory_fts MATCH ?${conds.map(c => " AND m." + c).join("")} ORDER BY memory_fts.rank, m.id DESC LIMIT 200`
+      ).all(ftsQuery(stems), ...params).map(rowToMemory).filter(m => matches(stems, memoryIndexText(m))).slice(0, limit);
+    }
+  };
+
   const projects: Dict<Project> = {
     get(key) {
-      const row = stmt("SELECT name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate, final_approval, budget FROM projects WHERE name = ?").get(key);
+      const row = stmt("SELECT name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate, final_approval, budget, id FROM projects WHERE name = ?").get(key);
       return row ? rowToProject(row) : undefined;
     },
     all() {
       const out: Record<string, Project> = {};
-      for (const row of stmt("SELECT name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate, final_approval, budget FROM projects ORDER BY rowid").all()) {
+      for (const row of stmt("SELECT name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate, final_approval, budget, id FROM projects ORDER BY rowid").all()) {
         out[row.name as string] = rowToProject(row);
       }
       return out;
     },
     put(key, v) {
       stmt(
-        `INSERT INTO projects (name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate, final_approval, budget)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO projects (name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate, final_approval, budget, id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(name) DO UPDATE SET
            path = excluded.path, git = excluded.git, brief = excluded.brief, conventions = excluded.conventions,
            plan_status = excluded.plan_status, planned_at = excluded.planned_at, plan_note = excluded.plan_note,
            chat_from = excluded.chat_from, interview = excluded.interview, gate = excluded.gate,
-           final_approval = excluded.final_approval, budget = excluded.budget`
+           final_approval = excluded.final_approval, budget = excluded.budget, id = excluded.id`
       ).run(
         key,
         v.path,
@@ -379,7 +453,8 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
         v.interview !== undefined ? JSON.stringify(v.interview) : null,
         v.gate ? JSON.stringify(v.gate) : null,
         v.finalApproval ? 1 : null,
-        v.budget ? JSON.stringify(v.budget) : null
+        v.budget ? JSON.stringify(v.budget) : null,
+        v.id ?? null
       );
     },
     delete(key) { return Number(stmt("DELETE FROM projects WHERE name = ?").run(key).changes) > 0; }
@@ -816,6 +891,7 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
       nextId() { return getMetaNum("nextMessageId"); }
     },
 
+    memories,
     projects,
     teams,
     skills,

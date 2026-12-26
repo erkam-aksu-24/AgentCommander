@@ -19,7 +19,7 @@
  * - An optional field that has no value is absent from the object (never present as undefined or null). `Task.assignee` is null when unassigned.
  * - Ids are never reused, even after a delete.
  */
-import type { FileLock, Message, Note, Profile, Project, Run, Settings, Skill, State, Task, TaskStatus, Team } from "../store.js";
+import type { FileLock, Memory, Message, Note, Profile, Project, Run, Settings, Skill, State, Task, TaskStatus, Team } from "../store.js";
 
 /** A keyed collection kept in insertion order (projects, teams, skills, profiles, notes, locks, agents). */
 export interface Dict<T> {
@@ -99,7 +99,22 @@ export interface MessagesRepo {
   nextId(): number;
 }
 
+/** All given fields must match. `project: null` = records that belong to no project. */
+export interface MemoryFilter { project?: string | null; status?: Memory["status"]; kind?: Memory["kind"]; pinned?: boolean }
+
+export interface MemoriesRepo {
+  get(id: number): Memory | undefined;
+  /** In id order. */
+  list(f?: MemoryFilter): Memory[];
+  insert(m: Omit<Memory, "id">): Memory;
+  update(id: number, patch: Partial<Omit<Memory, "id">>): Memory | undefined;
+  delete(id: number): boolean;
+  /** Full-text search (textsearch.ts: Turkish letters folded, words matched by their stem), best match first. */
+  search(query: string, f?: MemoryFilter, limit?: number): Memory[];
+}
+
 export interface Store {
+  memories: MemoriesRepo;
   tasks: TasksRepo;
   runs: RunsRepo;
   messages: MessagesRepo;

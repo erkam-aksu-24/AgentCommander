@@ -12,7 +12,7 @@ import type { Store } from "../db/api.js";
 import { reviewPrompt, triagePrompt } from "../prompts.js";
 import { gateReviewNote } from "../gate.js";
 import { loadSkillsForManager } from "../skills.js";
-import { humanNotes, insertManagerRun, memoryNote } from "./common.js";
+import { humanNotes, insertManagerRun, managerMemory } from "./common.js";
 import { afterManagerGit } from "./housekeeping.js";
 import { buildOrFail, executeManager } from "./manager-runner.js";
 import { managerBackingOff, reviewAttempts, withManagerSlot } from "./state.js";
@@ -57,6 +57,7 @@ async function maybeStartReviewWithSlot(handOff: () => () => void) {
     if (!eligible.length) return null;
     const projects = st.projects.all();
     const { proj, tasks } = projectBatch(eligible, projects, 8);
+    const notes = humanNotes(st, proj);
     const checks = Object.fromEntries(tasks.map(t => [t.id, gateReviewNote(st.runs.list({ kind: "worker", taskId: t.id }).at(-1)?.gate)]));
     return {
       checks,
@@ -66,8 +67,8 @@ async function maybeStartReviewWithSlot(handOff: () => () => void) {
       projects,
       teams: st.teams.all(),
       skills: st.skills.all(),
-      notes: humanNotes(st, proj),
-      memory: memoryNote(st, proj)
+      notes,
+      memory: managerMemory(st, proj, tasks.map(tk => tk.title).join("\n"), notes.join("\n"))
     };
   });
   if (!snap) return;
@@ -124,7 +125,7 @@ async function maybeStartTriageWithSlot(handOff: () => () => void) {
       items,
       projects,
       teams: st.teams.all(),
-      memory: memoryNote(st, proj)
+      memory: managerMemory(st, proj, tasks.map(tk => tk.title).join("\n"))
     };
   });
   if (!snap) return;
