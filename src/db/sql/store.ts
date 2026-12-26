@@ -228,6 +228,7 @@ function rowToProject(row: Row): Project {
   if (row.final_approval) out.finalApproval = true;
   if (row.budget !== null) out.budget = JSON.parse(row.budget as string) as Budget;
   if (row.id !== null) out.id = row.id as string;
+  if (row.archived_at !== null) out.archivedAt = row.archived_at as string;
   return out;
 }
 
@@ -421,25 +422,25 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
 
   const projects: Dict<Project> = {
     get(key) {
-      const row = stmt("SELECT name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate, final_approval, budget, id FROM projects WHERE name = ?").get(key);
+      const row = stmt("SELECT name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate, final_approval, budget, id, archived_at FROM projects WHERE name = ?").get(key);
       return row ? rowToProject(row) : undefined;
     },
     all() {
       const out: Record<string, Project> = {};
-      for (const row of stmt("SELECT name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate, final_approval, budget, id FROM projects ORDER BY rowid").all()) {
+      for (const row of stmt("SELECT name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate, final_approval, budget, id, archived_at FROM projects ORDER BY rowid").all()) {
         out[row.name as string] = rowToProject(row);
       }
       return out;
     },
     put(key, v) {
       stmt(
-        `INSERT INTO projects (name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate, final_approval, budget, id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO projects (name, path, git, brief, conventions, plan_status, planned_at, plan_note, chat_from, interview, gate, final_approval, budget, id, archived_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(name) DO UPDATE SET
            path = excluded.path, git = excluded.git, brief = excluded.brief, conventions = excluded.conventions,
            plan_status = excluded.plan_status, planned_at = excluded.planned_at, plan_note = excluded.plan_note,
            chat_from = excluded.chat_from, interview = excluded.interview, gate = excluded.gate,
-           final_approval = excluded.final_approval, budget = excluded.budget, id = excluded.id`
+           final_approval = excluded.final_approval, budget = excluded.budget, id = excluded.id, archived_at = excluded.archived_at`
       ).run(
         key,
         v.path,
@@ -454,7 +455,8 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
         v.gate ? JSON.stringify(v.gate) : null,
         v.finalApproval ? 1 : null,
         v.budget ? JSON.stringify(v.budget) : null,
-        v.id ?? null
+        v.id ?? null,
+        v.archivedAt ?? null
       );
     },
     delete(key) { return Number(stmt("DELETE FROM projects WHERE name = ?").run(key).changes) > 0; }

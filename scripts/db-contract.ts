@@ -102,6 +102,19 @@ it("returned objects are copies", async b => {
   });
 });
 
+it("a project's archive time is stored, and absent when not archived", async b => {
+  await w(b, st => { st.projects.put("p", { name: "p", path: "C:/p", git: false, archivedAt: T0 }); });
+  await b.read(st => {
+    assert.equal(st.projects.get("p")!.archivedAt, T0);
+    assert.equal(st.projects.all().p!.archivedAt, T0);
+  });
+  await w(b, st => { const p = st.projects.get("p")!; delete p.archivedAt; st.projects.put("p", p); });
+  await b.read(st => {
+    assert.equal("archivedAt" in st.projects.get("p")!, false);
+    assert.equal("archivedAt" in st.projects.all().p!, false);
+  });
+});
+
 it("update with undefined clears the field; absent keys stay; assignee null survives", async b => {
   await w(b, st => { st.tasks.insert(newTask("A", { model: "claude:opus", level: 3, priority: "high" })); });
   const t = await w(b, st => st.tasks.update(1, { model: undefined, level: 4 }));

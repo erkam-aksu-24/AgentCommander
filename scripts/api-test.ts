@@ -13,6 +13,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/client";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { openSql } from "../src/db/sql/store.js";
@@ -1043,6 +1044,55 @@ try {
     const r4 = await get("/api/project/files?name=yok");
     assert.equal(r4.status, 404);
     assert.deepEqual(r4.json, { error: "project not found" });
+  });
+
+  await test("J2a", async () => {
+    type P = { brief?: string; archivedAt?: string };
+    const p1 = async () => ((await get("/api/state")).json as { projects: Record<string, P> }).projects.p1!;
+    const archive = (on: boolean, name = "p1") => post("/api/project/archive", { name, on });
+    const r1 = await archive(true, "yok");
+    assert.equal(r1.status, 404);
+    assert.deepEqual(r1.json, { error: "project not found" });
+
+    const r2 = await archive(true);
+    assert.equal(r2.status, 200);
+    assert.deepEqual(r2.json, { ok: true });
+    const at = (await p1()).archivedAt;
+    assert.equal(typeof at, "string");
+    assert.equal((await archive(true)).status, 200);
+    assert.equal((await p1()).archivedAt, at, "archiving again keeps the first time");
+    assert.equal((await archive(false)).status, 200);
+    assert.equal("archivedAt" in await p1(), false);
+
+    // the run record alone blocks archiving: there is no process behind it
+    const db = openSql(srv.dir);
+    const now = new Date().toISOString();
+    const run = await db.write("t", undefined, st => st.runs.insert({ taskId: 999999, agent: "w", model: "m", kind: "worker", project: "p1", startedAt: now, status: "running", workdir: path.join(srv.dir, "nowhere"), output: "" }).id);
+    try {
+      const busy = await archive(true);
+      assert.equal(busy.status, 400);
+      assert.ok(String(busy.json.error).includes("p1"), String(busy.json.error));
+      assert.equal("archivedAt" in await p1(), false);
+      await db.write("t", undefined, st => { st.runs.update(run, { kind: "memory" }); });
+      assert.equal((await archive(true)).status, 200, "a memory run does not block archiving");
+    } finally {
+      db.close();
+      // the store cannot delete a run, and the safety check at the end allows no run of ours
+      const raw = new DatabaseSync(path.join(srv.dir, "state.db"));
+      raw.prepare("DELETE FROM runs WHERE id = ?").run(run);
+      raw.close();
+    }
+
+    // adding the same name again restores the project and keeps its settings
+    const brief = (await p1()).brief;
+    assert.equal((await post("/api/project/brief", { name: "p1", brief: "arşivden" })).status, 200);
+    assert.equal((await archive(false)).status, 200);
+    assert.equal((await archive(true)).status, 200);
+    assert.equal((await post("/api/project", { name: "p1", path: projDir })).status, 200);
+    const back = await p1();
+    assert.equal("archivedAt" in back, false);
+    assert.equal(back.brief, "arşivden");
+    assert.equal((await post("/api/project/brief", { name: "p1", brief: brief ?? "" })).status, 200);
   });
 
   await test("J3", async () => {

@@ -35,6 +35,7 @@ export default {
     fileNotYet: "{file} does not exist yet",
     nameRule: "Project name: letters, digits, spaces, . _ - (cannot consist of dots only)",
     interviewRunning: "The interview is already in progress.",
+    archiveBusy: "Work is running in {name}. Wait for it to finish or stop it, then archive the project.",
     ideaFirst: "Write your idea first.",
     interviewStartFailed: "Could not start the interview.",
     noAnswerExpected: "No answer is expected right now.",

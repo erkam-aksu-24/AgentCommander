@@ -34,6 +34,7 @@ export default {
     fileNotYet: "{file} henüz yok",
     nameRule: "Proje adı: harf, rakam, boşluk, . _ - (yalnızca noktadan oluşamaz)",
     interviewRunning: "Konuşma zaten sürüyor.",
+    archiveBusy: "{name} projesinde çalışan iş var. Bitmesini bekleyin ya da durdurun, sonra arşivleyin.",
     ideaFirst: "Önce fikrinizi yazın.",
     interviewStartFailed: "Konuşma başlatılamadı.",
     noAnswerExpected: "Şu an cevap beklenmiyor.",

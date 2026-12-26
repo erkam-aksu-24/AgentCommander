@@ -28,6 +28,7 @@ export async function addProject(
     const taken = new Set(Object.values(store.projects.all()).filter(p => p.name !== name).map(projectId));
     const id = known ? projectId(known) : taken.has(folderId(fullPath)) ? randomUUID().slice(0, 12) : folderId(fullPath);
     const proj: Project = { ...known, id, name, path: fullPath, git, ...defined };
+    delete proj.archivedAt; // adding the name again brings an archived project back
     store.projects.put(name, proj);
     restoreProjectChat(store, proj, lines);
   });

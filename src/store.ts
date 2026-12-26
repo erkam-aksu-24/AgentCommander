@@ -247,6 +247,8 @@ export interface Project {
   /** Chat messages with an id below this are not shown to the manager in this project's chat (set by /temizle and after /compact). */
   chatFrom?: number;
   interview?: Interview;
+  /** Set while the project is archived: hidden from the lists, and no work starts in it. */
+  archivedAt?: string;
 }
 /** What a run used, as far as its engine reports it (engines/usage.ts). */
 export interface RunUsage {

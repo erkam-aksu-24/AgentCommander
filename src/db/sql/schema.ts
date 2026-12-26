@@ -1,10 +1,10 @@
 /**
- * SQLite schema for state.db (version 8; MIGRATIONS upgrades older files in place).
+ * SQLite schema for state.db (version 9; MIGRATIONS upgrades older files in place).
  * Scalar fields map 1:1 to columns; short lists and nested documents use JSON TEXT; booleans use INTEGER 0/1.
  * Dictionary tables have `rowid INTEGER PRIMARY KEY` plus a UNIQUE key so `ORDER BY rowid` preserves insertion order.
  */
 
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 /** Memory records and their search index: one row per record with the same rowid, holding folded text (textsearch.ts). */
 const MEMORY_SQL = `
@@ -35,7 +35,8 @@ export const MIGRATIONS: Record<number, string> = {
   4: "ALTER TABLE tasks ADD COLUMN rework TEXT; ALTER TABLE tasks ADD COLUMN opinion TEXT; ALTER TABLE projects ADD COLUMN final_approval INTEGER;",
   5: "ALTER TABLE runs ADD COLUMN usage TEXT; ALTER TABLE projects ADD COLUMN budget TEXT;",
   6: "ALTER TABLE teams ADD COLUMN profile TEXT;",
-  7: "ALTER TABLE projects ADD COLUMN id TEXT;" + MEMORY_SQL
+  7: "ALTER TABLE projects ADD COLUMN id TEXT;" + MEMORY_SQL,
+  8: "ALTER TABLE projects ADD COLUMN archived_at TEXT;"
 };
 
 export const SCHEMA_SQL = `
@@ -127,7 +128,8 @@ CREATE TABLE IF NOT EXISTS projects (
   gate TEXT,
   final_approval INTEGER,
   budget TEXT,
-  id TEXT
+  id TEXT,
+  archived_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS teams (
