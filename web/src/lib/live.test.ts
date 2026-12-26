@@ -18,6 +18,11 @@ function stateWith(partial: Record<string, unknown>): ApiState {
 const tasks = [{ id: 1, title: "x".repeat(60) }, { id: 2, title: "Menü" }];
 
 describe("watchSources", () => {
+  test("offers no archived project", () => {
+    const s = stateWith({ projects: { a: {}, b: { archivedAt: "2026-01-01T00:00:00Z" } } });
+    expect(watchSources(s).map(x => x.id)).toEqual(["proj:a"]);
+  });
+
   test("lists running workers, projects, then recent runs newest first", () => {
     const s = stateWith({
       tasks,

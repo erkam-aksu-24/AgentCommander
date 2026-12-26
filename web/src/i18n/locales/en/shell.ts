@@ -28,7 +28,6 @@ export default {
   pageCount: {
     board: "Tasks: {count}",
     live: "Active runs: {count}",
-    projects: "Projects: {count}",
     teams: "Teams: {count}",
     skills: "Skills: {count}",
   },

@@ -47,6 +47,7 @@ export default {
     priority: "Priority: {value}",
     team: "Team: {name}",
     project: "Project: {name}",
+    projectRemoved: "Its project is not on the list, so it will not start",
     dependency: "Starts after {codes} is done",
     teamWaiting: "Team waiting: {names}",
     skills: "Skills: {count}",

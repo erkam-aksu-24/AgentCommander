@@ -1,12 +1,12 @@
+import { onHold } from "../../../src/projects";
 import type { ApiState, Skill, Task, Team } from "../api/types";
-import { validProjectFilter } from "./derive";
 import { t } from "../i18n";
 
 export const teamTasks = (s: ApiState, name: string): Task[] => s.tasks.filter(t => t.team === name);
 
-/** Teams in team.startAfter that still have unfinished tasks, order kept. */
+/** Teams in team.startAfter that still have unfinished tasks, order kept. Held tasks do not count, as on the server. */
 export const waitingOn = (s: ApiState, team: Team): string[] =>
-  team.startAfter.filter(n => s.tasks.some(x => x.team === n && x.status !== "done"));
+  team.startAfter.filter(n => s.tasks.some(x => x.team === n && x.status !== "done" && !onHold(s.projects, x.project)));
 
 export function teamState(s: ApiState, team: Team): { cls: "" | "warn" | "ok"; label: string } {
   if (!team.startAfter.length) return { cls: "", label: t("teams.state.parallel") };
@@ -51,7 +51,7 @@ export type TeamForm = {
 export const teamSaveBody = (s: ApiState, f: TeamForm): TeamForm => ({
   ...f,
   name: f.name.trim(),
-  project: validProjectFilter(s, f.project),
+  project: Object.hasOwn(s.projects, f.project) ? f.project : "",
   profile: Object.hasOwn(s.settings.profiles ?? {}, f.profile) ? f.profile : "",
   startAfter: f.startAfter.filter(n => Object.hasOwn(s.teams, n)),
 });

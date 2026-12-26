@@ -34,6 +34,17 @@ describe("teams", () => {
     expect(waitingOn(s, s.teams.web)).toEqual(["api"]);
     expect(waitingOn(s, s.teams.ops)).toEqual([]);
   });
+  it("waitingOn skips tasks that are on hold (archived or removed project)", () => {
+    const web = tm("web", ["api"]);
+    const state = (project: string) => stateWith({
+      projects: { b: { archivedAt: "2026-01-01T00:00:00Z" }, a: {} },
+      teams: { api: tm("api", []), web },
+      tasks: [{ ...tk(1, "api", "todo"), project }],
+    });
+    expect(waitingOn(state("b"), web)).toEqual([]);
+    expect(waitingOn(state("gone"), web)).toEqual([]);
+    expect(waitingOn(state("a"), web)).toEqual(["api"]);
+  });
   it("teamState labels", () => {
     expect(teamState(s, s.teams.api)).toEqual({ cls: "", label: "Hemen başlar (paralel)" });
     expect(teamState(s, s.teams.web)).toEqual({ cls: "warn", label: "Bekliyor: api" });
@@ -79,6 +90,13 @@ describe("teams", () => {
     expect(teamSaveBody(stateWith({ settings: { profiles: { p1: {} } } }), { ...form, profile: "p1" }).profile).toBe("p1");
     expect(teamSaveBody(st, { ...form, project: "live" }).project).toBe("live");
     expect(teamSaveBody(st, { ...form, project: "" }).project).toBe("");
+  });
+
+  it("teamSaveBody keeps an archived project: it is still registered", () => {
+    const st = stateWith({ projects: { old: { archivedAt: "2026-01-01T00:00:00Z" } } });
+    const form = { name: "a", description: "", project: "old", profile: "", instructions: "", skills: [], startAfter: [], talksTo: [], ownsApi: false };
+    expect(teamSaveBody(st, form).project).toBe("old");
+    expect(teamSaveBody(st, { ...form, project: "constructor" }).project).toBe("");
   });
 
   it("teamOrder counts start-after depth and survives cycles", () => {

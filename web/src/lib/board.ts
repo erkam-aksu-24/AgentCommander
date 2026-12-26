@@ -1,6 +1,6 @@
 import { agentProfile, levelSlot } from "../../../src/profiles";
 import type { ApiState, Run, Task, TaskStatus } from "../api/types";
-import { validProjectFilter } from "./derive";
+import { validProjectFilter, visibleTasks } from "./derive";
 import { waitingOn } from "./teams";
 import { t as tr } from "../i18n";
 
@@ -24,10 +24,10 @@ export const taskCode = (id: number): string => "#TSK-" + String(id).padStart(3,
 
 export const priorityOf = (t: Task): Priority => t.priority || "medium";
 
-/** Tasks of the chosen project; a filter naming a deleted project counts as "all". */
+/** Tasks of the chosen project; a filter naming a deleted or archived project counts as "all". */
 export function tasksFor(s: ApiState, projFilter: string): Task[] {
   const f = validProjectFilter(s, projFilter);
-  return f ? s.tasks.filter(t => t.project === f) : s.tasks;
+  return f ? s.tasks.filter(t => t.project === f) : visibleTasks(s);
 }
 
 /** Class of a board column. "empty" lets a narrow board shrink it to a strip; "todo" never shrinks, as it shows the "no tasks" hint. */
@@ -142,6 +142,7 @@ export function cardMeta(s: ApiState, t: Task, projFilter: string): string[] {
   if (t.team) out.push(tr("board.cardMeta.team", { name: t.team }));
   if (t.project && !validProjectFilter(s, projFilter)) out.push(tr("board.cardMeta.project", { name: t.project }));
   if (t.status === "todo") {
+    if (t.project && !Object.hasOwn(s.projects, t.project)) out.push(tr("board.cardMeta.projectRemoved"));
     const wt = waitingDeps(s, t);
     if (wt.length) out.push(tr("board.cardMeta.dependency", { codes: wt.map(taskCode).join(", ") }));
     const tw = teamWaitFor(s, t);

@@ -31,7 +31,6 @@ export default {
   pageCount: {
     board: "{count} görev",
     live: "{count} aktif çalışma",
-    projects: "{count} proje",
     teams: "{count} takım",
     skills: "{count} beceri",
   },

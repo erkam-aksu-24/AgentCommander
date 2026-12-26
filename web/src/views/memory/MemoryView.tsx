@@ -6,7 +6,7 @@ import { useMemory } from "../../api/useMemory";
 import { Loading } from "../../components/Loading";
 import { useToast } from "../../components/Toast";
 import { t } from "../../i18n";
-import { validProjectFilter } from "../../lib/derive";
+import { projectNames, validProjectFilter } from "../../lib/derive";
 import { emptyText, lastRun, runBlock } from "../../lib/memory";
 import { engineLabel } from "../../lib/models";
 import { AddForm } from "./AddForm";
@@ -50,7 +50,7 @@ export function MemoryView({ projFilter }: { projFilter: string }) {
           <div className="row membar">
             <select className="sel" aria-label={t("memory.scope")} value={project} onChange={e => setScope(e.target.value)}>
               <option value="">{t("memory.general")}</option>
-              {Object.keys(state.projects).map(n => <option key={n} value={n}>{n}</option>)}
+              {projectNames(state).active.map(n => <option key={n} value={n}>{n}</option>)}
             </select>
             <input className="inp memsearch" type="search" aria-label={t("memory.search")} placeholder={t("memory.searchPlaceholder")} value={search} onChange={e => setSearch(e.target.value)} />
             <div className="seg" role="group" aria-label={t("memory.status")}>

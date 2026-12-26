@@ -1,3 +1,4 @@
+import { isArchived } from "../../../src/projects";
 import { localeTag, t } from "../i18n";
 import type { EngineUsage, UsageBucket, UsageReport } from "../../../src/usage";
 import type { ApiState, Budget, RunUsage } from "../api/types";
@@ -24,7 +25,7 @@ export function fmtRunUsage(...runs: (RunUsage | undefined)[]): string {
 }
 
 type Spent = Pick<UsageBucket, "tokens" | "costUsd" | "noData">;
-/** all = everything together; project = can have a budget; other = runs without a project or of a removed one. */
+/** all = everything together; project = can have a budget; other = runs without a project or of a removed or archived one. */
 export interface BudgetRow { kind: "all" | "project" | "other"; name: string; today: Spent; period: Spent; budget?: Budget; over: boolean }
 
 /** The rows of the budget table: the total first, then the projects by use, unused ones last. */
@@ -36,11 +37,12 @@ export function budgetRows(state: Pick<ApiState, "projects" | "settings" | "budg
     const p = state.projects[name]!;
     return { kind: "project", name, today: u?.today ?? none, period: u?.period ?? none, ...(p.budget ? { budget: p.budget } : {}), over: over(name) };
   };
-  const known = (name: string | null): name is string => name !== null && Object.hasOwn(state.projects, name);
+  const active = (name: string | null): name is string => name !== null && Object.hasOwn(state.projects, name) && !isArchived(state.projects, name);
+  const otherName = (name: string | null) => name === null ? t("usage.budget.noProject") : t(isArchived(state.projects, name) ? "usage.budget.archived" : "usage.budget.removed", { name });
   return [
     { kind: "all", name: t("usage.budget.all"), today: sum("today"), period: sum("period"), ...(state.settings.budget ? { budget: state.settings.budget } : {}), over: over(null) },
-    ...report.projects.map((u): BudgetRow => known(u.project) ? row(u.project, u) : { kind: "other", name: u.project === null ? t("usage.budget.noProject") : t("usage.budget.removed", { name: u.project }), today: u.today, period: u.period, over: false }),
-    ...Object.keys(state.projects).filter(n => !report.projects.some(u => u.project === n)).map(n => row(n))
+    ...report.projects.map((u): BudgetRow => active(u.project) ? row(u.project, u) : { kind: "other", name: otherName(u.project), today: u.today, period: u.period, over: false }),
+    ...Object.keys(state.projects).filter(n => active(n) && !report.projects.some(u => u.project === n)).map(n => row(n))
   ];
 }
 

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useApp } from "../../api/AppState";
 import { LEVEL_NAMES } from "../../lib/board";
+import { projectNames } from "../../lib/derive";
 import { t as tr } from "../../i18n";
 
 // The fields live outside the component because the board unmounts on every view switch;
@@ -22,8 +23,8 @@ export function QuickTaskForm({ projFilter }: { projFilter: string }) {
     set({ title: "", description: "" });
   };
 
-  const projects = state ? Object.keys(state.projects) : [];
-  // A deleted project leaves no matching option; the old UI read the select's value, which is "" then.
+  const projects = state ? projectNames(state).active : [];
+  // A deleted or archived project leaves no matching option; the old UI read the select's value, which is "" then.
   const shownProject = projects.includes(project) ? project : "";
   return (
     <div className="quick">

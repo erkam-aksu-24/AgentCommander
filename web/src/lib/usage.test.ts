@@ -120,4 +120,12 @@ describe("tokens and cost", () => {
     ]);
     expect(rows[1]!.budget).toEqual({ usd: 1 });
   });
+  it("lists a used archived project without a budget and drops an unused one", () => {
+    const b = (tokens: number) => ({ runs: 1, ok: 1, errors: 0, stopped: 0, running: 0, durationMs: 0, quotaHits: 0, tokens, costUsd: 0, noData: 0 });
+    const archived = (name: string) => ({ name, path: "/" + name, git: true, budget: { usd: 1 }, archivedAt: "2026-01-01T00:00:00Z" });
+    const state = { projects: { b: archived("b"), c: archived("c") }, settings: {}, budgets: [] };
+    const rows = budgetRows(state as unknown as Parameters<typeof budgetRows>[0], { projects: [{ project: "b", today: b(1), period: b(4) }] });
+    expect(rows.map(r => [r.kind, r.name, r.today.tokens, r.period.tokens])).toEqual([["all", "Tüm projeler", 1, 4], ["other", "b (arşivde)", 1, 4]]);
+    expect(rows[1]!.budget).toBeUndefined();
+  });
 });

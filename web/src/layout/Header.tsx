@@ -1,4 +1,5 @@
 import { useState, type Ref } from "react";
+import { isArchived } from "../../../src/projects";
 import { useApp } from "../api/AppState";
 import { Dialog } from "../components/Dialog";
 import { useToast } from "../components/Toast";
@@ -21,7 +22,7 @@ export function Header({ view, projFilter, rightOpen, onToggleRight, slotRef }: 
   const paused = !!s && s.settings.paused;
   const active = s ? runsActive(s).length : 0;
   const count = s ? pageCount(s, view, projFilter) : null;
-  const questions = s ? openQuestionCount(s.messages, s.me) : 0;
+  const questions = s ? openQuestionCount(s.messages.filter(m => !isArchived(s.projects, m.project)), s.me) : 0;
 
   const pause = async (mode: "finish" | "now", msg: string) => {
     setDlg(false);

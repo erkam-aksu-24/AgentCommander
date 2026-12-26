@@ -46,6 +46,7 @@ export default {
     priority: "Öncelik: {value}",
     team: "Takım: {name}",
     project: "Proje: {name}",
+    projectRemoved: "Projesi listede yok, başlamaz",
     dependency: "Bağımlılık: {codes} bitince başlar",
     teamWaiting: "Takım bekliyor: {names}",
     skills: "Beceri: {count}",

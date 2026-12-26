@@ -1,5 +1,6 @@
 import type { ApiState, ChangedFile } from "../api/types";
 import { t } from "../i18n";
+import { projectNames } from "./derive";
 
 export type LiveMode = "both" | "changes" | "preview";
 /** `running` marks a worker that is running now: pickSource prefers it (data, so it does not depend on label text). */
@@ -8,7 +9,7 @@ export type Source = { id: string; label: string; running?: true };
 export const NO_SOURCE_LABEL = t("live.sources.none");
 export const EMPTY_CHANGES = t("live.changes.empty");
 
-/** Sources in the old order: running workers, projects, then the last 12 finished runs (newest first). */
+/** Sources in the old order: running workers, active projects, then the last 12 finished runs (newest first). */
 export function watchSources(s: ApiState): Source[] {
   const name = (id: number) => s.tasks.find(x => x.id === id)?.title.slice(0, 46) ?? "";
   const out: Source[] = [];
@@ -17,7 +18,7 @@ export function watchSources(s: ApiState): Source[] {
       out.push({ id: "run:" + r.id, label: t("live.sources.running", { taskId: r.taskId, title: name(r.taskId), agent: r.agent }), running: true });
     }
   }
-  for (const n of Object.keys(s.projects)) out.push({ id: "proj:" + n, label: t("live.sources.project", { name: n }) });
+  for (const n of projectNames(s).active) out.push({ id: "proj:" + n, label: t("live.sources.project", { name: n }) });
   const done = s.runs.filter(r => r.kind === "worker" && r.status !== "running" && (r.baseCommit || r.branch)).slice(-12).reverse();
   for (const r of done) out.push({ id: "run:" + r.id, label: t("live.sources.last", { taskId: r.taskId, title: name(r.taskId), run: r.id }) });
   return out;

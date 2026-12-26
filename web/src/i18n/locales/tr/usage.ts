@@ -20,6 +20,7 @@ export default {
     all: "Tüm projeler",
     noProject: "Projesiz çalışmalar",
     removed: "{name} (kaldırılmış)",
+    archived: "{name} (arşivde)",
     daily: "Günlük bütçe",
     usd: "Günlük bütçe ($)",
     tokens: "Günlük bütçe (token)",
