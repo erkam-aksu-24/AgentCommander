@@ -23,12 +23,15 @@ const DRAIN_MS = 2000;
 /** package.json scripts offered as checks, cheapest first. */
 const SCRIPTS = ["lint", "typecheck", "build", "test"];
 
-const DOTNET_FILE = /\.(slnx?|csproj|fsproj|vbproj)$/i;
+/** Files `dotnet build` looks for when it gets no file name: solutions and every kind of project, docker-compose.dcproj included. */
+const DOTNET_FILE = /\.(slnx?|\w*proj)$/i;
+const DOTNET_BUILDS = /\.(slnx?|csproj|fsproj|vbproj)$/i;
 
-/** `dotnet build` without a file name works only when the folder holds exactly one solution or project. */
+/** Only for a folder with exactly one such file: with several, dotnet usually stops because it cannot tell which one is meant. */
 async function dotnetCommands(dir: string): Promise<string[]> {
-  const names = await fs.readdir(dir).catch(() => [] as string[]);
-  return names.filter(n => DOTNET_FILE.test(n)).length === 1 ? ["dotnet build", "dotnet test"] : [];
+  const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+  const found = entries.filter(e => !e.isDirectory() && DOTNET_FILE.test(e.name));
+  return found.length === 1 && DOTNET_BUILDS.test(found[0]!.name) ? ["dotnet build", "dotnet test"] : [];
 }
 
 /** Commands to suggest for a project folder: the usual package.json scripts, then the .NET ones; empty when there is neither. */

@@ -37,10 +37,20 @@ describe("suggestGate", () => {
     pkg({ scripts: { lint: "eslint ." } });
     expect(await suggestGate(dir)).toEqual(["npm run lint", "dotnet build", "dotnet test"]);
   });
-  it("offers nothing when dotnet could not tell which file to build", async () => {
+  it.each(["Web.csproj", "docker-compose.dcproj", "Other.SLNX"])("offers nothing when dotnet would not know which file to build: App.sln and %s", async other => {
     file("App.sln", "");
-    file("App.csproj", "");
+    file(other, "");
     expect(await suggestGate(dir)).toEqual([]);
+  });
+  it("offers nothing for a project type that is not built on its own", async () => {
+    file("docker-compose.dcproj", "");
+    expect(await suggestGate(dir)).toEqual([]);
+  });
+  it("counts files only", async () => {
+    mkdirSync(path.join(dir, "App.sln"));
+    expect(await suggestGate(dir)).toEqual([]);
+    file("App.csproj", "");
+    expect(await suggestGate(dir)).toEqual(["dotnet build", "dotnet test"]);
   });
   it("offers nothing for a folder that is missing", async () => {
     expect(await suggestGate(path.join(dir, "yok"))).toEqual([]);

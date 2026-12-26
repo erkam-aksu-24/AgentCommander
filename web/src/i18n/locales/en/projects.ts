@@ -48,7 +48,7 @@ export default {
     placeholder: "One command per line, e.g.\nnpm run lint\nnpm test",
     save: "Save checks",
     suggest: "Suggest commands",
-    noSuggestion: "No commands to suggest: this looks for a lint, typecheck, build or test script in package.json, or a single .NET solution in the project's root folder. Type the commands yourself.",
+    noSuggestion: "No commands to suggest: this looks for a lint, typecheck, build or test script in package.json, or exactly one .NET solution or project file in the project's root folder. Type the commands yourself.",
     hint: "If they pass, the task goes to review; if not, it is retried with the error (at most 3 attempts). Dependencies are installed first when node_modules is missing.",
     risk: "Caution: these commands run code the agent wrote, outside the sandbox and with your own user rights. Turn this on only for projects you trust.",
   },
