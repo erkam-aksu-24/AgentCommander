@@ -25,6 +25,7 @@ import "./theme/skills-form.css";
 import "./theme/skills-list.css";
 import "./theme/live.css";
 import "./theme/usage.css";
+import "./theme/memory.css";
 import { App } from "./App";
 import { AppStateProvider } from "./api/AppState";
 import { ConfirmProvider } from "./components/Confirm";

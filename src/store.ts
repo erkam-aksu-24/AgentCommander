@@ -82,6 +82,8 @@ export interface Settings {
   cleanupDays?: number;
   /** Command prefixes workers may run in "sandbox" mode on engines without a sandbox of their own (see commands.ts). Unset = none. */
   workerCommands?: string[];
+  /** Memory system; unset = the defaults in memory.ts. */
+  memory?: MemorySettings;
   /** User's own soft cap: runs per day per engine id. The usage view warns near and at the cap (see usage.ts). Not the provider's real quota. */
   usageLimits?: Record<Engine, number>;
   models: ModelInfo[]; modelsAt?: number; // cached `agy models`
@@ -189,7 +191,48 @@ export interface RunGate {
   /** While running: which step this is, counting the dependency install as one. */
   at?: { step: number; total: number };
 }
+/** Everything a memory record can be. preference = how the user works and what output they expect, in every project; request…result are single facts of one project; a module describes one part of the project; profile and summary describe the whole. */
+export type MemoryKind = "preference" | "request" | "decision" | "constraint" | "fact" | "result" | "module" | "profile" | "summary";
+/** The raw record a memory comes from. `quote` is a passage that code found in it word for word; it outlives the raw record. */
+export interface MemorySource { type: "message" | "task" | "note" | "panel"; id: number; at?: string; quote?: string }
+/** One memory record (src/memory.ts). */
+export interface Memory {
+  id: number;
+  /** Project.id; null = not about one project. */
+  project: string | null;
+  kind: MemoryKind;
+  /** The part of the project a module record describes. */
+  topic?: string;
+  text: string;
+  /** "user" only when every source is the user's own words; everything else is an agent's or the system's account. */
+  origin: "user" | "agent";
+  /** Never empty. */
+  sources: MemorySource[];
+  /** The user keeps this one: the memory agent cannot change it and it goes into every prompt first. */
+  pinned?: boolean;
+  /** The user wrote or corrected the text: the memory agent cannot change it. */
+  edited?: boolean;
+  /** stale = kept for history, not given to agents any more. */
+  status: "active" | "stale";
+  /** The record that replaced this one. */
+  mergedInto?: number;
+  createdAt: string; updatedAt: string;
+}
+export interface MemorySettings {
+  /** Off = nothing is recorded and prompts carry no memory. */
+  enabled: boolean;
+  /** Who turns raw records into memory. Unset = fixed rules, no engine. */
+  agent?: { engine: Engine; model: string };
+  /** The agent runs after this many new user messages, … */
+  everyMessages: number;
+  /** … or once nothing new came in for this long, … */
+  idleMinutes: number;
+  /** … but never more often than this. */
+  minIntervalMinutes: number;
+}
 export interface Project {
+  /** Stable identity (memory.ts projectId): stays when the project is renamed or taken off the list and added again. */
+  id?: string;
   name: string; path: string; git: boolean;
   /** What the user wants, in their own words; given to the manager when planning. */
   brief?: string;
@@ -221,7 +264,7 @@ export interface Run {
   id: number; taskId: number; agent: string; model: string; startedAt: string; endedAt?: string;
   status: "running" | "ok" | "error"; workdir: string; branch?: string; output: string; pid?: number;
   /** worker = task execution; plan / review = a manager (Claude) run. */
-  kind?: "worker" | "plan" | "review" | "chat" | "triage" | "interview"; engine?: Engine; project?: string;
+  kind?: "worker" | "plan" | "review" | "chat" | "triage" | "interview" | "memory"; engine?: Engine; project?: string;
   /** Stopped by the user (Durdur / pause-now): does not count as a failed attempt. */
   stopped?: boolean;
   /** The commit the run's git worktree was created from: lets the dashboard show exactly what this run changed, even after a merge. */
@@ -246,6 +289,8 @@ export interface State {
   runs: Run[];
   nextRunId: number;
   settings: Settings;
+  /** Only in the in-memory store used by tests: the database has its own table and the panel asks for memory separately. */
+  memories?: Memory[]; nextMemoryId?: number;
 }
 
 export const emptyState = (): State => ({

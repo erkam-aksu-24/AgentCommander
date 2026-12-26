@@ -56,6 +56,12 @@ export default {
     timedOut: "Automatic checks failed: `{command}` did not finish in time and was stopped.",
     error: "Warning: the automatic checks could not run, so the result is not verified. Installing dependencies failed: `{command}`\n{output}"
   },
+  memory: {
+    busy: "The memory agent is already running; try again when it is done.",
+    noAgent: "Choose a memory agent on the Models tab first.",
+    nothingNew: "There is nothing new to record.",
+    done: "Memory updated: {added} new, {updated} corrected, {merged} merged, {stale} outdated, {refused} refused.",
+  },
   plan: {
     managerBusy: "The manager agent is busy with another job; wait for it to finish.",
     paused: "Paused. Press \"Resume\" at the top first.",

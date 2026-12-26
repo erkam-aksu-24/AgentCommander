@@ -12,6 +12,7 @@ import { addMessage } from "../chat.js";
 import { budgetStates, overBudget } from "../budget.js";
 import { read, write } from "../db/tx.js";
 import { knownModels, type Route } from "../models.js";
+import { workerMemory } from "../memory.js";
 import { agentProfile } from "../profiles.js";
 import { classifyFailure, clearExhausted, failKindLabel, planFailover, routeTask } from "../failover.js";
 import { RUN_TIMEOUT_S, getEngine, type Spawned } from "../engines/index.js";
@@ -69,6 +70,7 @@ async function runWorker(taskId: number, runId: number, route: Route, label: str
     teams: st.teams.all(),
     skills: st.skills.all(),
     notes: st.notes.all(),
+    memory: workerMemory(st, st.tasks.get(taskId)),
     // newest attempt whose checks finished: if they failed, this run continues from its work
     checked: st.runs.list({ kind: "worker", taskId }).filter(r => r.id < runId && r.gate && r.gate.status !== "running").at(-1),
     runs: st.runs.list({ kind: "worker", taskId })
@@ -165,7 +167,7 @@ async function runWorker(taskId: number, runId: number, route: Route, label: str
     const commands = permission === "sandbox" && !getEngine(route.engine)?.permissions.includes("sandbox") ? s0.settings.workerCommands ?? [] : [];
     sp = spawnEngine(route.engine, {
       model: route.model,
-      prompt: workerPrompt(label, task, workdir, skills, extra, proj?.conventions, s0.settings.language, !!ctx7, tc, sbxAgy, s0.notes, commands),
+      prompt: workerPrompt(label, task, workdir, skills, extra, proj?.conventions, s0.settings.language, !!ctx7, tc, sbxAgy, s0.notes, commands, s0.memory),
       cwd: runCwd,
       permission,
       addDirs: sbxAgy ? [] : [...new Set(dirs)],

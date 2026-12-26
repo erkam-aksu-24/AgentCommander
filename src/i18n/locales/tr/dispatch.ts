@@ -58,6 +58,12 @@ export default {
     timedOut: "Otomatik kontrol geçmedi: `{command}` süresinde bitmedi ve durduruldu.",
     error: "Uyarı: otomatik kontrol çalıştırılamadı, sonuç doğrulanmadı. Bağımlılık kurulumu başarısız: `{command}`\n{output}"
   },
+  memory: {
+    busy: "Hafıza ajanı zaten çalışıyor; bitince yeniden deneyin.",
+    noAgent: "Önce Modeller sekmesinden bir hafıza ajanı seçin.",
+    nothingNew: "Kaydedilecek yeni bir şey yok.",
+    done: "Hafıza güncellendi: {added} yeni, {updated} düzeltildi, {merged} birleştirildi, {stale} eskidi, {refused} reddedildi.",
+  },
   plan: {
     managerBusy: "Üst ajan şu an başka bir işte; bitmesini bekleyin.",
     paused: "Duraklatıldı. Önce üstteki \"Devam et\"e basın.",

@@ -214,3 +214,14 @@ describe("models helpers", () => {
     expect(permFallbackNote(engines, "full")).toBe("");
   });
 });
+
+describe("memory agent runs", () => {
+  it("are labelled with their project, or as general", async () => {
+    const { runKindTag, runLabel } = await import("./models");
+    const s = { tasks: [] } as unknown as Parameters<typeof runLabel>[0];
+    const run = { id: 1, taskId: 0, kind: "memory" } as unknown as Parameters<typeof runLabel>[1];
+    expect(runLabel(s, run)).toBe("Hafıza: Genel");
+    expect(runLabel(s, { ...run, project: "shop" })).toBe("Hafıza: shop");
+    expect(runKindTag("memory")).toBe("HAFIZA");
+  });
+});

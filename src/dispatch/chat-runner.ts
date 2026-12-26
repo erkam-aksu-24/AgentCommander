@@ -4,10 +4,12 @@ import path from "node:path";
 import { COLLAB_DIR, type Message } from "../store.js";
 import { addMessage, chatContext, messagesFor, setChatFrom } from "../chat.js";
 import { read, write } from "../db/tx.js";
+import { memorySettings } from "../memory-config.js";
+import { takeSummaryNotes } from "../memory.js";
 import { getEngine } from "../engines/index.js";
 import { chatPrompt, invokedSkillsBlock, figmaBlock, skillFolderBlock } from "../prompts.js";
 import { loadSkillsForManager, skillDir, readSkillContent } from "../skills.js";
-import { insertManagerRun, memoryNote } from "./common.js";
+import { insertManagerRun, managerMemory } from "./common.js";
 import { afterManagerGit } from "./housekeeping.js";
 import { buildOrFail, executeManager } from "./manager-runner.js";
 import { chatAttempts, managerBackingOff, withManagerSlot } from "./state.js";
@@ -73,7 +75,7 @@ async function maybeStartChatWithSlot(handOff: () => () => void) {
       tasks: proj ? st.tasks.list({ project: proj }) : st.tasks.list(),
       teams: proj ? Object.fromEntries(Object.entries(allTeams).filter(([, t]) => !t.project || t.project === proj)) : allTeams,
       skills,
-      memory: memoryNote(st, proj)
+      memory: managerMemory(st, proj, pend.map(m => m.text).join("\n"), [...pend.map(m => m.text), ...recent].join("\n"))
     };
   });
   if (!picked) return;
@@ -123,8 +125,11 @@ async function maybeStartChatWithSlot(handOff: () => () => void) {
       const text = chatReplyText(ok, out, tries);
       addMessage(st, { from: "manager", to: "all", text, ...(proj ? { project: proj } : {}), ...(hasReply ? { kind: "chat" } : {}) });
     });
-    // /compact: the summary note is written, so older chat can be dropped from the manager's context now
-    if (pend.some(m => m.text.startsWith("[/compact]"))) await write("manager", "manager", st => { setChatFrom(st, proj, st.messages.nextId()); }).catch(() => undefined);
+    // /compact: the summary is written, so older chat can be dropped from the manager's context now
+    if (pend.some(m => m.text.startsWith("[/compact]"))) await write("manager", "manager", st => {
+      if (memorySettings(st.settings.get()).enabled) takeSummaryNotes(st);
+      setChatFrom(st, proj, st.messages.nextId());
+    }).catch(() => undefined);
     await afterManagerGit(proj ?? undefined);
   }, proj ?? undefined, handOff());
 }

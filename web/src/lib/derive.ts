@@ -4,6 +4,13 @@ import { t } from "../i18n";
 
 export const runsActive = (s: ApiState): Run[] => s.runs.filter(r => r.status === "running" && s.running.includes(r.id));
 
+/** Running runs by who does them: the manager's job, the memory agent beside it, and the workers. */
+export const agentRuns = (active: Run[]): { manager: Run | undefined; memory: Run | undefined; workers: Run[] } => ({
+  manager: active.find(r => r.kind !== "worker" && r.kind !== "memory"),
+  memory: active.find(r => r.kind === "memory"),
+  workers: active.filter(r => r.kind === "worker"),
+});
+
 export function headerMetrics(s: ApiState): { todo: number; newLastHour: number; busy: number; review: number; locks: number } {
   return {
     todo: s.tasks.filter(t => t.status === "todo").length,

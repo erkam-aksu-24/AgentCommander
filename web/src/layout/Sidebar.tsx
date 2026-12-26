@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useApp } from "../api/AppState";
 import { useEngines } from "../api/useEngines";
-import { filteredTaskCount, runsActive, validProjectFilter } from "../lib/derive";
+import { agentRuns, filteredTaskCount, runsActive, validProjectFilter } from "../lib/derive";
 import { engineLabel } from "../lib/models";
 import { t } from "../i18n";
 
@@ -18,9 +18,7 @@ export function Sidebar({ projFilter, onProjFilter }: Props) {
   const filter = s ? validProjectFilter(s, projFilter) : projFilter;
   useEffect(() => { if (filter !== projFilter) onProjFilter(filter); }, [filter, projFilter, onProjFilter]);
 
-  const active = s ? runsActive(s) : [];
-  const mgr = active.find(r => r.kind !== "worker");
-  const workers = active.filter(r => r.kind === "worker");
+  const { manager: mgr, memory, workers } = agentRuns(s ? runsActive(s) : []);
   const taskCount = (name: string) => (s ? filteredTaskCount(s, name) : 0);
 
   return (
@@ -37,7 +35,7 @@ export function Sidebar({ projFilter, onProjFilter }: Props) {
         </div>
       </div>
       <section className="agw" aria-label={t("shell.sidebar.teamStatus")}>
-        <div className="h"><span className="cap">{t("shell.sidebar.teamStatusCap")}</span><span className="n">{t("shell.sidebar.agentCount", { count: 1 + workers.length })}</span></div>
+        <div className="h"><span className="cap">{t("shell.sidebar.teamStatusCap")}</span><span className="n">{t("shell.sidebar.agentCount", { count: 1 + (memory ? 1 : 0) + workers.length })}</span></div>
         {s && (
           <div className="aglist">
             <div className="agcard">
@@ -47,6 +45,15 @@ export function Sidebar({ projFilter, onProjFilter }: Props) {
               </div>
               <div className="md">{engineLabel(engines, s.settings.manager.engine) + " · " + s.settings.manager.model}</div>
             </div>
+            {memory && (
+              <div className="agcard">
+                <div className="r1">
+                  <b>{t("memory.agentCard")}</b>
+                  <span className="st run"><i />{t("shell.sidebar.running")}</span>
+                </div>
+                <div className="md">{engineLabel(engines, memory.engine) + " · " + memory.model}</div>
+              </div>
+            )}
             {workers.map((r, i) => (
               <div className="agcard" key={r.id} title={"#" + r.taskId + " " + r.agent}>
                 <div className="r1">
