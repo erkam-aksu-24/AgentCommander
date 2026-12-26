@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { useApp } from "../api/AppState";
 import { useConfirm } from "../components/Confirm";
 import { Menu, type MenuItem } from "../components/Menu";
@@ -12,13 +13,21 @@ export function ProjectPanel({ projFilter, onPick, onNew }: { projFilter: string
   const confirm = useConfirm();
   const selected = s ? validProjectFilter(s, projFilter) : projFilter;
   const names = s ? projectNames(s) : { active: [], archived: [] };
+  const panel = useRef<HTMLElement>(null);
+
+  // The row moves or goes away together with its focused button: the selected row takes the focus then.
+  const keepFocus = () => requestAnimationFrame(() => {
+    if (document.activeElement === document.body) panel.current?.querySelector<HTMLElement>("[aria-current=true]")?.focus({ preventScroll: true });
+  });
 
   const archive = async (name: string, on: boolean) => {
-    if (await act("/api/project/archive", { name, on }, { quiet: true })) toast(t(on ? "shell.projects.archivedToast" : "shell.projects.restoredToast", { name }));
+    if (!await act("/api/project/archive", { name, on }, { quiet: true })) return;
+    toast(t(on ? "shell.projects.archivedToast" : "shell.projects.restoredToast", { name }));
+    keepFocus();
   };
   const remove = async (name: string) => {
     if (await confirm({ title: t("shell.projects.removeTitle"), message: t("shell.projects.removeMessage", { name }), confirmLabel: t("shell.projects.remove"), danger: true })) {
-      void act("/api/project/delete", { name }, { quiet: true });
+      if (await act("/api/project/delete", { name }, { quiet: true })) keepFocus();
     }
   };
   const menu = (name: string, on: boolean) => {
@@ -37,7 +46,7 @@ export function ProjectPanel({ projFilter, onPick, onNew }: { projFilter: string
   );
 
   return (
-    <aside className="left" id="projects-panel" aria-label={t("shell.projects.title")}>
+    <aside className="left" id="projects-panel" ref={panel} aria-label={t("shell.projects.title")}>
       <div className="cap">{t("shell.projects.title")}</div>
       <button type="button" className="btn pri" onClick={onNew}>{t("shell.projects.add")}</button>
       <ul>
