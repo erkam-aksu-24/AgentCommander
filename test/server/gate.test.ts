@@ -31,6 +31,20 @@ describe("suggestGate", () => {
     pkg({ scripts: { test: 'echo "Error: no test specified" && exit 1' } });
     expect(await suggestGate(dir)).toEqual([]);
   });
+  it("offers dotnet build and test for a single .NET solution or project", async () => {
+    file("App.sln", "");
+    expect(await suggestGate(dir)).toEqual(["dotnet build", "dotnet test"]);
+    pkg({ scripts: { lint: "eslint ." } });
+    expect(await suggestGate(dir)).toEqual(["npm run lint", "dotnet build", "dotnet test"]);
+  });
+  it("offers nothing when dotnet could not tell which file to build", async () => {
+    file("App.sln", "");
+    file("App.csproj", "");
+    expect(await suggestGate(dir)).toEqual([]);
+  });
+  it("offers nothing for a folder that is missing", async () => {
+    expect(await suggestGate(path.join(dir, "yok"))).toEqual([]);
+  });
 });
 
 describe("parseGateCommands", () => {

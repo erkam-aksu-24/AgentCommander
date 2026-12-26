@@ -23,13 +23,22 @@ const DRAIN_MS = 2000;
 /** package.json scripts offered as checks, cheapest first. */
 const SCRIPTS = ["lint", "typecheck", "build", "test"];
 
-/** Commands to suggest for a project folder; empty when its package.json has none of the usual scripts. */
+const DOTNET_FILE = /\.(slnx?|csproj|fsproj|vbproj)$/i;
+
+/** `dotnet build` without a file name works only when the folder holds exactly one solution or project. */
+async function dotnetCommands(dir: string): Promise<string[]> {
+  const names = await fs.readdir(dir).catch(() => [] as string[]);
+  return names.filter(n => DOTNET_FILE.test(n)).length === 1 ? ["dotnet build", "dotnet test"] : [];
+}
+
+/** Commands to suggest for a project folder: the usual package.json scripts, then the .NET ones; empty when there is neither. */
 export async function suggestGate(dir: string): Promise<string[]> {
   const scripts = (await readPkg(dir))?.scripts ?? {};
   const pm = await detectPm(dir);
-  return SCRIPTS
+  const npm = SCRIPTS
     .filter(n => typeof scripts[n] === "string" && !/no test specified/i.test(scripts[n])) // npm init's placeholder always fails
     .map(n => `${pm} run ${n}`);
+  return [...npm, ...await dotnetCommands(dir)];
 }
 
 /** Checks the panel's input. Blank lines are dropped; null = too many, too long, or not a list of strings. */
