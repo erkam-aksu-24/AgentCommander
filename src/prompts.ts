@@ -98,9 +98,9 @@ export function userNotesBlock(notes: string[]): string {
   return notes.length ? `\n## Instructions from the user (chat; treat as binding, newest last)\n${notes.map(n => `- ${n}`).join("\n")}` : "";
 }
 
-/** Records from earlier work (memory.ts memoryText), already cut to size. */
+/** Records from earlier work (memory.ts memoryText, which picks them to fit; the cut here is only the last guard). */
 export function memoryBlock(records?: string): string {
-  return records?.trim() ? "\n## Memory (from earlier work; it may be out of date: the files, the task text and the user's newest words come first)\n" + records.trim() : "";
+  return records?.trim() ? "\n## Memory (from earlier work; it may be out of date: the files, the task text and the user's newest words come first)\n" + records.trim().slice(0, 4000) : "";
 }
 
 /** Skills the user invoked with /skill-name in the message box: the manager applies them as the coordinator and attaches them to the tasks it creates. */

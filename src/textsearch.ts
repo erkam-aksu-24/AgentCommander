@@ -12,7 +12,7 @@ const STOP = new Set((
 
 /** Lower case, without accents and with one kind of "i". */
 export function foldText(s: string): string {
-  return s.toLowerCase().normalize("NFD").replace(/\p{M}+/gu, "").replace(/ı/g, "i");
+  return s.toLowerCase().normalize("NFD").replace(/\p{M}+/gu, "").replace(/\u0131/g, "i");
 }
 
 /** The distinct word stems of a query, in order, without filler words. */

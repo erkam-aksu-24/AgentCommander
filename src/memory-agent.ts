@@ -4,7 +4,8 @@
  * pinned or corrected are out of its reach. A merge keeps the merged records as history.
  */
 import type { Store } from "./db/api.js";
-import { MEMORY_KINDS, MEMORY_LONG_MAX, MEMORY_TEXT_MAX, addMemory, cut, memoryTextMax, mergeSources, taskOutcome, type RawBatch } from "./memory.js";
+import { MEMORY_KINDS, MEMORY_LONG_MAX, MEMORY_TEXT_MAX, memoryTextMax } from "./memory-config.js";
+import { addMemory, cut, mergeSources, taskOutcome, type RawBatch } from "./memory.js";
 import type { Memory, MemoryKind, MemorySettings, MemorySource } from "./store.js";
 
 const RAW_MAX = 12_000;  // characters of raw records per run: Windows command lines max out near 32K

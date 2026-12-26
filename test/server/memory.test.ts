@@ -123,8 +123,15 @@ describe("memory in prompts", () => {
     const pick = (o = {}) => texts(pickMemories(st, { project: "shop", about: "x", budget: 4000, reader: "manager", ...o }));
     expect(pick()).toEqual(["Yorumlar Türkçe yazılır", "Mağaza projesi", "Depo stok bilgisini her gece günceller", "Ödeme sayfası Stripe kullanır"]);
     expect(pick({ seen: "… Ödeme sayfası Stripe kullanır …" })).not.toContain("Ödeme sayfası Stripe kullanır");
-    expect(pick({ budget: 60 })).toEqual(["Yorumlar Türkçe yazılır"]);
+    expect(pick({ budget: 120 })).toEqual(["Yorumlar Türkçe yazılır"]);
     expect(pick({ project: "ghost" })).toEqual([]);
+  });
+  it("the finished text stays within the budget, headings and quotes included", () => {
+    const { st, add } = filled();
+    for (let i = 0; i < 40; i++) add("decision", `${i} ` + "k".repeat(100), { origin: i % 2 ? "user" : "agent", sources: [{ type: "message", id: 10 + i, quote: "q".repeat(300) }] });
+    const text = memoryText(st, { project: "shop", about: "", budget: 2000, reader: "manager" });
+    expect(text.length).toBeGreaterThan(1500);
+    expect(text.length).toBeLessThanOrEqual(2000);
   });
   it("shows the user's own words next to an agent's reading of them, and keeps records on their own lines", () => {
     const { st, add } = filled();

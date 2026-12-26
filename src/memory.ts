@@ -10,23 +10,14 @@
 import { createHash } from "node:crypto";
 import { memoryKey } from "./chat.js";
 import type { Store } from "./db/api.js";
-import type { Memory, MemoryKind, MemorySettings, MemorySource, Message, Project, Settings, Task } from "./store.js";
+import { MEMORY_LONG_MAX, MEMORY_TEXT_MAX, memorySettings, memoryTextMax } from "./memory-config.js";
+import type { Memory, MemorySource, Message, Project, Task } from "./store.js";
 
-export const MEMORY_KINDS: readonly MemoryKind[] = ["request", "decision", "constraint", "fact", "result", "module", "profile", "summary"];
-/** Records that describe more than one fact may be longer. */
-const LONG_KINDS: readonly MemoryKind[] = ["module", "profile", "summary"];
-export const MEMORY_TEXT_MAX = 600;
-export const MEMORY_LONG_MAX = 3000;
-export const memoryTextMax = (kind: MemoryKind) => (LONG_KINDS.includes(kind) ? MEMORY_LONG_MAX : MEMORY_TEXT_MAX);
 export const MEMORY_TOPIC_MAX = 60;
 /** Per project (and for the records without one). Beyond it the oldest records nobody pinned are dropped, stale ones first. */
 export const MEMORY_MAX = 1000;
 const SOURCES_MAX = 12;
 const QUOTE_MAX = 300;
-
-export const MEMORY_DEFAULTS: MemorySettings = { enabled: true, everyMessages: 10, idleMinutes: 10, minIntervalMinutes: 30 };
-export const MEMORY_LIMITS = { everyMessages: [1, 200], idleMinutes: [1, 1440], minIntervalMinutes: [0, 1440] } as const;
-export const memorySettings = (s: Pick<Settings, "memory">): MemorySettings => ({ ...MEMORY_DEFAULTS, ...s.memory });
 
 /** The project's identity in memory records. Projects added before Project.id existed get theirs from the folder, which is stable too. */
 export const projectId = (p: Pick<Project, "id" | "path">): string => p.id ?? folderId(p.path);
@@ -188,6 +179,8 @@ export interface MemoryQuery {
 }
 
 const FRESH = 12;
+/** Room for the two headings of memoryText. */
+const HEADINGS = 70;
 
 /** The records worth giving to a run, most important first. */
 export function pickMemories(st: Pick<Store, "memories" | "projects">, q: MemoryQuery): Memory[] {
@@ -202,9 +195,9 @@ export function pickMemories(st: Pick<Store, "memories" | "projects">, q: Memory
     ...(q.reader === "manager" ? active.slice(-FRESH).reverse() : [])
   ];
   const out: Memory[] = [], had = new Set<number>();
-  let room = q.budget;
+  let room = q.budget - HEADINGS;
   for (const m of ranked) {
-    const size = m.text.length + (m.topic?.length ?? 0) + 24;
+    const size = memoryLine(m).length + 1;
     if (had.has(m.id) || size > room || q.seen?.includes(m.text.slice(0, 120))) continue;
     had.add(m.id);
     out.push(m);

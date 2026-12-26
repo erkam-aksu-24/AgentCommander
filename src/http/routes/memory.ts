@@ -5,26 +5,18 @@ import { bad, f, json, readJson, type Env } from "../body.js";
 import { act } from "../runtime.js";
 import { read } from "../../db/tx.js";
 import { memoryAgentActive, startMemoryAgent } from "../../dispatcher.js";
-import { MEMORY_KINDS, addMemory, cut, memoryScope, memoryTextMax, pendingRaw } from "../../memory.js";
-import type { Memory, MemoryKind } from "../../store.js";
+import { MEMORY_KINDS, memoryTextMax, type MemoryView } from "../../memory-config.js";
+import { addMemory, cut, memoryScope, pendingRaw } from "../../memory.js";
+import type { MemoryKind } from "../../store.js";
 import { t } from "../../i18n/index.js";
 
 const LIST_MAX = 300;
-
-/** GET /api/memory: one conversation's records, newest first. */
-export interface MemoryView {
-  records: Memory[];
-  /** Active and stale records of this conversation; `records` holds at most the newest 300 of the asked kind. */
-  counts: { active: number; stale: number; pinned: number };
-  /** Raw records nobody has looked at yet. */
-  waiting: number;
-  agentRunning: boolean;
-}
 
 const AddBody = z.object({ project: f.text(60), kind: f.text(20), text: f.text(3000) });
 const ChangeBody = z.object({ id: f.any(), text: f.any(), pinned: f.bool(), stale: f.bool() });
 const DeleteBody = z.object({ id: f.any() });
 const RunBody = z.object({ project: f.text(60) });
+const NoteBody = z.object({ key: f.text(120) });
 
 export const memoryRoutes = new Hono<Env>();
 
@@ -69,7 +61,7 @@ memoryRoutes.post("/api/memory/change", async c => {
     st.memories.update(m.id, {
       ...(text !== undefined && text !== m.text ? { // the user's own wording from now on
         text: cut(text, memoryTextMax(m.kind)), edited: true, origin: "user" as const, updatedAt: now,
-        sources: [...m.sources.map(({ quote: _quote, ...s }) => s).slice(-11), { type: "panel" as const, id: 0, at: now }]
+        sources: [...m.sources.slice(-11).map(({ type, id, at }) => ({ type, id, ...(at ? { at } : {}) })), { type: "panel" as const, id: 0, at: now }]
       } : {}),
       ...(b.pinned !== undefined ? { pinned: b.pinned || undefined } : {}),
       ...(b.stale !== undefined ? { status: b.stale ? "stale" as const : "active" as const, ...(b.stale ? {} : { mergedInto: undefined }) } : {})
@@ -89,4 +81,11 @@ memoryRoutes.post("/api/memory/run", async c => {
   const { project } = await readJson(c, RunBody);
   const r = await startMemoryAgent(project || null);
   return r.ok ? json(c, 200, { ok: true }) : bad(c, r.error);
+});
+
+/** Shared notes (collab_write_note) are listed on the same screen; they come with /api/state. */
+memoryRoutes.post("/api/memory/note/delete", async c => {
+  const { key } = await readJson(c, NoteBody);
+  const ok = await act(st => st.notes.delete(key));
+  return ok ? json(c, 200, { ok: true }) : json(c, 404, { error: "note not found" });
 });
