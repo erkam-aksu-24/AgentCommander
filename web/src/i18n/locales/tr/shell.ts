@@ -1,6 +1,6 @@
 import type { Tree } from "../../core";
 
-/** Messages for the app shell: top dock, sidebar, header, pause bar, right panel, composer, theme, dialogs. */
+/** Messages for the app shell: top dock, project list, agents, header, pause bar, right panel, composer, theme, dialogs. */
 export default {
   skipToContent: "İçeriğe geç",
   connection: { offline: "Sunucuya bağlanılamıyor… Bağlantı gelince otomatik yenilenecek." },
@@ -19,7 +19,7 @@ export default {
   views: {
     board: { label: "Pano", title: "Görev panosu" },
     live: { label: "Canlı", title: "Canlı değişiklikler ve önizleme" },
-    projects: { label: "Projeler", title: "Projeler" },
+    projects: { label: "Proje", title: "Proje" },
     memory: { label: "Hafıza", title: "Hafıza" },
     teams: { label: "Takımlar", title: "Takımlar" },
     team: { label: "Modeller", title: "Modeller ve zorluk seviyeleri" },
@@ -31,24 +31,32 @@ export default {
   pageCount: {
     board: "{count} görev",
     live: "{count} aktif çalışma",
-    projects: "{count} proje",
     teams: "{count} takım",
     skills: "{count} beceri",
   },
   dock: {
-    newProject: "Yeni proje ekle",
     nav: "Ana gezinme",
     permissionTitle: "İzin modu (Ayarlar'dan değiştirilir)",
     settings: "Ayarlar",
   },
-  sidebar: {
-    workspace: "ÇALIŞMA ALANI",
-    allProjects: "Tüm projeler",
-    taskCount: " ({count} görev)",
-    workspaceLabel: "Çalışma alanı",
-    teamStatus: "Takım durumu",
-    teamStatusCap: "TAKIM DURUMU",
-    agentCount: "{count} ajan",
+  projects: {
+    title: "Projeler",
+    all: "Tüm projeler",
+    add: "Yeni proje ekle",
+    toggle: "Proje listesini aç/kapat",
+    menu: "{name} işlemleri",
+    archive: "Arşivle",
+    restore: "Geri al",
+    remove: "Kaldır",
+    archived: "Arşiv ({count})",
+    archivedToast: "{name} arşivlendi",
+    restoredToast: "{name} geri alındı",
+    removeTitle: "Projeyi kaldır",
+    removeMessage: "{name} listeden kaldırılsın mı? Proje tanımı, kurallar, kontrol komutları ve bütçe silinir. Klasör, görevler, sohbet ve hafıza kalır; bekleyen görevler artık başlamaz. Yalnızca gözünüzün önünden kaldırmak için Arşivle'yi seçin.",
+  },
+  agents: {
+    button: "Üst ajan",
+    workers: "{count} işçi çalışıyor",
     manager: "Üst ajan",
     busy: "Meşgul",
     ready: "Hazır",

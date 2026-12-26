@@ -89,7 +89,7 @@ export function QuestionsCard({ id, card, open }: { id: number; card: ChatQuesti
 }
 
 /** A project the manager proposed: nothing is created until the user clicks "Oluştur". */
-export function ProjectProposalCard({ id, card }: { id: number; card: ChatProjectCard }) {
+export function ProjectProposalCard({ id, card, onOpenProject }: { id: number; card: ChatProjectCard; onOpenProject: (name: string) => void }) {
   const { act } = useApp();
   const [busy, setBusy] = useState(false);
 
@@ -107,7 +107,7 @@ export function ProjectProposalCard({ id, card }: { id: number; card: ChatProjec
       {card.status === "created" ? (
         <div className="ccard-acts">
           <span className="ccard-ok">{t("chat.proposal.created")}</span>
-          <button type="button" className="btn sm" onClick={() => { location.hash = "projects"; }}>{t("chat.proposal.goToProjects")}</button>
+          <button type="button" className="btn sm" onClick={() => onOpenProject(card.name)}>{t("chat.proposal.goToProjects")}</button>
           {card.draft ? <span className="hint">{t("chat.proposal.draftHint")}</span> : null}
         </div>
       ) : card.status === "dismissed" ? (

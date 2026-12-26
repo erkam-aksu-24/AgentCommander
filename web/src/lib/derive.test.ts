@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApiState, Project, Run, Task } from "../api/types";
-import { filteredTaskCount, headerMetrics, navCounts, pageCount, pauseHint, runsActive, validProjectFilter, who } from "./derive";
+import { filteredTaskCount, headerMetrics, navCounts, pageCount, pauseHint, projectNames, runsActive, usedUpBudgets, validProjectFilter, visibleTasks, who } from "./derive";
 
 const NOW = Date.now();
 
@@ -46,7 +46,7 @@ describe("derive", () => {
     const s = stateWith({ tasks: [{ id: 1, project: "p1" }, { id: 2 }], projects: { p1: {} }, teams: { t1: {} }, skills: { a: {}, b: {} } });
     expect(pageCount(s, "board", "")).toBe("2 görev");
     expect(pageCount(s, "board", "p1")).toBe("1 görev");
-    expect(pageCount(s, "projects", "")).toBe("1 proje");
+    expect(pageCount(s, "projects", "")).toBeNull();
     expect(pageCount(s, "teams", "")).toBe("1 takım");
     expect(pageCount(s, "skills", "")).toBe("2 beceri");
     expect(pageCount(s, "usage", "")).toBeNull();
@@ -66,6 +66,37 @@ describe("derive", () => {
     });
     expect(filteredTaskCount(s, "")).toBe(3);
     expect(filteredTaskCount(s, "p1")).toBe(1);
+  });
+
+  // "a" is active, "b" archived, "gone" no longer registered; one todo task each.
+  const archive = () => stateWith({
+    projects: { a: {}, b: { archivedAt: "2026-01-01T00:00:00Z" } },
+    tasks: ["a", "b", "gone"].map((project, i) => task("todo", 0, { id: i + 1, project })),
+  });
+
+  it("visibleTasks leaves out tasks of archived projects only", () => {
+    expect(visibleTasks(archive()).map(t => t.project)).toEqual(["a", "gone"]);
+  });
+
+  it("projectNames lists active in stored order and archived newest first", () => {
+    const s = stateWith({ projects: { older: { archivedAt: "2026-01-01T00:00:00Z" }, a: {}, newer: { archivedAt: "2026-02-01T00:00:00Z" }, c: {} } });
+    expect(projectNames(s)).toEqual({ active: ["a", "c"], archived: ["newer", "older"] });
+  });
+
+  it("counts and the project filter leave the archive out", () => {
+    const s = archive();
+    expect(validProjectFilter(s, "b")).toBe("");
+    expect(headerMetrics(s)).toMatchObject({ todo: 2, newLastHour: 2 });
+    expect(navCounts(s).board).toBe("2");
+    expect([filteredTaskCount(s, ""), filteredTaskCount(s, "a"), filteredTaskCount(s, "b")]).toEqual([2, 1, 1]);
+    expect(headerMetrics(stateWith({ projects: s.projects, tasks: [task("review", 0, { project: "b" })] })).review).toBe(0);
+  });
+
+  it("usedUpBudgets leaves out archived projects and keeps the overall budget", () => {
+    const over = (project: string | null, isOver = true) => ({ project, over: isOver });
+    const s = { ...archive(), budgets: [over(null), over("a"), over("b"), over("gone", false)] } as unknown as ApiState;
+    expect(usedUpBudgets(s).map(b => b.project)).toEqual([null, "a"]);
+    expect(usedUpBudgets(archive())).toEqual([]);
   });
 
   it("pauseHint omits the finishing part when nothing runs", () => {

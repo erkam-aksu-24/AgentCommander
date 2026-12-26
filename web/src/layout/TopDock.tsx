@@ -3,22 +3,21 @@ import { usageWarnings, useUsage } from "../api/useUsage";
 import { PERMISSION_LABEL, navCounts } from "../lib/derive";
 import { VIEWS, type ViewId } from "../lib/views";
 import { t } from "../i18n";
+import { AgentsMenu } from "./AgentsMenu";
 
-type Props = { view: ViewId; onView: (v: ViewId) => void; onNewProject: () => void };
+type Props = { view: ViewId; onView: (v: ViewId) => void };
 
 // Badge colours per tab, as in the design: neutral task count, blue live runs, amber usage warnings.
 const BADGE_TONE: Partial<Record<ViewId, string>> = { live: "info", usage: "warn" };
 
-export function TopDock({ view, onView, onNewProject }: Props) {
+export function TopDock({ view, onView }: Props) {
   const { state: s } = useApp();
   const { report } = useUsage(1);
   const counts = s ? navCounts(s, usageWarnings(report)) : {};
   const perm = s?.settings.permission;
   return (
     <header className="dock">
-      <button type="button" className="newproj" onClick={onNewProject}>
-        <img src="/assets/plus-dark.svg" alt="" width={10} height={10} />{t("shell.dock.newProject")}
-      </button>
+      <AgentsMenu />
       <nav className="tabs" aria-label={t("shell.dock.nav")}>
         <div className="tablist">
           {VIEWS.map(v => (

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useApp } from "../../api/AppState";
 import { LEVEL_NAMES } from "../../lib/board";
+import { projectNames } from "../../lib/derive";
 import { t as tr } from "../../i18n";
 
 // The fields live outside the component because the board unmounts on every view switch;
@@ -18,13 +19,13 @@ export function QuickTaskForm({ projFilter }: { projFilter: string }) {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    void act("/api/task", { title, description, level, project: shownProject || projFilter }, { quiet: true });
+    void act("/api/task", { title, description, level, project: picked || projFilter }, { quiet: true });
     set({ title: "", description: "" });
   };
 
-  const projects = state ? Object.keys(state.projects) : [];
-  // A deleted project leaves no matching option; the old UI read the select's value, which is "" then.
-  const shownProject = projects.includes(project) ? project : "";
+  const projects = state ? projectNames(state).active : [];
+  // A deleted or archived project leaves no matching option; the old UI read the select's value, which is "" then.
+  const picked = projects.includes(project) ? project : "";
   return (
     <div className="quick">
       <form onSubmit={submit}>
@@ -41,7 +42,7 @@ export function QuickTaskForm({ projFilter }: { projFilter: string }) {
           </select>
         </label>
         <label className="fld pj"><span>{tr("board.quickForm.projectLabel")}</span>
-          <select className="sel" name="project" value={shownProject} onChange={e => set({ project: e.target.value })}>
+          <select className="sel" name="project" value={picked} onChange={e => set({ project: e.target.value })}>
             <option value="">—</option>
             {projects.map(n => <option key={n} value={n}>{n}</option>)}
           </select>

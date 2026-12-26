@@ -1,4 +1,4 @@
-/** Registers a project folder in state; shared by the Projects tab and the chat project card. */
+/** Registers a project folder in state; shared by the new project dialog and the chat project card. */
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -28,6 +28,7 @@ export async function addProject(
     const taken = new Set(Object.values(store.projects.all()).filter(p => p.name !== name).map(projectId));
     const id = known ? projectId(known) : taken.has(folderId(fullPath)) ? randomUUID().slice(0, 12) : folderId(fullPath);
     const proj: Project = { ...known, id, name, path: fullPath, git, ...defined };
+    delete proj.archivedAt; // adding the name again brings an archived project back
     store.projects.put(name, proj);
     restoreProjectChat(store, proj, lines);
   });

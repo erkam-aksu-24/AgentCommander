@@ -5,6 +5,7 @@ import { COLLAB_DIR, type Message } from "../store.js";
 import { addMessage, chatContext, messagesFor, setChatFrom } from "../chat.js";
 import { read, write } from "../db/tx.js";
 import { memorySettings } from "../memory-config.js";
+import { activeProjects, isArchived, onHold } from "../projects.js";
 import { takeSummaryNotes } from "../memory.js";
 import { getEngine } from "../engines/index.js";
 import { chatPrompt, invokedSkillsBlock, figmaBlock, skillFolderBlock } from "../prompts.js";
@@ -43,7 +44,8 @@ async function maybeStartChatWithSlot(handOff: () => () => void) {
     const humans = new Set(Object.entries(st.agents.all()).filter(([, a]) => a.role === "human").map(([n]) => n));
     const projects = st.projects.all();
     const settings = st.settings.get();
-    const convKeys: (string | null)[] = [null, ...Object.keys(projects)];
+    const active = activeProjects(projects); // an archived conversation is answered once it is restored
+    const convKeys: (string | null)[] = [null, ...Object.keys(active)];
     let best: { proj: string | null; pend: Message[]; newest: number; oldest: number; tries: number } | null = null;
     for (const key of convKeys) {
       const lastReply = st.messages.query({ conversation: key, from: "manager", kind: "chat", last: 1 })[0]?.id ?? 0;
@@ -62,7 +64,8 @@ async function maybeStartChatWithSlot(handOff: () => () => void) {
     const { proj, pend, newest, tries } = best;
     const pendIds = new Set(pend.map(m => m.id));
     const recent = chatContext(st, proj).messages.filter(m => m.id <= newest && !pendIds.has(m.id)).slice(-CHAT_RECENT).map(fmtCap(CHAT_RECENT_CHARS));
-    const allTeams = st.teams.all();
+    // the general conversation is told nothing about archived projects
+    const allTeams = Object.fromEntries(Object.entries(st.teams.all()).filter(([, t]) => !isArchived(projects, t.project)));
     const skills = st.skills.all();
     return {
       proj,
@@ -71,8 +74,8 @@ async function maybeStartChatWithSlot(handOff: () => () => void) {
       tries,
       recent,
       settings,
-      projects,
-      tasks: proj ? st.tasks.list({ project: proj }) : st.tasks.list(),
+      projects: active,
+      tasks: proj ? st.tasks.list({ project: proj }) : st.tasks.list().filter(t => !isArchived(projects, t.project)),
       teams: proj ? Object.fromEntries(Object.entries(allTeams).filter(([, t]) => !t.project || t.project === proj)) : allTeams,
       skills,
       memory: managerMemory(st, proj, pend.map(m => m.text).join("\n"), [...pend.map(m => m.text), ...recent].join("\n"))
@@ -94,7 +97,9 @@ async function maybeStartChatWithSlot(handOff: () => () => void) {
     cwd = projs.length === 1 ? projs[0]!.path : COLLAB_DIR;
     dirs = [...new Set([...projs.map(p => p.path), path.join(COLLAB_DIR, "worktrees")])].filter(d => d !== cwd);
   }
-  const run = await write("manager", "manager", st => insertManagerRun(st, { kind: "chat", project: proj, workdir: cwd }));
+  // archiving or removing the project may land between the read above and this insert
+  const run = await write("manager", "manager", st => onHold(st.projects.all(), proj) ? null : insertManagerRun(st, { kind: "chat", project: proj, workdir: cwd }));
+  if (!run) { chatAttempts.set(newest, tries); return; }
   // the user gets the same reply as for a run that could not start (chatReplyText), instead of a record left "running"
   const prompt = await buildOrFail(run.id, async () => {
     // a message that starts with /<skill-name> invokes that library skill: its text goes into this run's prompt (within a budget)

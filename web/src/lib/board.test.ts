@@ -123,6 +123,25 @@ describe("board", () => {
     expect(cardState(s, task({ status: "review" })).label).toBe("Onay bekliyor");
   });
 
+  it("tasksFor treats an archived filter as all and leaves archived tasks out", () => {
+    const s = stateWith({
+      projects: { a: {}, b: { archivedAt: "2026-01-01T00:00:00Z" } },
+      tasks: ["a", "b", "gone"].map((project, i) => task({ id: i + 1, project })),
+    });
+    expect(tasksFor(s, "b").map(t => t.project)).toEqual(["a", "gone"]);
+    expect(tasksFor(s, "").map(t => t.project)).toEqual(["a", "gone"]);
+  });
+
+  it("cardMeta says a waiting task of a removed project will not start", () => {
+    const s = stateWith({ projects: { a: {} } });
+    const note = "Projesi listede yok, başlamaz";
+    expect(cardMeta(s, task({ project: "gone" }), "")).toContain(note);
+    expect(cardMeta(s, task({ project: "constructor" }), "")).toContain(note);
+    expect(cardMeta(s, task({ project: "a" }), "")).not.toContain(note);
+    expect(cardMeta(s, task({}), "")).not.toContain(note);
+    expect(cardMeta(s, task({ project: "gone", status: "done" }), "")).not.toContain(note);
+  });
+
   it("cardMeta names the project only when all projects are shown", () => {
     const s = stateWith({ projects: { p: {} } });
     expect(cardMeta(s, task({ project: "p", priority: "high" }), "")).toEqual(["Öncelik: Yüksek", "Proje: p"]);

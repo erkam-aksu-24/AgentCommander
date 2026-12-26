@@ -10,7 +10,7 @@ export default {
   movedNote: "Panoda taşındı: {status}",
   levelChangedNote: "Seviye/model değiştirildi; çalışma durduruldu, yeni ayarla yeniden başlatılıyor.",
   notRunningToast: "Bu görev şu an çalışmıyor",
-  emptyTodo: "Henüz görev yok. Hızlı görev ekleyin ya da Projeler sekmesinden bir proje planlatın.",
+  emptyTodo: "Henüz görev yok. Hızlı görev ekleyin ya da Proje sekmesinden bir proje planlatın.",
   errors: {
     depNotFound: "Görev bulunamadı. Listeden seçin.",
     depSelf: "Bir görev kendine bağlı olamaz.",
@@ -46,6 +46,7 @@ export default {
     priority: "Öncelik: {value}",
     team: "Takım: {name}",
     project: "Proje: {name}",
+    projectRemoved: "Projesi listede yok, başlamaz",
     dependency: "Bağımlılık: {codes} bitince başlar",
     teamWaiting: "Takım bekliyor: {names}",
     skills: "Beceri: {count}",

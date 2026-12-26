@@ -10,7 +10,7 @@ import { t } from "../i18n";
 const Body = ({ text }: { text: string }): ReactNode =>
   splitCode(text).map((p, i) => (p.code ? <code key={i}>{p.text}</code> : p.text));
 
-export function RightPanel({ projFilter }: { projFilter: string }) {
+export function RightPanel({ projFilter, onOpenProject }: { projFilter: string; onOpenProject: (name: string) => void }) {
   const { state: s } = useApp();
   const feedRef = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
@@ -48,7 +48,7 @@ export function RightPanel({ projFilter }: { projFilter: string }) {
                 <span className="to">{"→ " + (m.to === s.me ? s.displayName : m.to)}</span>
               </div>
               {m.card?.type === "questions" ? <QuestionsCard id={m.id} card={m.card} open={questionsOpen(messages, i, s.me)} />
-                : m.card?.type === "project" ? <ProjectProposalCard id={m.id} card={m.card} />
+                : m.card?.type === "project" ? <ProjectProposalCard id={m.id} card={m.card} onOpenProject={onOpenProject} />
                 : <div className="b"><Body text={m.text} /></div>}
             </div>
           );

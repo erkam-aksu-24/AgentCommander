@@ -7,6 +7,7 @@ import { abandonTaskRuns } from "../../dispatcher.js";
 import { knownModels, parseQualified, validModel } from "../../models.js";
 import { MAX_SKILLS_PER_TASK } from "../../skills.js";
 import { read } from "../../db/tx.js";
+import { isArchived } from "../../projects.js";
 import { t } from "../../i18n/index.js";
 
 const TaskBody = z.object({
@@ -53,9 +54,12 @@ tasksRoutes.post("/api/task", async c => {
     const q = parseQualified(model);
     if (!q || !validModel(q.engine, q.model, await knownModels())) return bad(c, t("http.unknownModel", { model }));
   }
-  const id = await act(st => {
+  const r = await act(st => {
+    const projects = st.projects.all(); // checked here: the project cannot change before the insert
+    if (project && !Object.hasOwn(projects, project)) return { error: t("http.unknownProject", { name: project }) };
+    if (isArchived(projects, project)) return { error: t("http.projectArchived", { name: project! }) };
     const now = new Date().toISOString();
-    return st.tasks.insert({
+    return { id: st.tasks.insert({
       title: b.title,
       description: b.description,
       status: "todo" as TaskStatus,
@@ -69,9 +73,10 @@ tasksRoutes.post("/api/task", async c => {
       ...(level ? { level } : {}),
       ...(model ? { model } : {}),
       ...(teamIn ? { team: teamIn } : {})
-    }).id;
+    }).id };
   });
-  return json(c, 200, { ok: true, id });
+  if ("error" in r) return bad(c, r.error!);
+  return json(c, 200, { ok: true, id: r.id });
 });
 
 // Registered before /:id so /api/task/delete is matched explicitly first.

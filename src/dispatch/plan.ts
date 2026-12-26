@@ -4,6 +4,7 @@ import path from "node:path";
 import { COLLAB_DIR, type Project } from "../store.js";
 import { APP_DIR, addMessage } from "../chat.js";
 import { read, write } from "../db/tx.js";
+import { isArchived } from "../projects.js";
 import { planPrompt } from "../prompts.js";
 import { loadSkillsForManager } from "../skills.js";
 import { failUnstartedRun, humanNotes, insertManagerRun, managerMemory, prepErrorText } from "./common.js";
@@ -35,8 +36,10 @@ export function startPlan(projectName: string): Promise<{ ok: boolean; error?: s
 }
 
 async function planWithSlot(projectName: string, handOff: () => () => void): Promise<{ ok: boolean; error?: string }> {
+  const archived = () => ({ ok: false, error: t("http.projectArchived", { name: projectName }) });
   const s0 = await read(st => {
     const settings = st.settings.get();
+    if (isArchived(st.projects.all(), projectName)) return { paused: false as const, archived: true as const };
     if (settings.paused) return { paused: true as const };
     const project = st.projects.get(projectName);
     if (!project) return { paused: false as const, project: undefined };
@@ -53,6 +56,7 @@ async function planWithSlot(projectName: string, handOff: () => () => void): Pro
       skills
     };
   });
+  if ("archived" in s0) return archived();
   if (s0.paused) return { ok: false, error: t("dispatch.plan.paused") };
   const project = s0.project;
   if (!project) return { ok: false, error: t("dispatch.plan.projectNotFound") };
@@ -62,11 +66,13 @@ async function planWithSlot(projectName: string, handOff: () => () => void): Pro
   const run = await write("manager", "manager", st => {
     const p = st.projects.get(projectName);
     if (!p) return null;
+    if (p.archivedAt) return "archived" as const;
     p.planStatus = "planning"; delete p.planNote;
     st.projects.put(projectName, p);
     return insertManagerRun(st, { kind: "plan", project: projectName, workdir: project.path });
   });
   if (!run) return { ok: false, error: t("dispatch.plan.projectNotFound") };
+  if (run === "archived") return archived();
   let prompt: string;
   try {
     const planSkills = await loadSkillsForManager(s0);

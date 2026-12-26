@@ -1,6 +1,7 @@
 import type { ApiState, EngineView, Run, Settings } from "../api/types";
 import type { ModelOption } from "../api/useModels";
 import { MODEL_ID_RE, quotaKey } from "../../../src/engines/types";
+import { visibleTasks } from "./derive";
 import { t } from "../i18n";
 
 const EFFORT_LABEL: Record<string, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "XHigh", max: "Max" };
@@ -153,7 +154,7 @@ export const LEVEL_DESCRIPTIONS: Record<number, string> = {
 };
 
 export function levelUsage(s: ApiState, level: number): { open: number; total: number; skills: number } {
-  const ts = s.tasks.filter(t => (t.level || 3) === level);
+  const ts = visibleTasks(s).filter(t => (t.level || 3) === level);
   return {
     open: ts.filter(t => t.status !== "done").length,
     total: ts.length,

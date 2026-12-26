@@ -12,7 +12,7 @@ export default {
     title: "Proje önerisi: {name}",
     brief: "Özet",
     created: "Oluşturuldu",
-    goToProjects: "Projelere git",
+    goToProjects: "Projeyi aç",
     draftHint: "Taslağı projede \"Konuşmaya dön\" ile inceleyip uygula.",
     dismissed: "Vazgeçildi.",
     summary: "Klasör ve proje kaydı",

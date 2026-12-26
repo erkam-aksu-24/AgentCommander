@@ -13,7 +13,6 @@
 .proj .hint.pre{margin-top:6px;white-space:pre-wrap}
 .proj .sec.after{margin-top:12px}
 .proj textarea.conv{min-height:56px}
-.projlist{display:flex;flex-direction:column;gap:14px}
 .hist i{height:calc(var(--v) * 1px)}
 .hist .h-1 i{background:var(--grn)}.hist .h-1.zero i{background:color-mix(in srgb,var(--grn) 27%,transparent)}
 .hist .h-2 i{background:var(--sky)}.hist .h-2.zero i{background:color-mix(in srgb,var(--sky) 27%,transparent)}
@@ -21,15 +20,7 @@
 .hist .h-4 i{background:var(--vio)}.hist .h-4.zero i{background:color-mix(in srgb,var(--vio) 27%,transparent)}
 .hist .h-5 i{background:var(--amb)}.hist .h-5.zero i{background:color-mix(in srgb,var(--amb) 27%,transparent)}
 .hist .h-6 i{background:var(--rose)}.hist .h-6.zero i{background:color-mix(in srgb,var(--rose) 27%,transparent)}
-.projform{align-items:flex-end}.projform .name{flex:0 1 240px}.projform .grow{flex:1 1 260px}.projform .inp{width:100%}
-.newproj-box .boxh{padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:12px}
-.projgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px}
-.psum{background:var(--card);border:1px solid var(--line);border-radius:var(--r-card);padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
-.psum.on{border-color:var(--ind2)}
-.psh{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
-.pst{min-width:0}.pst h3{margin:0;font:600 15px/20px var(--sans);color:var(--fg)}
-.pst .path{font:400 12px/16px var(--sans);color:var(--mut2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.psf{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--line)}.psf .psel{margin-left:auto}
-.psel[aria-pressed="true"]{border-color:var(--ind2);color:var(--ind2)}
+.projform{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}.projform .name{flex:0 1 240px}.projform .grow{flex:1 1 260px}.projform .inp{width:100%}.projform .rvn{flex:1 0 100%}
+.proj .ph>div{min-width:0}.proj .ph h3{overflow-wrap:anywhere}
 .proj textarea.gatecmd{margin-top:6px;font:400 12px/18px var(--mono)}
 .proj .gaterisk{color:var(--amb)}

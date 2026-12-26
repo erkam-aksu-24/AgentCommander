@@ -1,27 +1,34 @@
-import { useState, type Ref } from "react";
+import { useEffect, useState, type Ref } from "react";
+import { isArchived } from "../../../src/projects";
 import { useApp } from "../api/AppState";
 import { Dialog } from "../components/Dialog";
 import { useToast } from "../components/Toast";
 import { openQuestionCount } from "../lib/cards";
-import { headerMetrics, pageCount, runsActive } from "../lib/derive";
+import { headerMetrics, pageCount, runsActive, validProjectFilter } from "../lib/derive";
 import { SETTINGS_VIEW, VIEWS, type ViewId } from "../lib/views";
 import { t } from "../i18n";
 import { pct } from "../lib/format";
 
-type Props = { view: ViewId; projFilter: string; rightOpen: boolean; onToggleRight: () => void; slotRef: Ref<HTMLDivElement> };
+type Props = {
+  view: ViewId; projFilter: string; onProjFilter: (f: string) => void; leftOpen: boolean; onToggleLeft: () => void;
+  rightOpen: boolean; onToggleRight: () => void; slotRef: Ref<HTMLDivElement>;
+};
 
 // The design leaves the metrics out where the row needs room for the view's own buttons.
 const NO_METRICS: ViewId[] = ["memory", "skills", "usage", "settings"];
 
-export function Header({ view, projFilter, rightOpen, onToggleRight, slotRef }: Props) {
+export function Header({ view, projFilter, onProjFilter, leftOpen, onToggleLeft, rightOpen, onToggleRight, slotRef }: Props) {
   const { state: s, act } = useApp();
   const toast = useToast();
   const [dlg, setDlg] = useState(false);
+  // A project that was removed or archived is no longer a choice. Not before the state is here: the remembered one would be lost.
+  const filter = s ? validProjectFilter(s, projFilter) : projFilter;
+  useEffect(() => { if (filter !== projFilter) onProjFilter(filter); }, [filter, projFilter, onProjFilter]);
   const m = s ? headerMetrics(s) : null;
   const paused = !!s && s.settings.paused;
   const active = s ? runsActive(s).length : 0;
   const count = s ? pageCount(s, view, projFilter) : null;
-  const questions = s ? openQuestionCount(s.messages, s.me) : 0;
+  const questions = s ? openQuestionCount(s.messages.filter(m => !isArchived(s.projects, m.project)), s.me) : 0;
 
   const pause = async (mode: "finish" | "now", msg: string) => {
     setDlg(false);
@@ -39,6 +46,10 @@ export function Header({ view, projFilter, rightOpen, onToggleRight, slotRef }: 
 
   return (
     <div className="hdr">
+      <button type="button" id="projects-toggle" className="btn projbtn" title={t("shell.projects.toggle")} aria-expanded={leftOpen} aria-controls="projects-panel" onClick={onToggleLeft}>
+        <span title={filter || undefined}>{filter || t("shell.projects.all")}</span>
+        <img src="/assets/chevron-down-form.svg" alt="" width={16} height={16} />
+      </button>
       <div className="ttl">
         <h2>{[...VIEWS, SETTINGS_VIEW].find(v => v.id === view)?.title}</h2>
         {count ? <span className="cnt">{count}</span> : null}

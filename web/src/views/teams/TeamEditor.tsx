@@ -1,7 +1,7 @@
 import { useState } from "react";
+import { isArchived } from "../../../../src/projects";
 import { useApp } from "../../api/AppState";
 import type { Team } from "../../api/types";
-import { validProjectFilter } from "../../lib/derive";
 import { profileList } from "../../lib/profiles";
 import { teamSaveBody, type TeamForm } from "../../lib/teams";
 import { t } from "../../i18n";
@@ -18,15 +18,16 @@ export function TeamEditor({ team, onDone }: { team: Team | null; onDone: () => 
   const [form, setForm] = useState((): TeamForm => {
     const src = team ?? EMPTY;
     return {
-      // A deleted project has no <option>; start from "" like the old UI.
-      name: src.name, description: src.description ?? "", project: state ? validProjectFilter(state, src.project ?? "") : "", instructions: src.instructions ?? "", profile: src.profile ?? "",
+      // A deleted project has no <option>; start from "" like the old UI. An archived one stays, so saving keeps it.
+      name: src.name, description: src.description ?? "", project: src.project && state && Object.hasOwn(state.projects, src.project) ? src.project : "", instructions: src.instructions ?? "", profile: src.profile ?? "",
       skills: [...src.skills], startAfter: [...src.startAfter], talksTo: [...src.talksTo], ownsApi: !!src.ownsApi,
     };
   });
   const isNew = !team;
   const set = (patch: Partial<typeof form>) => setForm(f => ({ ...f, ...patch }));
 
-  const projects = Object.keys(state?.projects ?? {});
+  // Active projects, plus an archived one only when this team already has it.
+  const projects = Object.keys(state?.projects ?? {}).filter(n => !isArchived(state!.projects, n) || n === team?.project || n === form.project);
   const others = Object.keys(state?.teams ?? {}).filter(n => n !== team?.name).sort();
 
   async function save() {

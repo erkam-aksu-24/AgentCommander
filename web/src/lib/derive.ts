@@ -1,4 +1,5 @@
-import type { ApiState, Run } from "../api/types";
+import { isArchived, onHold } from "../../../src/projects";
+import type { ApiState, Run, Task } from "../api/types";
 import type { ViewId } from "./views";
 import { t } from "../i18n";
 
@@ -11,12 +12,28 @@ export const agentRuns = (active: Run[]): { manager: Run | undefined; memory: Ru
   workers: active.filter(r => r.kind === "worker"),
 });
 
-export function headerMetrics(s: ApiState): { todo: number; newLastHour: number; busy: number; review: number; locks: number } {
+/** Tasks the panel shows: those of archived projects are left out. */
+export const visibleTasks = (s: ApiState): Task[] => s.tasks.filter(t => !isArchived(s.projects, t.project));
+
+/** Used-up budgets to warn about: nothing starts in an archived project anyway. */
+export const usedUpBudgets = (s: ApiState) => (s.budgets ?? []).filter(b => b.over && !isArchived(s.projects, b.project));
+
+/** Names for the project list: active in stored order, archived newest first. */
+export const projectNames = (s: ApiState): { active: string[]; archived: string[] } => {
+  const names = Object.keys(s.projects);
   return {
-    todo: s.tasks.filter(t => t.status === "todo").length,
-    newLastHour: s.tasks.filter(t => s.now - Date.parse(t.createdAt) < 3_600_000).length,
+    active: names.filter(n => !isArchived(s.projects, n)),
+    archived: names.filter(n => isArchived(s.projects, n)).sort((a, b) => s.projects[b]!.archivedAt!.localeCompare(s.projects[a]!.archivedAt!)),
+  };
+};
+
+export function headerMetrics(s: ApiState): { todo: number; newLastHour: number; busy: number; review: number; locks: number } {
+  const tasks = visibleTasks(s);
+  return {
+    todo: tasks.filter(t => t.status === "todo").length,
+    newLastHour: tasks.filter(t => s.now - Date.parse(t.createdAt) < 3_600_000).length,
     busy: runsActive(s).filter(r => r.kind === "worker").length,
-    review: s.tasks.filter(t => t.status === "review").length,
+    review: tasks.filter(t => t.status === "review").length,
     locks: Object.keys(s.locks).length,
   };
 }
@@ -24,7 +41,7 @@ export function headerMetrics(s: ApiState): { todo: number; newLastHour: number;
 /** Badge text per top-dock tab; tabs without a badge are left out. `usageWarnings` = engines not "ok" today. */
 export function navCounts(s: ApiState, usageWarnings = 0): Partial<Record<ViewId, string>> {
   const out: Partial<Record<ViewId, string>> = {};
-  const open = s.tasks.filter(t => t.status !== "done").length;
+  const open = visibleTasks(s).filter(t => t.status !== "done").length;
   const live = runsActive(s).filter(r => r.kind === "worker").length;
   if (open) out.board = String(open);
   if (live) out.live = String(live);
@@ -37,7 +54,6 @@ export function pageCount(s: ApiState, view: ViewId, projFilter: string): string
   switch (view) {
     case "board": return t("shell.pageCount.board", { count: filteredTaskCount(s, validProjectFilter(s, projFilter)) });
     case "live": return t("shell.pageCount.live", { count: runsActive(s).filter(r => r.kind === "worker").length });
-    case "projects": return t("shell.pageCount.projects", { count: Object.keys(s.projects).length });
     case "teams": return t("shell.pageCount.teams", { count: Object.keys(s.teams).length });
     case "skills": return t("shell.pageCount.skills", { count: Object.keys(s.skills).length });
     default: return null;
@@ -48,10 +64,12 @@ export const PERMISSION_LABEL: Record<ApiState["settings"]["permission"], string
   edits: t("shell.permission.edits"), sandbox: t("shell.permission.sandbox"), full: t("shell.permission.full"),
 };
 
-export const validProjectFilter = (s: ApiState, f: string): string => (f && Object.hasOwn(s.projects, f) ? f : "");
+/** "" for a name that is not on the active list (deleted or archived). */
+export const validProjectFilter = (s: ApiState, f: string): string => (f && !onHold(s.projects, f) ? f : "");
 
+/** A named project counts its own tasks, archived or not. */
 export const filteredTaskCount = (s: ApiState, f: string): number =>
-  f ? s.tasks.filter(t => t.project === f).length : s.tasks.length;
+  f ? s.tasks.filter(t => t.project === f).length : visibleTasks(s).length;
 
 /** Second line of the pause bar; the "finishing" part is left out when nothing runs. */
 export const pauseHint = (todo: number, active: number): string =>

@@ -11,12 +11,9 @@ export default {
     newTitle: "Yeni proje oluştur",
     defineByChat: "Konuşarak tanımla",
     defineByChatTitle: "Üst ajanla sohbette fikrinizi anlatın; klasörü ve proje kaydını o önerir",
-    empty: "Henüz proje yok. Yukarıdan bir klasör ekleyin.",
-  },
-  summary: {
-    noTasks: "Henüz görev yok",
-    detailsOpen: "Ayrıntılar açık",
-    openDetails: "Ayrıntıları aç",
+    empty: "Henüz proje yok.",
+    pick: "Soldaki listeden bir proje seçin.",
+    openList: "Proje listesini aç",
   },
   newForm: {
     nameLabel: "Proje adı",
@@ -28,9 +25,6 @@ export default {
     submit: "Proje oluştur",
   },
   card: {
-    remove: "Kaldır",
-    removeTitle: "Projeyi kaldır",
-    removeMessage: "{name} listeden kaldırılsın mı? (klasör silinmez)",
     backToChat: "Konuşmaya dön",
     defineByChat: "Konuşarak tanımla",
     wantTitle: "1 · Ne istiyorsunuz?",

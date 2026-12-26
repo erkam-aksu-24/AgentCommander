@@ -21,6 +21,7 @@ export default {
     all: "All projects",
     noProject: "Runs without a project",
     removed: "{name} (removed)",
+    archived: "{name} (archived)",
     daily: "Daily budget",
     usd: "Daily budget ($)",
     tokens: "Daily budget (tokens)",

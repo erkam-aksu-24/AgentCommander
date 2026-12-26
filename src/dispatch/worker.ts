@@ -10,6 +10,7 @@ import path from "node:path";
 import { COLLAB_DIR, type RunGate, type State, type Task } from "../store.js";
 import { addMessage } from "../chat.js";
 import { budgetStates, overBudget } from "../budget.js";
+import { onHold } from "../projects.js";
 import { read, write } from "../db/tx.js";
 import { knownModels, type Route } from "../models.js";
 import { workerMemory } from "../memory.js";
@@ -284,9 +285,12 @@ export async function startWorkers(slots: number) {
         }
       }
       const view = { tasks, teams: st.teams.all() };
+      const projects = st.projects.all();
+      // team order ignores held work (it may never finish); dependsOn keeps seeing it as unfinished
+      const teamView = { ...view, tasks: tasks.filter(x => !onHold(projects, x.project)) };
       const budgets = budgetStates(st);
       const pick = tasks
-        .filter(t => t.status === "todo" && !overBudget(budgets, t.project) && !t.needsApproval && depsDone(view, t) && teamWaiting(view, t).length === 0)
+        .filter(t => t.status === "todo" && !onHold(projects, t.project) && !overBudget(budgets, t.project) && !t.needsApproval && depsDone(view, t) && teamWaiting(teamView, t).length === 0)
         .sort((a, b) => (PRIORITY_RANK[a.priority ?? "medium"]! - PRIORITY_RANK[b.priority ?? "medium"]!) || a.id - b.id)[0];
       if (!pick) return null;
       const route = routeTask(pick, st.settings.get(), known, Date.now(), view.teams);

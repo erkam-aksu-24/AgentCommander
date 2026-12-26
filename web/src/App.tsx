@@ -4,8 +4,9 @@ import { Loading } from "./components/Loading";
 import { Header } from "./layout/Header";
 import { PauseBar } from "./layout/PauseBar";
 import { PageActionsSlot } from "./layout/PageActions";
+import { NewProjectDialog } from "./layout/NewProjectDialog";
+import { ProjectPanel } from "./layout/ProjectPanel";
 import { RightPanel } from "./layout/RightPanel";
-import { Sidebar } from "./layout/Sidebar";
 import { TopDock } from "./layout/TopDock";
 import { parseViewHash, type ViewId } from "./lib/views";
 import { t } from "./i18n";
@@ -21,17 +22,27 @@ const LiveView = lazy(() => import("./views/live/LiveView").then(m => ({ default
 const SettingsView = lazy(() => import("./views/settings/SettingsView").then(m => ({ default: m.SettingsView })));
 const UsageView = lazy(() => import("./views/usage/UsageView").then(m => ({ default: m.UsageView })));
 
-function initialRightOpen(): boolean {
-  try {
-    const v = localStorage.getItem("rightOpen");
-    if (v !== null) return v === "1";
-  } catch { /* storage unavailable: use the width default */ }
-  return window.innerWidth >= 1500;
+function stored(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
 }
+
+function store(key: string, value: string): void {
+  try { localStorage.setItem(key, value); } catch { /* storage unavailable: not remembered */ }
+}
+
+function initialRightOpen(): boolean {
+  const v = stored("rightOpen");
+  return v !== null ? v === "1" : window.innerWidth >= 1500;
+}
+
+// Twice: the change that was just made has to be on screen first.
+const focusSoon = (selector: string) => requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus()));
 
 export function App() {
   const [view, setView] = useState<ViewId>(() => parseViewHash(location.hash) ?? "board");
-  const [projFilter, setProjFilter] = useState("");
+  const [projFilter, setProjFilter] = useState(() => stored("project") ?? "");
+  const [leftOpen, setLeftOpen] = useState(() => stored("leftOpen") !== "0");
+  const [adding, setAdding] = useState(false);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const [rightOpen, setRightOpen] = useState(initialRightOpen);
 
@@ -41,22 +52,34 @@ export function App() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
+  useEffect(() => store("project", projFilter), [projFilter]);
+  useEffect(() => store("leftOpen", leftOpen ? "1" : "0"), [leftOpen]);
+
   const toggleRight = () => {
     const next = !rightOpen;
     setRightOpen(next);
-    try { localStorage.setItem("rightOpen", next ? "1" : "0"); } catch { /* ignore */ }
+    store("rightOpen", next ? "1" : "0");
   };
 
-  // "Konuşarak tanımla" on the projects view: open the message panel and put the cursor in the composer.
+  // A pick closes the list. The picked row is gone then, so the focus moves to the button that names the project.
+  const pick = (name: string) => {
+    setProjFilter(name);
+    setLeftOpen(false);
+    if (leftOpen) focusSoon("#projects-toggle");
+  };
+  const openProject = (name: string) => { pick(name); location.hash = "projects"; };
+  const openList = () => { setLeftOpen(true); focusSoon("#projects-panel button"); };
+
+  // "Konuşarak tanımla" in the new project dialog: open the message panel and put the cursor in the composer.
   const openChat = () => {
     if (!rightOpen) toggleRight();
-    requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".compose textarea")?.focus()));
+    focusSoon(".compose textarea");
   };
 
   // Record<ViewId, ...>: adding a ViewId without a screen fails the build.
   const screens: Record<ViewId, ReactNode> = {
     board: <BoardView projFilter={projFilter} />,
-    projects: <ProjectsView projFilter={projFilter} onShowOnBoard={n => { setProjFilter(n); location.hash = "board"; }} onOpenChat={openChat} />,
+    projects: <ProjectsView projFilter={projFilter} onShowOnBoard={() => { location.hash = "board"; }} onOpenList={openList} onNew={() => setAdding(true)} />,
     memory: <MemoryView projFilter={projFilter} />,
     teams: <TeamsView />,
     team: <ModelsView />,
@@ -66,26 +89,22 @@ export function App() {
     settings: <SettingsView />,
   };
 
-  // "Yeni proje ekle" opens the projects view and puts the cursor in the new project form.
-  const newProject = () => {
-    location.hash = "projects";
-    requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById("newProjectName")?.focus()));
-  };
-
   return (
     <div className="shell">
       <a className="skip" href="#main" onClick={e => { e.preventDefault(); document.getElementById("main")?.focus(); }}>{t("shell.skipToContent")}</a>
-      <TopDock view={view} onView={id => { location.hash = id; }} onNewProject={newProject} />
+      <TopDock view={view} onView={id => { location.hash = id; }} />
       <ConnectionBanner />
-      <div className={"app" + (rightOpen ? "" : " noright")}>
-        <Sidebar projFilter={projFilter} onProjFilter={setProjFilter} />
+      <div className={"app" + (leftOpen ? "" : " noleft") + (rightOpen ? "" : " noright")}>
+        {leftOpen && <ProjectPanel projFilter={projFilter} onPick={pick} onNew={() => setAdding(true)} />}
         <main className="center" id="main" tabIndex={-1}>
-          <Header view={view} projFilter={projFilter} rightOpen={rightOpen} onToggleRight={toggleRight} slotRef={setSlot} />
+          <Header view={view} projFilter={projFilter} onProjFilter={setProjFilter} leftOpen={leftOpen} onToggleLeft={() => setLeftOpen(o => !o)}
+            rightOpen={rightOpen} onToggleRight={toggleRight} slotRef={setSlot} />
           <PauseBar />
           <PageActionsSlot value={slot}><Suspense fallback={<Loading />}>{screens[view]}</Suspense></PageActionsSlot>
         </main>
-        <RightPanel projFilter={projFilter} />
+        <RightPanel projFilter={projFilter} onOpenProject={openProject} />
       </div>
+      <NewProjectDialog open={adding} onClose={() => setAdding(false)} onAdded={openProject} onOpenChat={openChat} />
     </div>
   );
 }

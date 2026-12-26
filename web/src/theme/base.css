@@ -28,7 +28,6 @@ dialog .meta{font:400 12px/16.5px var(--sans);color:var(--mut)}dialog .meta b{co
 dialog .acts{flex-wrap:wrap;margin-top:12px;align-items:center}dialog .acts .btn{height:28px;padding:0 10px;font-size:12px}
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--card2);border:1px solid var(--line3);border-radius:var(--pill);padding:8px 14px;font:500 13px/18px var(--sans);color:var(--fg);box-shadow:var(--sh-toast);z-index:50;opacity:0;pointer-events:none;transition:opacity .2s}.toast.show{opacity:1}
 /* jury-fix: visible focus, 24px+ icon target, press feedback, skip link */
-.pickbtn:focus-within{outline:2px solid var(--ind2);outline-offset:2px}
 .gear{min-width:28px;min-height:28px;display:inline-flex;align-items:center;justify-content:center}
 .btn:focus-visible,.gear:focus-visible,.acts .btn:focus-visible,.tab:focus-visible,.seg button:focus-visible,.lnk:focus-visible{outline:2px solid var(--ind2);outline-offset:2px}
 .skip{position:absolute;left:8px;top:-48px;z-index:100;background:var(--btn);color:var(--on-pri);padding:8px 12px;border-radius:4px;font:500 13px/18px var(--sans);text-decoration:none}
@@ -74,7 +73,7 @@ button.bd.rm{border:0;cursor:pointer}button.bd.rm:hover{filter:brightness(1.25)}
 .connbar{display:none;flex:none;align-items:center;gap:8px;padding:6px 16px;background:var(--warn-bg);color:var(--warn-fg);border-bottom:1px solid var(--line);font:500 13px/18px var(--sans)}
 .connbar.show{display:flex}
 .loading{display:flex;align-items:center;gap:8px;padding:24px 16px;color:var(--mut2);font:400 13px/18px var(--sans)}
-dialog.small{width:min(440px,92vw)}.cdlg-msg{margin:6px 0 4px;color:var(--fg2);white-space:pre-wrap}
+dialog.small{width:min(440px,92vw)}.cdlg-msg{margin:6px 0 4px;color:var(--fg2);white-space:pre-wrap;overflow-wrap:anywhere}
 dialog.small .acts{justify-content:flex-end}
 .toast.error{background:var(--bad-bg);color:var(--bad-fg);border-color:var(--rose);max-width:min(560px,92vw)}
 .toast.warn{background:var(--warn-bg);color:var(--warn-fg);max-width:min(560px,92vw)}
@@ -83,4 +82,3 @@ dialog.small .acts{justify-content:flex-end}
 /* icons drawn for the dark palette get a CSS filter (tokens.css) so they stay visible on the light theme */
 img[src$="/chat.svg"],img[src$="/pause.svg"],img[src$="/sync.svg"],img[src$="/undo.svg"]{filter:var(--ico-soft)}
 img[src$="/check.svg"],img[src$="/play.svg"],img[src$="/info.svg"],img[src$="/lock-file.svg"]{filter:var(--ico-acc)}
-img[src$="/plus-dark.svg"]{filter:var(--ico-inv)}

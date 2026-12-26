@@ -21,6 +21,7 @@ import { readSkillContent, MAX_SKILLS_PER_TASK } from "./skills.js";
 import { addMessage, inboxFor, projectForSender, unreadFor } from "./chat.js";
 import { cardText, projectCard, questionsCard } from "./chatcards.js";
 import { memoryScope } from "./memory.js";
+import { activeProjects, isArchived, onHold } from "./projects.js";
 import type { Store } from "./db/api.js";
 import { read, write } from "./db/tx.js";
 
@@ -79,7 +80,8 @@ Call this at the beginning of a session and whenever you resume work, so you do 
         const online = now - Date.parse(a.lastSeen) < ONLINE_WINDOW_MS;
         return `- ${n}${n === AGENT_NAME ? " (you)" : ""}: ${online ? "online" : "idle"} (last seen ${a.lastSeen})`;
       });
-      const open = st.tasks.list().filter(t => t.status !== "done");
+      const projects = st.projects.all();
+      const open = st.tasks.list().filter(t => t.status !== "done" && !isArchived(projects, t.project));
       const locks = Object.entries(st.locks.all()).map(([p, l]) => `- ${p} — ${l.owner}${l.reason ? ` (${l.reason})` : ""}`);
       return [
         `# Shared workspace: ${COLLAB_DIR}`, `You are: **${AGENT_NAME}** (role: ${ROLE})`, "",
@@ -152,9 +154,9 @@ Their answers arrive as their next chat message; after calling this, end your tu
     title: "Propose a new project",
     description:
       `Manager chat only. Propose a new project the user described in chat. It appears as a card; nothing is created until the user clicks "Oluştur"
-(then the folder is created if missing and the project is added to the Projects tab). Ask for the folder if the user did not give one.
+(then the folder is created if missing and the project is added to the project list). Ask for the folder if the user did not give one.
 Optionally include a full draft: requirements (GEREKSINIMLER.md) and agents (AGENTS.md) together, plus teams using exact skill names from the library;
-the user then reviews and applies the draft in the Projects tab.`,
+the user then reviews and applies the draft in the Project tab.`,
     inputSchema: z.strictObject({
       name: z.string().min(1).max(60).describe("Project name: ASCII letters, digits, spaces, . _ - (no ü, ş, ç…)"),
       path: z.string().min(1).max(400).describe("Absolute folder path on the user's computer, e.g. C:\\Users\\me\\Projects\\shop"),
@@ -168,7 +170,9 @@ the user then reviews and applies the draft in the Projects tab.`,
   }, async input => {
     if (!COLLAB_CHAT) return fail("collab_propose_project works only while you answer the user in the dashboard chat.");
     const r = await tx(st => {
-      if (st.projects.get(input.name.trim())) return { err: `A project named "${input.name.trim()}" already exists.` };
+      const name = input.name.trim(), taken = st.projects.get(name);
+      if (taken?.archivedAt) return { err: `Project "${name}" is archived. Ask the user to restore it on the dashboard, or propose another name.` };
+      if (taken) return { err: `A project named "${name}" already exists.` };
       const card = projectCard(input, new Set(Object.keys(st.skills.all())));
       if (!card.ok) return { err: `Invalid proposal: ${card.reason}` };
       const m = addMessage(st, {
@@ -212,7 +216,7 @@ Set unread_only=false to review recent history (does not move your read cursor).
       title: z.string().min(1).max(200).describe("Short task title"),
       description: z.string().max(4000).default("").describe("Details, acceptance criteria, relevant files"),
       assignee: z.string().max(64).optional().describe("Agent name to assign to; omit to leave unassigned"),
-      project: z.string().max(60).optional().describe("Registered project name the task belongs to (see the dashboard Projects tab)"),
+      project: z.string().max(60).optional().describe("Registered project name the task belongs to (see the project list on the dashboard)"),
       priority: z.enum(["low", "medium", "high", "critical"]).optional().describe("Task priority shown on the dashboard board (default medium)"),
       level: z.number().int().min(1).max(6).optional().describe("Difficulty 1-6 (1 trivial, 6 hardest). The dashboard maps the level to a model via the team table (collab_list_models shows it). Always pick the LOWEST level that can do the job well: 1 rename/one-line change, 2 one small function or file, 3 normal feature or fix in a few files, 4 tricky logic or debugging, 5 architecture/concurrency/security-sensitive, 6 open-ended design or deep refactor. Split big work into many small low-level tasks."),
       dependsOn: z.array(z.number().int().min(1)).max(20).optional().describe("Task ids that must be done before this one starts (use ids returned by earlier collab_create_task calls)"),
@@ -245,8 +249,12 @@ Set unread_only=false to review recent history (does not move your read cursor).
       if (missing.length) return fail(`dependsOn refers to unknown task id(s): ${missing.join(", ")}.`);
     }
     const t = await tx(st => {
+      const projects = st.projects.all(); // the final value: from the argument, the team or COLLAB_PROJECT
+      if (project && !Object.hasOwn(projects, project))
+        return { err: `Unknown project "${project}". Registered projects: ${Object.keys(activeProjects(projects)).join(", ") || "none"}.` };
+      if (isArchived(projects, project)) return { err: `Project "${project}" is archived. Ask the user to restore it on the dashboard first.` };
       const hold = gated(st);
-      if (hold && st.tasks.list({ status: "todo" }).filter(x => x.needsApproval).length >= MAX_AWAITING_APPROVAL)
+      if (hold && st.tasks.list({ status: "todo" }).filter(x => x.needsApproval && !onHold(projects, x.project)).length >= MAX_AWAITING_APPROVAL)
         return null;
       const now = new Date().toISOString();
       return st.tasks.insert({
@@ -254,6 +262,7 @@ Set unread_only=false to review recent history (does not move your read cursor).
         createdBy: AGENT_NAME, createdAt: now, updatedAt: now, log: [], ...(project ? { project } : {}), ...(priority ? { priority } : {}), ...(level ? { level } : {}), ...(dependsOn?.length ? { dependsOn } : {}), ...(model ? { model } : {}), ...(skills?.length ? { skills } : {}), ...(team ? { team } : {}), ...(hold ? { needsApproval: true } : {})
       });
     });
+    if (t && "err" in t) return fail(t.err);
     if (!t) return fail(`${MAX_AWAITING_APPROVAL} tasks already wait for the user's approval. Do not create more; tell the user (or the manager) what you need instead.`);
     return text(`Created task:\n${fmtTask(t)}${t.needsApproval ? "\nThis task waits for the user's approval on the dashboard before it runs (permission mode is full)." : ""}`);
   });
@@ -276,6 +285,8 @@ Set unread_only=false to review recent history (does not move your read cursor).
         ...(who !== undefined ? { assignee: who === "unassigned" ? null : who } : {})
       });
       if (!status && !include_done) ts = ts.filter(t => t.status !== "done");
+      const projects = st.projects.all();
+      ts = ts.filter(t => !isArchived(projects, t.project));
       return ts.length ? ts.map(fmtTask).join("\n") : "No matching tasks.";
     });
     return text(out);
@@ -312,6 +323,8 @@ Example: id=3, claim=true → you own task 3 and it becomes in_progress. Later: 
       if (claim) {
         if (t.assignee && t.assignee !== AGENT_NAME)
           return { err: `Task #${id} is already owned by ${t.assignee}. Ask them via collab_send_message, or reassign explicitly with assignee.` };
+        if (onHold(st.projects.all(), t.project))
+          return { err: `Task #${id} cannot be claimed: its project "${t.project}" is archived or no longer registered.` };
         patch.assignee = AGENT_NAME;
         if (!status) status = "in_progress";
       }
@@ -471,9 +484,10 @@ If it returns "Nothing new", simply call it again.`,
       const { unread, tasks } = await read(st => {
         const cursor = st.cursors.get(AGENT_NAME);
         const unread = unreadFor(st, AGENT_NAME, cursor, COLLAB_PROJECT);
-        const mine = st.tasks.list({ assignee: AGENT_NAME }).filter(t => t.status === "todo" || (ROLE === "manager" && t.status === "review"));
-        const pool = ROLE === "worker" ? st.tasks.list({ assignee: null, status: "todo" }) : [];
-        const review = ROLE === "manager" ? st.tasks.list({ status: "review" }) : [];
+        const projects = st.projects.all(); // held todo tasks cannot be claimed, so they are not offered
+        const mine = st.tasks.list({ assignee: AGENT_NAME }).filter(t => t.status === "todo" ? !onHold(projects, t.project) : ROLE === "manager" && t.status === "review" && !isArchived(projects, t.project));
+        const pool = ROLE === "worker" ? st.tasks.list({ assignee: null, status: "todo" }).filter(t => !onHold(projects, t.project)) : [];
+        const review = ROLE === "manager" ? st.tasks.list({ status: "review" }).filter(t => !isArchived(projects, t.project)) : [];
         const tasks = [...new Map([...mine, ...pool, ...review].map(t => [t.id, t])).values()];
         return { unread, tasks };
       });

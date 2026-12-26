@@ -26,6 +26,11 @@ const ProjectFinalApprovalBody = z.object({
   on: f.flag()
 });
 
+const ProjectArchiveBody = z.object({
+  name: f.text(60),
+  on: f.flag()
+});
+
 const ProjectBriefBody = z.object({
   name: f.text(60),
   brief: f.any(),
@@ -184,6 +189,21 @@ projectsRoutes.post("/api/project/final-approval", async c => {
     return true;
   });
   return ok ? json(c, 200, { ok: true }) : json(c, 404, { error: "project not found" });
+});
+
+projectsRoutes.post("/api/project/archive", async c => {
+  const { name, on } = await readJson(c, ProjectArchiveBody);
+  const r = await act(st => {
+    const p = st.projects.get(name);
+    if (!p) return "missing";
+    // The run record decides, not the process: a worker can be "running" before its process is up.
+    if (on && st.runs.list({ status: "running" }).some(run => run.project === name && run.kind !== "memory")) return "busy";
+    if (on) p.archivedAt ??= new Date().toISOString(); else delete p.archivedAt;
+    st.projects.put(name, p);
+    return "ok";
+  });
+  if (r === "missing") return json(c, 404, { error: "project not found" });
+  return r === "busy" ? bad(c, t("http.projects.archiveBusy", { name })) : json(c, 200, { ok: true });
 });
 
 projectsRoutes.post("/api/project/interview/start", async c => {
