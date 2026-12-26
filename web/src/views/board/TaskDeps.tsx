@@ -3,6 +3,7 @@ import { useApp } from "../../api/AppState";
 import { useToast } from "../../components/Toast";
 import type { Task } from "../../api/types";
 import { addDep } from "../../lib/board";
+import { visibleTasks } from "../../lib/derive";
 import { t as tr } from "../../i18n";
 
 export function TaskDeps({ task }: { task: Task }) {
@@ -41,7 +42,7 @@ export function TaskDeps({ task }: { task: Task }) {
           onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); add(); } }} />
         <button type="button" className="btn sm" onClick={add}>{tr("board.deps.add")}</button>
         <datalist id={listId}>
-          {s.tasks.filter(x => x.id !== task.id).map(x => <option key={x.id} value={"#" + x.id + " " + x.title} label={x.status} />)}
+          {visibleTasks(s).filter(x => x.id !== task.id).map(x => <option key={x.id} value={"#" + x.id + " " + x.title} label={x.status} />)}
         </datalist>
       </div>
       <div className="meta tdlg-hint">{tr("board.deps.hint")}</div>

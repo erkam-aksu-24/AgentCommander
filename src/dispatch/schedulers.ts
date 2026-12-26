@@ -79,7 +79,7 @@ async function maybeStartReviewWithSlot(handOff: () => () => void) {
   let cwd = COLLAB_DIR;
   if (projDir) { try { await fs.access(projDir); cwd = projDir; } catch { /* missing */ } }
   const dirs = [...new Set([...(projDir && cwd === projDir ? [projDir] : []), path.join(COLLAB_DIR, "worktrees")])];
-  const run = await write("manager", "manager", st => isArchived(st.projects.all(), proj) ? null : insertManagerRun(st, { kind: "review", taskId: tasks[0]!.id, project: proj, workdir: cwd }));
+  const run = await write("manager", "manager", st => onHold(st.projects.all(), proj) ? null : insertManagerRun(st, { kind: "review", taskId: tasks[0]!.id, project: proj, workdir: cwd }));
   if (!run) return;
   const ids = tasks.map(t => t.id);
   const scope = batchScope(proj, tasks, projects, teams);
@@ -140,7 +140,7 @@ async function maybeStartTriageWithSlot(handOff: () => () => void) {
   const cwd = projs.length === 1 ? projs[0]!.path : COLLAB_DIR;
   const dirs = [...new Set([...projs.map(p => p.path), COLLAB_DIR])].filter(d => d !== cwd);
   const run = await write("manager", "manager", st => {
-    if (isArchived(st.projects.all(), proj)) return null;
+    if (onHold(st.projects.all(), proj)) return null;
     const r = insertManagerRun(st, { kind: "triage", taskId: ids[0]!, project: proj, workdir: cwd });
     for (const id of ids) {
       const t = st.tasks.get(id);

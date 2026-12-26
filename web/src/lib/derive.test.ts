@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApiState, Project, Run, Task } from "../api/types";
-import { filteredTaskCount, headerMetrics, navCounts, pageCount, pauseHint, projectNames, runsActive, validProjectFilter, visibleTasks, who } from "./derive";
+import { filteredTaskCount, headerMetrics, navCounts, pageCount, pauseHint, projectNames, runsActive, usedUpBudgets, validProjectFilter, visibleTasks, who } from "./derive";
 
 const NOW = Date.now();
 
@@ -90,6 +90,13 @@ describe("derive", () => {
     expect(navCounts(s).board).toBe("2");
     expect([filteredTaskCount(s, ""), filteredTaskCount(s, "a"), filteredTaskCount(s, "b")]).toEqual([2, 1, 1]);
     expect(headerMetrics(stateWith({ projects: s.projects, tasks: [task("review", 0, { project: "b" })] })).review).toBe(0);
+  });
+
+  it("usedUpBudgets leaves out archived projects and keeps the overall budget", () => {
+    const over = (project: string | null, isOver = true) => ({ project, over: isOver });
+    const s = { ...archive(), budgets: [over(null), over("a"), over("b"), over("gone", false)] } as unknown as ApiState;
+    expect(usedUpBudgets(s).map(b => b.project)).toEqual([null, "a"]);
+    expect(usedUpBudgets(archive())).toEqual([]);
   });
 
   it("pauseHint omits the finishing part when nothing runs", () => {

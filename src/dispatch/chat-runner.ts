@@ -5,7 +5,7 @@ import { COLLAB_DIR, type Message } from "../store.js";
 import { addMessage, chatContext, messagesFor, setChatFrom } from "../chat.js";
 import { read, write } from "../db/tx.js";
 import { memorySettings } from "../memory-config.js";
-import { activeProjects, isArchived } from "../projects.js";
+import { activeProjects, isArchived, onHold } from "../projects.js";
 import { takeSummaryNotes } from "../memory.js";
 import { getEngine } from "../engines/index.js";
 import { chatPrompt, invokedSkillsBlock, figmaBlock, skillFolderBlock } from "../prompts.js";
@@ -97,8 +97,8 @@ async function maybeStartChatWithSlot(handOff: () => () => void) {
     cwd = projs.length === 1 ? projs[0]!.path : COLLAB_DIR;
     dirs = [...new Set([...projs.map(p => p.path), path.join(COLLAB_DIR, "worktrees")])].filter(d => d !== cwd);
   }
-  // archiving may land between the read above and this insert
-  const run = await write("manager", "manager", st => isArchived(st.projects.all(), proj) ? null : insertManagerRun(st, { kind: "chat", project: proj, workdir: cwd }));
+  // archiving or removing the project may land between the read above and this insert
+  const run = await write("manager", "manager", st => onHold(st.projects.all(), proj) ? null : insertManagerRun(st, { kind: "chat", project: proj, workdir: cwd }));
   if (!run) { chatAttempts.set(newest, tries); return; }
   // the user gets the same reply as for a run that could not start (chatReplyText), instead of a record left "running"
   const prompt = await buildOrFail(run.id, async () => {

@@ -56,12 +56,12 @@ cardsRoutes.post("/api/message/project", async c => {
   const b = await readJson(c, ProjectCardBody);
   const found = await read(st => {
     const { m } = fromMessage(st, b.id);
-    return m?.card?.type === "project" ? { card: m.card, exists: !!st.projects.get(m.card.name) } : null;
+    return m?.card?.type === "project" ? { card: m.card, taken: st.projects.get(m.card.name) } : null;
   });
   if (!found) return bad(c, t("http.cards.proposalNotFound"));
   if (found.card.status) return bad(c, t("http.cards.proposalSettled"));
   if (b.create) {
-    if (found.exists) return bad(c, t("http.cards.projectExists", { name: found.card.name }));
+    if (found.taken) return bad(c, t(found.taken.archivedAt ? "http.projectArchived" : "http.cards.projectExists", { name: found.card.name }));
     try { await fs.mkdir(found.card.path, { recursive: true }); } // the user confirmed this folder on the card
     catch (e) { return bad(c, t("http.cards.folderCreateFailed", { error: (e as Error).message })); }
     const added = await addProject(found.card.name, found.card.path, {

@@ -170,7 +170,9 @@ the user then reviews and applies the draft in the Project tab.`,
   }, async input => {
     if (!COLLAB_CHAT) return fail("collab_propose_project works only while you answer the user in the dashboard chat.");
     const r = await tx(st => {
-      if (st.projects.get(input.name.trim())) return { err: `A project named "${input.name.trim()}" already exists.` };
+      const name = input.name.trim(), taken = st.projects.get(name);
+      if (taken?.archivedAt) return { err: `Project "${name}" is archived. Ask the user to restore it on the dashboard, or propose another name.` };
+      if (taken) return { err: `A project named "${name}" already exists.` };
       const card = projectCard(input, new Set(Object.keys(st.skills.all())));
       if (!card.ok) return { err: `Invalid proposal: ${card.reason}` };
       const m = addMessage(st, {

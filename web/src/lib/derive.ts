@@ -15,6 +15,9 @@ export const agentRuns = (active: Run[]): { manager: Run | undefined; memory: Ru
 /** Tasks the panel shows: those of archived projects are left out. */
 export const visibleTasks = (s: ApiState): Task[] => s.tasks.filter(t => !isArchived(s.projects, t.project));
 
+/** Used-up budgets to warn about: nothing starts in an archived project anyway. */
+export const usedUpBudgets = (s: ApiState) => (s.budgets ?? []).filter(b => b.over && !isArchived(s.projects, b.project));
+
 /** Names for the project list: active in stored order, archived newest first. */
 export const projectNames = (s: ApiState): { active: string[]; archived: string[] } => {
   const names = Object.keys(s.projects);

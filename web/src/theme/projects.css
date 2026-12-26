@@ -20,7 +20,7 @@
 .hist .h-4 i{background:var(--vio)}.hist .h-4.zero i{background:color-mix(in srgb,var(--vio) 27%,transparent)}
 .hist .h-5 i{background:var(--amb)}.hist .h-5.zero i{background:color-mix(in srgb,var(--amb) 27%,transparent)}
 .hist .h-6 i{background:var(--rose)}.hist .h-6.zero i{background:color-mix(in srgb,var(--rose) 27%,transparent)}
-.projform{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}.projform .name{flex:0 1 240px}.projform .grow{flex:1 1 260px}.projform .inp{width:100%}
+.projform{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}.projform .name{flex:0 1 240px}.projform .grow{flex:1 1 260px}.projform .inp{width:100%}.projform .rvn{flex:1 0 100%}
 .proj .ph>div{min-width:0}.proj .ph h3{overflow-wrap:anywhere}
 .proj textarea.gatecmd{margin-top:6px;font:400 12px/18px var(--mono)}
 .proj .gaterisk{color:var(--amb)}

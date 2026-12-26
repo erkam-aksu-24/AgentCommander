@@ -1285,6 +1285,9 @@ try {
       const sameName = await seed({ type: "project", name: "kafe", path: target, brief: "b" });
       const r8 = await post("/api/message/project", { id: sameName, create: true });
       assert.equal(r8.status, 400); assert.deepEqual(r8.json, { error: "Bu adda bir proje zaten var: kafe" });
+      assert.equal((await post("/api/project/archive", { name: "kafe", on: true })).status, 200);
+      const r9 = await post("/api/message/project", { id: sameName, create: true });
+      assert.equal(r9.status, 400); assert.deepEqual(r9.json, { error: "kafe arşivde. Önce arşivden çıkarın." });
     } finally {
       store.close();
     }

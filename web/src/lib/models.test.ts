@@ -182,6 +182,10 @@ describe("models helpers", () => {
     expect(levelSkillInfo(s, 2)).toEqual({ applied: 2, globals: 1, kb: 16, over: true });
     expect(levelSkillInfo(s, 4)).toEqual({ applied: 0, globals: 1, kb: 6, over: false });
   });
+  it("levelUsage leaves out tasks of archived projects", () => {
+    const archived = { ...s, projects: { old: { archivedAt: "2026-01-01T00:00:00Z" } }, tasks: [...s.tasks, { ...s.tasks[0]!, id: 99, level: 2, status: "todo", project: "old" }] } as unknown as typeof s;
+    expect(levelUsage(archived, 2)).toMatchObject({ open: 1, total: 2 });
+  });
   it("nextLevels", () => {
     expect(nextLevels(undefined, 3, true)).toEqual([3]);
     expect(nextLevels([5, 1], 3, true)).toEqual([1, 3, 5]);
