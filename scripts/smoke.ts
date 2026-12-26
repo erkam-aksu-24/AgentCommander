@@ -688,11 +688,11 @@ await scoped.close();
 // archived and unregistered projects: agents can neither create nor take their work, and do not see archived tasks
 {
   const now = new Date().toISOString();
-  const [kept, gone] = await write("smoke", undefined, st => {
+  const [kept, gone, busy] = await write("smoke", undefined, st => {
     st.projects.put("arsiv", { name: "arsiv", path: pdirA, git: false, archivedAt: now });
-    const add = (title: string, project: string) =>
-      st.tasks.insert({ title, description: "", status: "todo", project, assignee: null, createdBy: "smoke", createdAt: now, updatedAt: now, log: [] }).id;
-    return [add("ARCHIVED-TASK", "arsiv"), add("REMOVED-TASK", "kayitsiz")] as const;
+    const add = (title: string, project: string, running: { status?: "in_progress"; assignee?: string } = {}) =>
+      st.tasks.insert({ title, description: "", status: "todo", project, assignee: null, createdBy: "smoke", createdAt: now, updatedAt: now, log: [], ...running }).id;
+    return [add("ARCHIVED-TASK", "arsiv"), add("REMOVED-TASK", "kayitsiz"), add("RUNNING-TASK", "kayitsiz", { status: "in_progress", assignee: "arsiv-worker" })] as const;
   });
   const mgr = await connect("arsiv-mgr", "manager");
   const hand = await connect("arsiv-worker", "worker");
@@ -718,8 +718,17 @@ await scoped.close();
   for (const id of [kept, gone]) {
     r = await call(hand, "collab_update_task", { id, claim: true });
     assert.ok(r.isError && /archived or no longer registered/.test(r.t), "claim: " + r.t);
+    r = await call(hand, "collab_update_task", { id, status: "in_progress" });
+    assert.ok(r.isError && /archived or no longer registered/.test(r.t), "start without claim: " + r.t);
+    r = await call(mgr, "collab_update_task", { id, status: "in_progress", assignee: "arsiv-worker" });
+    assert.ok(r.isError && /archived or no longer registered/.test(r.t), "start for someone else: " + r.t);
     r = await call(hand, "collab_update_task", { id, note: "still reporting" });
     assert.ok(!r.isError, "a note still works: " + r.t);
+  }
+  // work that was already going on can still report
+  for (const args of [{ status: "in_progress", note: "still on it" }, { status: "review", note: "finished" }]) {
+    r = await call(hand, "collab_update_task", { id: busy, ...args });
+    assert.ok(!r.isError, "running work reports: " + r.t);
   }
 
   // held tasks do not fill the approval queue
@@ -731,7 +740,7 @@ await scoped.close();
   r = await call(mgr, "collab_create_task", { title: "Fits the queue" });
   assert.ok(!r.isError, "held tasks do not count: " + r.t);
   await set(previous);
-  await write("smoke", undefined, st => { for (const id of [...filler, kept, gone]) st.tasks.delete(id); st.projects.delete("arsiv"); });
+  await write("smoke", undefined, st => { for (const id of [...filler, kept, gone, busy]) st.tasks.delete(id); st.projects.delete("arsiv"); });
   await mgr.close();
   await hand.close();
 }
