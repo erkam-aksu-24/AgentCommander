@@ -6,6 +6,7 @@ import { HUMAN, act } from "../runtime.js";
 import { read } from "../../db/tx.js";
 import { abandonTaskRuns, sweep } from "../../dispatcher.js";
 import { COMMENT_MAX, MAX_COMMENTS, REQUEST_MAX, mergeTask, parseComments, requestLog, reviewDiff, reviewInfo } from "../../review.js";
+import { isArchived } from "../../projects.js";
 import { t } from "../../i18n/index.js";
 
 const ApproveBody = z.object({
@@ -34,8 +35,9 @@ reviewRoutes.get("/api/task/:id/review/diff", async c => {
 reviewRoutes.post("/api/task/:id/review/approve", async c => {
   const id = taskId(c.req.param("id"));
   const { head } = await readJson(c, ApproveBody);
-  const task = await read(st => st.tasks.get(id));
+  const { task, archived } = await read(st => { const task = st.tasks.get(id); return { task, archived: isArchived(st.projects.all(), task?.project) }; });
   if (!task) return json(c, 404, { error: "task not found" });
+  if (archived) return bad(c, t("http.projectArchived", { name: task.project! }));
   if (task.status !== "review") return json(c, 409, { error: t("review.notInReview") });
   const r = await mergeTask(id, head || undefined);
   if (!r.ok) return json(c, 409, { error: r.error });
@@ -61,6 +63,7 @@ reviewRoutes.post("/api/task/:id/review/changes", async c => {
   const r = await act(st => {
     const task = st.tasks.get(id);
     if (!task) return 404 as const;
+    if (isArchived(st.projects.all(), task.project)) return { archived: task.project! };
     if (task.status !== "review") return 409 as const;
     const now = new Date().toISOString();
     const runId = st.runs.list({ kind: "worker", taskId: id }).at(-1)?.id ?? 0;
@@ -72,6 +75,7 @@ reviewRoutes.post("/api/task/:id/review/changes", async c => {
     st.tasks.addLog(id, { by: HUMAN, at: now, note: requestLog(b.note, comments) });
     return 200 as const;
   });
+  if (typeof r === "object") return bad(c, t("http.projectArchived", { name: r.archived }));
   if (r === 404) return json(c, 404, { error: "task not found" });
   return r === 409 ? json(c, 409, { error: t("review.notInReview") }) : json(c, 200, { ok: true });
 });

@@ -11,6 +11,7 @@ import { ensureBridge } from "../../teams.js";
 import { projectFile } from "../../chat.js";
 import { addProject } from "../projectreg.js";
 import { read } from "../../db/tx.js";
+import { isArchived } from "../../projects.js";
 import { BUDGET_MAX_TOKENS, BUDGET_MAX_USD, parseBudget } from "../../budget.js";
 import { GATE_COMMAND_MAX, GATE_MAX_COMMANDS, parseGateCommands, suggestGate } from "../../gate.js";
 import { t } from "../../i18n/index.js";
@@ -298,6 +299,7 @@ projectsRoutes.post("/api/project/interview/apply", async c => {
     existingTeams: st.teams.all()
   }));
   if (!proj) return json(c, 404, { error: "project not found" });
+  if (isArchived({ [name]: proj }, name)) return bad(c, t("http.projectArchived", { name }));
   if (proj.interview?.status !== "draft") return bad(c, t("http.projects.noDraft"));
   if (typeof b.draft !== "object" || b.draft === null || Array.isArray(b.draft)) return bad(c, t("http.projects.draftMissing"));
   const d = InterviewDraftBody.parse(b.draft);
