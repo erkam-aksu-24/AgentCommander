@@ -7,7 +7,7 @@ import path from "node:path";
 import { COLLAB_DIR, type Project, type Task, type Team } from "../store.js";
 import { addMessage } from "../chat.js";
 import { budgetStates, overBudget } from "../budget.js";
-import { isArchived, onHold } from "../projects.js";
+import { activeProjects, isArchived, onHold } from "../projects.js";
 import { read, write } from "../db/tx.js";
 import type { Store } from "../db/api.js";
 import { reviewPrompt, triagePrompt } from "../prompts.js";
@@ -32,11 +32,13 @@ export function projectBatch(eligible: Task[], projects: Record<string, Project>
   return { proj, tasks: eligible.filter(t => validProj(t.project) === proj).slice(0, max) };
 }
 
-/** Prompt scope of a batch: only its project and the teams of that project or of the batch's tasks (everything without a project). */
+/** Prompt scope of a batch: its project and the teams of that project or of the batch's tasks; without a project, everything outside the archive. */
 export function batchScope(proj: string | undefined, tasks: Task[], projects: Record<string, Project>, teams: Record<string, Team>) {
+  const inScope = ([name, team]: [string, Team]) =>
+    proj ? team.project === proj || tasks.some(t => t.team === name) : !isArchived(projects, team.project);
   return {
-    projects: proj ? { [proj]: projects[proj]! } : projects,
-    teams: proj ? Object.fromEntries(Object.entries(teams).filter(([n, t]) => t.project === proj || tasks.some(tk => tk.team === n))) : teams
+    projects: proj ? { [proj]: projects[proj]! } : activeProjects(projects),
+    teams: Object.fromEntries(Object.entries(teams).filter(inScope))
   };
 }
 
