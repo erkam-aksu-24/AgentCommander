@@ -37,7 +37,7 @@ const cc = await connect("claude-code");
 const ag = await connect("antigravity", "worker");
 
 const { tools } = await cc.listTools();
-assert.equal(tools.length, 15, "expected 15 tools");
+assert.equal(tools.length, 16, "expected 16 tools");
 
 // messaging
 await call(cc, "collab_send_message", { to: "antigravity", text: "hello from claude" });

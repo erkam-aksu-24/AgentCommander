@@ -76,10 +76,12 @@ it("memories: filters, search with Turkish endings, updates, ids that are never 
     assert.equal(st.memories.delete(3), true);
     assert.equal(st.memories.delete(3), false);
     assert.equal(st.memories.insert(mem("yeni")).id, 4);
+    st.memories.insert(mem("Kart bilgisi yazılmaz"));
   });
   await b.read(st => {
     assert.deepEqual(st.memories.search("kontrol"), [], "the index follows the text");
     assert.deepEqual(st.memories.search("butce").map(m => m.id), [1]);
+    assert.deepEqual(st.memories.search("kartların").map(m => m.id), [5], "a short root is found by the word with its endings");
   });
 });
 

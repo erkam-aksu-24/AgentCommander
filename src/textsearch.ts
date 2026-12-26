@@ -21,13 +21,19 @@ export function queryStems(query: string): string[] {
   return [...new Set(words.filter(w => w.length >= 3 && !STOP.has(w)).map(w => w.slice(0, STEM)))].slice(0, MAX_STEMS);
 }
 
-/** An FTS5 query that finds texts with any of the stems. The stems hold letters and digits only, so quoting them is enough. */
-export const ftsQuery = (stems: string[]): string => stems.map(s => `"${s}"*`).join(" OR ");
+/** Roots shorter than a full stem, whose endings fill it up ("kartl" from "kartların" → "kar", "kart"). They match whole words only. */
+const shortRoots = (stem: string): string[] => stem.length < STEM ? [] : [stem.slice(0, 3), stem.slice(0, 4)].filter(r => !STOP.has(r));
 
-/** How many of the stems start a word of `text`. */
+/** An FTS5 query that finds texts with any of the stems. The stems hold letters and digits only, so quoting them is enough. */
+export const ftsQuery = (stems: string[]): string => stems.flatMap(s => [`"${s}"*`, ...shortRoots(s).map(r => `"${r}"`)]).join(" OR ");
+
+/** How many of the stems are found in `text`. */
 export function matchCount(stems: string[], text: string): number {
   const words = foldText(text).match(/[\p{L}\p{N}]+/gu) ?? [];
-  return stems.filter(s => words.some(w => w.startsWith(s))).length;
+  return stems.filter(s => {
+    const roots = shortRoots(s);
+    return words.some(w => w.startsWith(s) || roots.includes(w));
+  }).length;
 }
 
 /** One shared word says little about a long query: from three stems on, two must match. */

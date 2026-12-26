@@ -1,11 +1,12 @@
 import { t } from "../i18n";
 
-export type ViewId = "board" | "live" | "projects" | "teams" | "team" | "skills" | "usage" | "settings";
+export type ViewId = "board" | "live" | "projects" | "memory" | "teams" | "team" | "skills" | "usage" | "settings";
 
 export const VIEWS: { id: ViewId; label: string; title: string }[] = [
   { id: "board", label: t("shell.views.board.label"), title: t("shell.views.board.title") },
   { id: "live", label: t("shell.views.live.label"), title: t("shell.views.live.title") },
   { id: "projects", label: t("shell.views.projects.label"), title: t("shell.views.projects.title") },
+  { id: "memory", label: t("shell.views.memory.label"), title: t("shell.views.memory.title") },
   { id: "teams", label: t("shell.views.teams.label"), title: t("shell.views.teams.title") },
   { id: "team", label: t("shell.views.team.label"), title: t("shell.views.team.title") },
   { id: "skills", label: t("shell.views.skills.label"), title: t("shell.views.skills.title") },

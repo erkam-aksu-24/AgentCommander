@@ -14,6 +14,7 @@ import { t } from "./i18n";
 const BoardView = lazy(() => import("./views/board/BoardView").then(m => ({ default: m.BoardView })));
 const ProjectsView = lazy(() => import("./views/projects/ProjectsView").then(m => ({ default: m.ProjectsView })));
 const ModelsView = lazy(() => import("./views/models/ModelsView").then(m => ({ default: m.ModelsView })));
+const MemoryView = lazy(() => import("./views/memory/MemoryView").then(m => ({ default: m.MemoryView })));
 const TeamsView = lazy(() => import("./views/teams/TeamsView").then(m => ({ default: m.TeamsView })));
 const SkillsView = lazy(() => import("./views/skills/SkillsView").then(m => ({ default: m.SkillsView })));
 const LiveView = lazy(() => import("./views/live/LiveView").then(m => ({ default: m.LiveView })));
@@ -56,6 +57,7 @@ export function App() {
   const screens: Record<ViewId, ReactNode> = {
     board: <BoardView projFilter={projFilter} />,
     projects: <ProjectsView projFilter={projFilter} onShowOnBoard={n => { setProjFilter(n); location.hash = "board"; }} onOpenChat={openChat} />,
+    memory: <MemoryView projFilter={projFilter} />,
     teams: <TeamsView />,
     team: <ModelsView />,
     skills: <SkillsView />,

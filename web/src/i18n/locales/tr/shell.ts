@@ -20,6 +20,7 @@ export default {
     board: { label: "Pano", title: "Görev panosu" },
     live: { label: "Canlı", title: "Canlı değişiklikler ve önizleme" },
     projects: { label: "Projeler", title: "Projeler" },
+    memory: { label: "Hafıza", title: "Hafıza" },
     teams: { label: "Takımlar", title: "Takımlar" },
     team: { label: "Modeller", title: "Modeller ve zorluk seviyeleri" },
     skills: { label: "Beceriler", title: "Beceriler" },

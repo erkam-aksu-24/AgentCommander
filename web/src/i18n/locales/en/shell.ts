@@ -17,6 +17,7 @@ export default {
     board: { label: "Board", title: "Task board" },
     live: { label: "Live", title: "Live changes and preview" },
     projects: { label: "Projects", title: "Projects" },
+    memory: { label: "Memory", title: "Memory" },
     teams: { label: "Teams", title: "Teams" },
     team: { label: "Models", title: "Models and difficulty levels" },
     skills: { label: "Skills", title: "Skills" },

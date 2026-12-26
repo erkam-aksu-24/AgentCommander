@@ -5,7 +5,7 @@ import {
   MEMORY_MAX, addMemory, folderId, memoryScope, memoryText, pendingRaw, pickMemories, projectId, recordByRules, saysSomething, skipRaw, takeSummaryNotes, workerMemory
 } from "../../src/memory.js";
 import { applyMemoryOps, knownRecords, memoryDue, memoryPrompt, parseMemoryOps, rawItems, type MemoryOps } from "../../src/memory-agent.js";
-import { foldText, queryStems } from "../../src/textsearch.js";
+import { foldText, matches, queryStems } from "../../src/textsearch.js";
 
 const T0 = "2026-12-24T10:00:00.000Z";
 const at = (min: number) => new Date(Date.parse(T0) + min * 60_000).toISOString();
@@ -27,6 +27,14 @@ describe("text search", () => {
   it("folds Turkish letters and compares stems", () => {
     expect(foldText("IŞIK İğne ÇÖĞÜŞ")).toBe("isik igne cogus");
     expect(queryStems("Kontrol ve kontrolleri için API'nin bir girişi")).toEqual(["kontr", "api", "nin", "giris"]);
+  });
+
+  it("finds a short root by the word with its endings, but only as a whole word", () => {
+    const found = (query: string, text: string) => matches(queryStems(query), text);
+    expect(found("kartların", "Kart bilgisi saklanmaz")).toBe(true);
+    expect(found("dallar", "Her görevin bir dalı, bir de ana dal var")).toBe(true);
+    expect(found("kartların", "Karşılama ekranı")).toBe(false);
+    expect(found("içindekiler", "Rapor için şablon")).toBe(false);
   });
 });
 

@@ -16,7 +16,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { openSql } from "../src/db/sql/store.js";
-import type { ChatCard } from "../src/store.js";
+import type { ChatCard, Memory, Settings } from "../src/store.js";
+import { MEMORY_DEFAULTS } from "../src/memory-config.js";
 import { lookup } from "../src/i18n/core.js";
 import { en } from "../src/i18n/locales/en/index.js";
 import { tr } from "../src/i18n/locales/tr/index.js";
@@ -430,7 +431,8 @@ try {
 
   // API token (X1): every state-changing request needs the per-process token that only the panel page carries.
   await test("X1", async () => {
-    for (const [method, p] of [["POST", "/api/pause"], ["POST", "/api/shutdown"], ["POST", "/api/task/1/approve"], ["PUT", "/api/state"], ["DELETE", "/api/task/1"], ["PATCH", "/api/settings"]] as const) {
+    for (const [method, p] of [["POST", "/api/pause"], ["POST", "/api/shutdown"], ["POST", "/api/task/1/approve"], ["PUT", "/api/state"], ["DELETE", "/api/task/1"], ["PATCH", "/api/settings"],
+      ["POST", "/api/memory"], ["POST", "/api/memory/change"], ["POST", "/api/memory/delete"], ["POST", "/api/memory/run"], ["POST", "/api/memory/note/delete"]] as const) {
       const r = await req(method, p, { json: {}, noToken: true });
       assert.equal(r.status, 403, `X1 ${method} ${p} without token`);
       assertJsonHeaders(r, `X1 ${method} ${p}`);
@@ -559,6 +561,7 @@ try {
     assert.equal(r.text, "");
     assert.equal(r.headers["cache-control"], "no-store");
     assert.equal(r.headers["x-content-type-options"], "nosniff");
+    await get("/api/state?panel=1"); // the "panel" is back: without it the server would end itself 10 s later, in the middle of a later test
   });
 
   await test("S7", async () => {
@@ -1556,6 +1559,159 @@ try {
     assert.deepEqual((await get("/api/state")).json.settings.usageLimits, { codex: 10 });
     await post("/api/settings", { usageLimits: { codex: null } });
     assert.equal((await get("/api/state")).json.settings.usageLimits, undefined);
+  });
+
+  // Memory (Y1): the panel's records, the settings and the agents' search. No memory agent is ever started: the dispatcher stays paused.
+  await test("Y1", async () => {
+    type View = { records: Memory[]; counts: { active: number; stale: number; pinned: number }; waiting: number; agentRunning: boolean };
+    const view = async (query = "") => {
+      const r = await get("/api/memory" + query);
+      assert.equal(r.status, 200, `Y1 GET /api/memory${query}`);
+      return r.json as View;
+    };
+    const state = async () => (await get("/api/state")).json as { settings: Settings; notes: Record<string, unknown> };
+    const add = async (project: string, kind: string, text: string) => {
+      const r = await post("/api/memory", { project, kind, text });
+      assert.equal(r.status, 200, JSON.stringify(r.json));
+      return (r.json as { id: number }).id;
+    };
+    const change = async (body: Record<string, unknown>) => assert.deepEqual((await post("/api/memory/change", body)).json, { ok: true });
+    const refused = async (p: string, body: unknown, status: number, error: string) => {
+      const r = await post(p, body);
+      assert.deepEqual([r.status, r.json], [status, { error }], `Y1 ${p} ${JSON.stringify(body).slice(0, 80)}`);
+    };
+    const settings = async (memory: unknown) => assert.deepEqual((await post("/api/settings", { memory })).json, { ok: true });
+
+    const dir = path.join(srv.dir, "proj-memory");
+    mkdirSync(dir, { recursive: true });
+    assert.equal((await post("/api/project", { name: "y1", path: dir })).status, 200);
+    const store = openSql(srv.dir);
+    const record = (id: number) => store.read(st => st.memories.get(id)!);
+    const general: number[] = [];
+    try {
+      const before = await view();
+      assert.equal(before.agentRunning, false);
+      assert.deepEqual(await view("?project=y1"), { records: [], counts: { active: 0, stale: 0, pinned: 0 }, waiting: 0, agentRunning: false });
+      const missing = await get("/api/memory?project=yok");
+      assert.deepEqual([missing.status, missing.json], [404, { error: "project not found" }]);
+
+      // add
+      const first = await add("y1", "decision", "  Ödeme ekranında kartlar saklanmasın  ");
+      const second = await add("y1", "fact", "Sunucu saat dilimi olarak UTC kullanır");
+      const rec = (await view("?project=y1")).records.find(m => m.id === first)!;
+      assert.deepEqual([rec.kind, rec.text, rec.origin, rec.edited, rec.status], ["decision", "Ödeme ekranında kartlar saklanmasın", "user", true, "active"]);
+      assert.deepEqual(rec.sources.map(s => [s.type, s.id]), [["panel", 0]]);
+      general.push(await add("", "constraint", "Y1 genel kayıt: parolalar loga yazılmaz"));
+      const after = await view();
+      assert.equal(after.counts.active, before.counts.active + 1, "Y1 a record without a project is general");
+      assert.equal(after.records[0]!.id, general[0]);
+      assert.deepEqual((await view("?project=y1")).records.map(m => m.id), [second, first], "Y1 newest first, only this project's");
+      await refused("/api/memory", { project: "y1", kind: "fact", text: "   " }, 400, "Kayıt boş olamaz.");
+      await refused("/api/memory", { project: "y1", kind: "dedikodu", text: "metin" }, 400, "Geçersiz kayıt türü.");
+      await refused("/api/memory", { project: "yok", kind: "fact", text: "metin" }, 404, "project not found");
+      const long = await add("y1", "fact", "a".repeat(700)), module = await add("y1", "module", "b".repeat(700));
+      assert.deepEqual([(await record(long)).text.length, (await record(module)).text.length], [600, 700], "Y1 the kind's limit");
+      for (const id of [long, module]) assert.deepEqual((await post("/api/memory/delete", { id })).json, { ok: true });
+      await refused("/api/memory/delete", { id: long }, 404, "record not found");
+
+      // correct, pin, retire
+      const quoted = await store.write("manager", "manager", st => st.memories.insert({
+        project: st.memories.get(first)!.project, kind: "request", text: "Raporlar haftalık olsun", origin: "agent", status: "active",
+        sources: [{ type: "message", id: 7, quote: "haftalık olsun" }], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+      }).id);
+      await change({ id: quoted, text: "  Raporlar aylık olsun  " });
+      const fixed = await record(quoted);
+      assert.deepEqual([fixed.text, fixed.origin, fixed.edited], ["Raporlar aylık olsun", "user", true]);
+      assert.deepEqual(fixed.sources.map(s => [s.type, s.id, s.quote]), [["message", 7, undefined], ["panel", 0, undefined]]);
+      await change({ id: quoted, pinned: true });
+      assert.equal((await record(quoted)).pinned, true);
+      assert.equal((await view("?project=y1")).counts.pinned, 1);
+      await change({ id: quoted, pinned: false });
+      assert.ok(!("pinned" in (await record(quoted))), "Y1 unpinned");
+      await change({ id: first, stale: true });
+      const stale = await view("?project=y1&status=stale");
+      assert.deepEqual(stale.records.map(m => m.id), [first]);
+      assert.deepEqual(stale.counts, { active: 2, stale: 1, pinned: 0 });
+      assert.ok(!(await view("?project=y1")).records.some(m => m.id === first));
+
+      // search: another ending of the word finds the record, within the asked status
+      const search = async (q: string, status = "") => (await view(`?project=y1&q=${encodeURIComponent(q)}${status}`)).records.map(m => m.id);
+      assert.deepEqual(await search("kartların"), []);
+      assert.deepEqual(await search("kartların", "&status=stale"), [first]);
+      await store.write("manager", "manager", st => { st.memories.update(first, { mergedInto: second }); });
+      await change({ id: first, stale: false });
+      const back = await record(first);
+      assert.equal(back.status, "active");
+      assert.ok(!("mergedInto" in back) || back.mergedInto === undefined, "Y1 brought back");
+      assert.deepEqual(await search("kartların"), [first]);
+      await refused("/api/memory/change", { id: first, text: " " }, 400, "Kayıt boş olamaz.");
+      await refused("/api/memory/change", { id: 999999, text: "metin" }, 404, "record not found");
+
+      // shared notes
+      await store.write("manager", "manager", st => { st.notes.put("y1/not", { content: "x", updatedBy: "manager", updatedAt: new Date().toISOString() }); });
+      assert.deepEqual((await post("/api/memory/note/delete", { key: "y1/not" })).json, { ok: true });
+      assert.equal((await state()).notes["y1/not"], undefined);
+      await refused("/api/memory/note/delete", { key: "y1/not" }, 404, "note not found");
+
+      // the agents' search over MCP
+      const mcp = new Client({ name: "api-y1", version: "1.0.0" });
+      await mcp.connect(new StdioClientTransport({
+        command: process.execPath, args: [path.join(ROOT, "dist", "index.js")],
+        env: { ...getDefaultEnvironment(), COLLAB_DIR: srv.dir, AGENT_NAME: "w-y1", ROLE: "worker" }, stderr: "ignore"
+      }));
+      try {
+        const find = async (args: Record<string, string>) => {
+          const r = await mcp.callTool({ name: "collab_search_memory", arguments: args });
+          return { isError: !!r.isError, text: (r.content as { text: string }[])[0]!.text };
+        };
+        const hit = await find({ query: "kartların saklanması", project: "y1" });
+        assert.equal(hit.isError, false);
+        assert.ok(hit.text.includes("- [decision, user, panel] Ödeme ekranında kartlar saklanmasın"), "Y1 MCP hit: " + hit.text);
+        assert.deepEqual(await find({ query: "zürafa", project: "y1" }), { isError: false, text: "No records match. Try other words." });
+        assert.equal((await find({ query: "kartlar", project: "yok" })).isError, true);
+      } finally { await mcp.close(); }
+
+      // running by hand needs an agent (never called with one: that would start an engine)
+      await refused("/api/memory/run", { project: "y1" }, 400, "Önce Modeller sekmesinden bir hafıza ajanı seçin.");
+
+      // settings
+      assert.equal((await state()).settings.memory, undefined, "Y1 never set");
+      await settings({ idleMinutes: 5 });
+      assert.deepEqual((await state()).settings.memory, { ...MEMORY_DEFAULTS, idleMinutes: 5 });
+      await settings({ everyMessages: "3", minIntervalMinutes: 0 });
+      const stored = { ...MEMORY_DEFAULTS, idleMinutes: 5, everyMessages: 3, minIntervalMinutes: 0 };
+      assert.deepEqual((await state()).settings.memory, stored, "Y1 a partial update keeps the rest");
+      const range = "Geçersiz değer: mesaj sayısı 1–200, boşta kalma 1–1440 dk, en az aralık 0–1440 dk olmalı.";
+      for (const memory of [{ everyMessages: 0 }, { everyMessages: 201 }, { idleMinutes: 0 }, { idleMinutes: 1441 }, { minIntervalMinutes: -1 }, { minIntervalMinutes: 1441 },
+        { everyMessages: "" }, { idleMinutes: 1.5 }, { everyMessages: 5, idleMinutes: "x" }, 5]) await refused("/api/settings", { memory }, 400, range);
+      await refused("/api/settings", { memory: { agent: { engine: "ghost", model: "sonnet" } } }, 400, "Bilinmeyen motor");
+      await refused("/api/settings", { memory: { agent: { engine: "fake-ready", model: "sonnet" } } }, 400, "fake-ready hafıza ajanı olamıyor.");
+      await refused("/api/settings", { memory: { agent: { engine: "fake-setup", model: "yok-model" } } }, 400, "Hafıza ajanı için bilinmeyen model: yok-model");
+      assert.deepEqual((await state()).settings.memory, stored, "Y1 a refused update stores nothing");
+      assert.equal((await state()).settings.paused, true, "Y1 safety: an agent is only set while paused");
+      await settings({ agent: { engine: "fake-setup", model: "sonnet" } });
+      assert.deepEqual((await state()).settings.memory, { ...stored, agent: { engine: "fake-setup", model: "sonnet" } });
+      await settings({ agent: null });
+      assert.deepEqual((await state()).settings.memory, stored);
+
+      // what was said while memory was off is not recorded afterwards
+      await settings({ enabled: false });
+      await store.write("you", "human", st => { st.messages.insert({ from: "you", to: "all", project: "y1", text: "Bunu hafızaya alma, kapalıyken söyledim", at: new Date().toISOString() }); });
+      assert.equal((await view("?project=y1")).waiting, 1);
+      const count = (await view("?project=y1")).counts.active;
+      await settings({ enabled: true });
+      assert.deepEqual([(await view("?project=y1")).waiting, (await view("?project=y1")).counts.active], [0, count]);
+    } finally {
+      const own = await store.read(st => st.projects.get("y1")?.id);
+      await store.write("manager", "manager", st => {
+        const s = st.settings.get();
+        delete s.memory;
+        st.settings.set(s);
+        for (const m of st.memories.list()) if (general.includes(m.id) || (own && m.project === own)) st.memories.delete(m.id);
+      });
+      store.close();
+      await post("/api/project/delete", { name: "y1" });
+    }
   });
 
   // X2: the token never leaves the server's memory: not in its environment (engine processes inherit that) nor in any file it wrote

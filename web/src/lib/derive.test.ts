@@ -79,3 +79,15 @@ describe("derive", () => {
     expect(who(s, "bob")).toBe("bob");
   });
 });
+
+describe("agentRuns", () => {
+  it("does not take the memory agent for the manager", async () => {
+    const { agentRuns } = await import("./derive");
+    const run = (id: number, kind: string) => ({ id, kind }) as unknown as Parameters<typeof agentRuns>[0][number];
+    const only = agentRuns([run(1, "memory"), run(2, "worker")]);
+    expect(only.manager).toBeUndefined();
+    expect(only.memory?.id).toBe(1);
+    expect(only.workers.map(r => r.id)).toEqual([2]);
+    expect(agentRuns([run(1, "memory"), run(3, "plan")]).manager?.id).toBe(3);
+  });
+});
