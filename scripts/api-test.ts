@@ -1102,6 +1102,17 @@ try {
     const todo = async () => { assert.equal((await post("/api/command", { text: "/durum" })).status, 200); return Number(/yapılacak (\d+)/.exec(await lastReply())![1]); };
     const added = await post("/api/task", { title: "J2b", project: "p1" });
     assert.equal(added.status, 200);
+    const reviewId = (await post("/api/task", { title: "J2b review", project: "p1" })).json.id as number;
+    assert.equal((await post(`/api/task/${reviewId}`, { status: "review" })).status, 200);
+    // closed after each use: an open handle would hide a failed check behind an error from the clean-up
+    const inDb = async <T>(fn: (db: ReturnType<typeof openSql>) => Promise<T>) => { const db = openSql(srv.dir); try { return await fn(db); } finally { db.close(); } };
+    const now = new Date().toISOString();
+    const [blockedId, removedId] = await inDb(db => db.write("t", undefined, st => ["p1", "kayitsiz"].map(project =>
+      st.tasks.insert({ title: "J2b blocked", description: "", status: "blocked", project, triages: 3, assignee: null, createdBy: "t", createdAt: now, updatedAt: now, log: [] }).id))) as [number, number];
+    const triages = (id: number) => inDb(db => db.read(st => st.tasks.get(id)!.triages));
+    /** Runs /triyaj; the number of blocked tasks it reports. */
+    const triage = async () => { assert.equal((await post("/api/command", { text: "/triyaj" })).status, 200); return Number(/^(\d+) engelli görev/.exec(await lastReply())?.[1] ?? 0); };
+    let othersBlocked = 0;
     const before = await todo(), tasks = (await state()).tasks.length;
 
     assert.equal((await archive(true)).status, 200);
@@ -1112,13 +1123,18 @@ try {
         ["/api/message", { text: "x", project: "p1" }],
         ["/api/command", { text: "/durum", project: "p1" }],
         ["/api/project/plan", { name: "p1" }],
-        ["/api/project/interview/start", { name: "p1" }]
+        ["/api/project/interview/start", { name: "p1" }],
+        ["/api/memory/run", { project: "p1" }],
+        ["/api/project/interview/apply", { name: "p1", draft: {} }],
+        [`/api/task/${reviewId}/review/approve`, {}],
+        [`/api/task/${reviewId}/review/changes`, { note: "x" }]
       ] as const) {
         const r = await post(route, body);
         assert.equal(r.status, 400, "J2b " + route);
         assert.deepEqual(r.json, refused, "J2b " + route);
       }
       assert.equal("interview" in (await state()).projects.p1!, false, "the refused interview is rolled back");
+      assert.equal(await inDb(db => db.read(st => st.tasks.get(reviewId)!.status)), "review", "a refused review changes nothing");
       const unknown = await post("/api/task", { title: "x", project: "yok" });
       assert.equal(unknown.status, 400);
       assert.deepEqual(unknown.json, { error: "Bilinmeyen proje: yok" });
@@ -1126,10 +1142,18 @@ try {
       assert.equal(await todo(), before - 1, "/durum leaves archived tasks out");
       assert.equal((await post("/api/command", { text: "/planla" })).status, 200);
       assert.doesNotMatch(await lastReply(), /\bp1\b/, "/planla lists active projects only");
+      othersBlocked = await triage();
+      assert.equal(await triages(blockedId), 3, "/triyaj leaves archived tasks alone");
     } finally {
       assert.equal((await archive(false)).status, 200);
       assert.equal((await post("/api/task/delete", { id: added.json.id })).status, 200);
     }
+    // restored: the triage and the approval work again
+    assert.equal(await triage(), othersBlocked + 1, "/triyaj counts the task again");
+    assert.equal(await triages(blockedId), 0);
+    assert.equal(await triages(removedId), 3, "/triyaj leaves tasks of a removed project alone");
+    assert.equal((await post(`/api/task/${reviewId}/review/approve`, {})).status, 200);
+    for (const id of [reviewId, blockedId, removedId]) assert.equal((await post("/api/task/delete", { id })).status, 200);
   });
 
   await test("J3", async () => {
@@ -1588,8 +1612,12 @@ try {
       assert.equal(((await task(id)).rework as { note: string }).note, "tests missing");
     } finally { await mgr.close(); }
 
-    // approving merges
+    // approving merges, but not into an archived project
     await post(`/api/task/${id}`, { status: "review" });
+    assert.equal((await post("/api/project/archive", { name: "r1", on: true })).status, 200);
+    assert.equal((await post(`/api/task/${id}/review/approve`, { head })).status, 400);
+    assert.equal(git("rev-parse", "HEAD"), base, "R1 nothing was merged into the archived project");
+    assert.equal((await post("/api/project/archive", { name: "r1", on: false })).status, 200);
     assert.equal((await post(`/api/task/${id}/review/approve`, { head: base })).status, 409, "R1 another version than the one looked at");
     assert.equal((await task(id)).status, "review");
     assert.deepEqual((await post(`/api/task/${id}/review/approve`, { head })).json, { ok: true, merged: true });

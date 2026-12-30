@@ -10,7 +10,7 @@ import { getEngine } from "../engines/index.js";
 import { readManagerJson } from "../interview.js";
 import { applyMemoryOps, knownRecords, memoryDue, memoryPrompt, MEMORY_SCHEMA, parseMemoryOps, rawItems } from "../memory-agent.js";
 import { memorySettings } from "../memory-config.js";
-import { activeProjects } from "../projects.js";
+import { activeProjects, isArchived } from "../projects.js";
 import { humanNames, markSeen, memoryScope, pendingRaw, recordByRules, saysSomething, takeSummaryNotes, type RawBatch } from "../memory.js";
 import { prepareAgySettings } from "../sandbox.js";
 import { COLLAB_DIR, type Settings } from "../store.js";
@@ -68,6 +68,7 @@ export async function startMemoryAgent(project: string | null): Promise<{ ok: tr
   let handed = false;
   try {
     const run = await write("dispatcher", "system", st => {
+      if (isArchived(st.projects.all(), project)) return { error: t("http.projectArchived", { name: project! }) };
       const settings = st.settings.get(), agent = memorySettings(settings).agent, scope = memoryScope(st, project);
       if (!agent) return { error: t("dispatch.memory.noAgent") };
       if (!getEngine(agent.engine)) return { error: t("dispatch.managerEngineUnavailable", { engine: agent.engine }) };

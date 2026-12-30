@@ -5,7 +5,7 @@
  */
 import { strict as assert } from "node:assert";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, promises as fsp, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Store } from "../src/db/api.js";
@@ -22,6 +22,7 @@ const disp = await import("../src/dispatcher.js");
 const { worktreeAction, sweepWorktrees, abortCollabMerge, isManagedWorktree, worktreesRoot, commitWorkerChanges } = await import("../src/worktrees.js");
 const { listLeftovers, expireFolders } = await import("../src/cleanup.js");
 const { killTree, killStaleRun } = await import("../src/proctree.js");
+const { addMessage } = await import("../src/chat.js");
 
 const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
 const waitFor = async (what: string, fn: () => Promise<boolean> | boolean, ms = 20_000) => {
@@ -663,6 +664,54 @@ if (process.platform !== "win32") {
   await write("test", "system", st => { st.tasks.delete(openBlocked); st.tasks.delete(openReview); });
   await write("test", "system", st => { const p = st.projects.get("p")!; delete p.archivedAt; st.projects.put("p", p); const s = st.settings.get(); s.autoReview = false; st.settings.set(s); });
   await waitFor("a restored project goes on", async () => (await status(archived)) === "review", 30_000);
+  groups++;
+}
+
+// ---------------------------------------------------------------- 13. a project archived while its run is about to start ----
+{
+  behaviour = { code: 0, out: "done" };
+  const now = new Date().toISOString();
+  const setArchived = (on: boolean) => write("test", "system", st => {
+    const p = st.projects.get("p")!; if (on) p.archivedAt = now; else delete p.archivedAt; st.projects.put("p", p);
+  });
+  await write("test", "system", st => {
+    for (const x of st.tasks.list()) st.tasks.delete(x.id);
+    st.agents.put("you", { lastSeen: now, role: "human" });
+    st.settings.set({ ...st.settings.get(), paused: false, worktrees: false, autoReview: true });
+  });
+  /** Archives "p" at the moment `starter` has picked its work but not yet inserted the run: between the two it looks for the folder. */
+  const archiveDuring = (starter: string) => {
+    const real = fsp.access;
+    const hook = { fired: false, restore: () => { fsp.access = real; } };
+    fsp.access = async (...a: Parameters<typeof real>) => {
+      if (!hook.fired && a[0] === proj && new Error().stack!.includes(starter)) { hook.fired = true; await setArchived(true); }
+      return real(...a);
+    };
+    return hook;
+  };
+  const addTask = (status: "review" | "blocked") => write("test", "system", st =>
+    st.tasks.insert({ title: "race " + status, description: "", status, project: "p", model: "fake:m", assignee: null, createdBy: "t", createdAt: now, updatedAt: now, log: [] }).id);
+  for (const { kind, starter, add } of [
+    { kind: "chat", starter: "maybeStartChatWithSlot", add: () => write("test", "system", st => { addMessage(st, { from: "you", to: "manager", project: "p", text: "race" }); return 0; }) },
+    { kind: "review", starter: "maybeStartReviewWithSlot", add: () => addTask("review") },
+    { kind: "triage", starter: "maybeStartTriageWithSlot", add: () => addTask("blocked") }
+  ] as const) {
+    const count = () => read(st => st.runs.list({ kind }).filter(r => r.project === "p").length);
+    const before = await count();
+    const hook = archiveDuring(starter);
+    let id = 0;
+    try {
+      id = await add();
+      await waitFor(kind + " picks its work", () => hook.fired);
+      await waitFor(kind + " gives the manager's slot back", () => !disp.managerActive());
+    } finally { hook.restore(); }
+    assert.equal(await count(), before, kind + ": nothing starts in a project archived meanwhile");
+    // the same work starts once the project is restored, so the check above really was about the archive
+    await setArchived(false);
+    await waitFor(kind + " starts after the restore", async () => (await count()) > before);
+    await waitFor(kind + " run to finish", () => !disp.managerActive());
+    if (id) await write("test", "system", st => { st.tasks.delete(id); });
+  }
   groups++;
 }
 

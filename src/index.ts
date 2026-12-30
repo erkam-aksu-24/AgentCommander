@@ -323,11 +323,12 @@ Example: id=3, claim=true → you own task 3 and it becomes in_progress. Later: 
       if (claim) {
         if (t.assignee && t.assignee !== AGENT_NAME)
           return { err: `Task #${id} is already owned by ${t.assignee}. Ask them via collab_send_message, or reassign explicitly with assignee.` };
-        if (onHold(st.projects.all(), t.project))
-          return { err: `Task #${id} cannot be claimed: its project "${t.project}" is archived or no longer registered.` };
         patch.assignee = AGENT_NAME;
         if (!status) status = "in_progress";
       }
+      // work that was already going on may still report
+      if ((claim || (status === "in_progress" && t.status !== "in_progress")) && onHold(st.projects.all(), t.project))
+        return { err: `Task #${id} cannot be started: its project "${t.project}" is archived or no longer registered.` };
       if (ROLE === "worker" && status === "done")
         return { err: `Workers cannot mark tasks done. Set status="review" with a note describing what changed; the manager approves it.` };
       const now = new Date().toISOString();

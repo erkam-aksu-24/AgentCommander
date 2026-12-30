@@ -23,13 +23,25 @@ const DRAIN_MS = 2000;
 /** package.json scripts offered as checks, cheapest first. */
 const SCRIPTS = ["lint", "typecheck", "build", "test"];
 
-/** Commands to suggest for a project folder; empty when its package.json has none of the usual scripts. */
+/** Files `dotnet build` looks for when it gets no file name: solutions and every kind of project, docker-compose.dcproj included. */
+const DOTNET_FILE = /\.(slnx?|\w*proj)$/i;
+const DOTNET_BUILDS = /\.(slnx?|csproj|fsproj|vbproj)$/i;
+
+/** Only for a folder with exactly one such file: with several, dotnet usually stops because it cannot tell which one is meant. */
+async function dotnetCommands(dir: string): Promise<string[]> {
+  const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+  const found = entries.filter(e => !e.isDirectory() && DOTNET_FILE.test(e.name));
+  return found.length === 1 && DOTNET_BUILDS.test(found[0]!.name) ? ["dotnet build", "dotnet test"] : [];
+}
+
+/** Commands to suggest for a project folder: the usual package.json scripts, then the .NET ones; empty when there is neither. */
 export async function suggestGate(dir: string): Promise<string[]> {
   const scripts = (await readPkg(dir))?.scripts ?? {};
   const pm = await detectPm(dir);
-  return SCRIPTS
+  const npm = SCRIPTS
     .filter(n => typeof scripts[n] === "string" && !/no test specified/i.test(scripts[n])) // npm init's placeholder always fails
     .map(n => `${pm} run ${n}`);
+  return [...npm, ...await dotnetCommands(dir)];
 }
 
 /** Checks the panel's input. Blank lines are dropped; null = too many, too long, or not a list of strings. */

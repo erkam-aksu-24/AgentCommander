@@ -18,7 +18,7 @@ import { syncClaudeSkills } from "../../skillsync.js";
 import { addMessage, memoryKey, setChatFrom } from "../../chat.js";
 import { agentProfile } from "../../profiles.js";
 import { read } from "../../db/tx.js";
-import { activeProjects, isArchived } from "../../projects.js";
+import { activeProjects, isArchived, onHold } from "../../projects.js";
 import { runProgress } from "../../dispatch/progress.js";
 import { t } from "../../i18n/index.js";
 
@@ -172,7 +172,8 @@ async function runCommand(cmdText: string, project?: string): Promise<{ text: st
     }
     case "triyaj": case "triage": {
       const n = await act(st => {
-        const blocked = st.tasks.list({ status: "blocked" });
+        const projects = st.projects.all();
+        const blocked = st.tasks.list({ status: "blocked" }).filter(t => !onHold(projects, t.project)); // the triage passes held tasks over
         for (const t of blocked) st.tasks.update(t.id, { triages: 0, triagedLog: undefined });
         return blocked.length;
       });
