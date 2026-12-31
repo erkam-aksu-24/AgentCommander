@@ -54,11 +54,12 @@ it("memories: filters, search with Turkish endings, updates, ids that are never 
   const [a, c, d] = await w(b, st => [
     st.memories.insert(mem("Otomatik kontrol varsayılan kapalı gelsin", { pinned: true })),
     st.memories.insert(mem("Şema sürümü her PR'da bir artar", { project: "p2", kind: "constraint" })),
-    st.memories.insert(mem("Giriş ekranı", { project: null, kind: "module", topic: "İstemci", origin: "agent", status: "stale", mergedInto: 1 }))
+    st.memories.insert(mem("Giriş ekranı", { project: null, kind: "module", topic: "İstemci", origin: "agent", status: "stale", mergedInto: 1, target: { role: "worker", levels: [5, 6] }, overrides: 2 }))
   ]);
   assert.deepEqual([a!.id, c!.id, d!.id], [1, 2, 3]);
   await b.read(st => {
-    assert.deepEqual(st.memories.get(3), { id: 3, ...mem("Giriş ekranı", { project: null, kind: "module", topic: "İstemci", origin: "agent", status: "stale", mergedInto: 1 }) });
+    assert.deepEqual(st.memories.get(3), { id: 3, ...mem("Giriş ekranı", { project: null, kind: "module", topic: "İstemci", origin: "agent", status: "stale", mergedInto: 1, target: { role: "worker", levels: [5, 6] }, overrides: 2 }) });
+    assert.equal("target" in st.memories.get(1)! || "overrides" in st.memories.get(1)!, false);
     assert.deepEqual(st.memories.list().map(m => m.id), [1, 2, 3]);
     assert.deepEqual(st.memories.list({ project: null }).map(m => m.id), [3]);
     assert.deepEqual(st.memories.list({ project: "p1", status: "active", pinned: true }).map(m => m.id), [1]);
@@ -72,6 +73,8 @@ it("memories: filters, search with Turkish endings, updates, ids that are never 
   await w(b, st => {
     const m = st.memories.update(1, { text: "Bütçe yok", pinned: undefined })!;
     assert.equal("pinned" in m, false);
+    assert.deepEqual(st.memories.update(1, { target: { role: "manager" }, overrides: 2 }), { ...m, target: { role: "manager" }, overrides: 2 });
+    assert.deepEqual(st.memories.update(1, { target: undefined, overrides: undefined }), m);
     assert.equal(st.memories.update(99, { text: "x" }), undefined);
     assert.equal(st.memories.delete(3), true);
     assert.equal(st.memories.delete(3), false);

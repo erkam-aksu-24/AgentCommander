@@ -356,7 +356,7 @@ it("a version 7 database is upgraded in place: projects are kept, memory records
 it("a version 8 database is upgraded in place: projects are kept, one can be archived", async dir => {
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "fresh");
   const db = new DatabaseSync(path.join(dir, "state.db"));
-  db.exec("ALTER TABLE projects DROP COLUMN archived_at; PRAGMA user_version = 8;");
+  db.exec("ALTER TABLE projects DROP COLUMN archived_at; ALTER TABLE memories DROP COLUMN target; ALTER TABLE memories DROP COLUMN overrides; PRAGMA user_version = 8;");
   db.exec("INSERT INTO projects (name, path, git) VALUES ('eski', '/x', 1);");
   db.close();
   assert.equal(await migrateIfNeeded(dir, "dashboard"), "ready");
@@ -369,6 +369,29 @@ it("a version 8 database is upgraded in place: projects are kept, one can be arc
     await b.read(st => { assert.equal(st.projects.get("eski")!.archivedAt, T0); });
   } finally { b.close(); }
   const check = new DatabaseSync(path.join(dir, "state.db"));
+  assert.equal((check.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, SCHEMA_VERSION);
+  check.close();
+});
+
+it("a version 9 database is upgraded in place: memory records are kept, rules can get a target and replace another", async dir => {
+  assert.equal(await migrateIfNeeded(dir, "dashboard"), "fresh");
+  const file = path.join(dir, "state.db");
+  const columns = (d: DatabaseSync) => d.prepare("SELECT name, type, \"notnull\" FROM pragma_table_info('memories')").all();
+  const db = new DatabaseSync(file);
+  const fresh = columns(db);
+  db.exec("ALTER TABLE memories DROP COLUMN target; ALTER TABLE memories DROP COLUMN overrides; PRAGMA user_version = 9;");
+  db.exec(`INSERT INTO memories (project, kind, text, origin, sources, pinned, status, created_at, updated_at) VALUES (NULL, 'preference', 'Kısa rapor', 'user', '[{"type":"message","id":1}]', 1, 'active', '${T0}', '${T0}');`);
+  db.close();
+  assert.equal(await migrateIfNeeded(dir, "dashboard"), "ready");
+  const b = openSql(dir);
+  try {
+    const kept = { id: 1, project: null, kind: "preference" as const, text: "Kısa rapor", origin: "user" as const, sources: [{ type: "message" as const, id: 1 }], pinned: true, status: "active" as const, createdAt: T0, updatedAt: T0 };
+    await b.read(st => { assert.deepEqual(st.memories.list(), [kept]); });
+    await b.write("t", undefined, st => { st.memories.insert({ ...kept, project: "abc", kind: "constraint", target: { role: "worker", levels: [5] }, overrides: 1 }); });
+    await b.read(st => { assert.deepEqual([st.memories.get(2)!.target, st.memories.get(2)!.overrides], [{ role: "worker", levels: [5] }, 1]); });
+  } finally { b.close(); }
+  const check = new DatabaseSync(file);
+  assert.deepEqual(columns(check), fresh, "an upgraded database has the same columns as a new one");
   assert.equal((check.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, SCHEMA_VERSION);
   check.close();
 });

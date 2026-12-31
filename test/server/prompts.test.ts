@@ -27,8 +27,8 @@ describe("small blocks", () => {
     expect(conventionsBlock(" no tabs ")).toContain("BINDING");
     expect(conventionsBlock(" no tabs ")).toContain("no tabs");
   });
-  it("memory is capped at 4000 characters", () => {
-    expect(memoryBlock("m".repeat(9000)).length).toBeLessThan(4200);
+  it("memory is capped at its budget", () => {
+    expect(memoryBlock("m".repeat(9000)).length).toBeLessThan(5200);
   });
   it("user notes and skills are listed", () => {
     expect(userNotesBlock(["a", "b"])).toContain("- a\n- b");

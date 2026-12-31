@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { RunRequest } from "../src/engines/types.js";
-import type { MemorySettings, Task } from "../src/store.js";
+import type { Memory, MemorySettings, Task } from "../src/store.js";
 
 const dir = mkdtempSync(path.join(os.tmpdir(), "collab-feat-"));
 process.env.COLLAB_DIR = dir;
@@ -17,7 +17,7 @@ process.env.COLLAB_DIR = dir;
 const { setStoreRole, read, write } = await import("../src/db/tx.js");
 setStoreRole("dashboard");
 const { claudeEngine, setEnginesForTest } = await import("../src/engines/index.js");
-const { memoryScope } = await import("../src/memory.js");
+const { addMemory, memoryScope } = await import("../src/memory.js");
 const { memorySettings } = await import("../src/memory-config.js");
 const { startDispatcher, startInterviewTurn, startPlan } = await import("../src/dispatcher.js");
 const { saveSkill } = await import("../src/skills.js");
@@ -130,6 +130,23 @@ startDispatcher(m => console.error(m));
   const title = "Raporları CSV dışa aktar";
   assert.match((await runTask({ title })).req.prompt, /## Memory[^\n]*\nFrom the user:\n- \[request\] Raporlar her zaman CSV olarak dışa aktarılsın/);
   assert.doesNotMatch((await runTask({ title, project: "q" })).req.prompt, /## Memory|her zaman CSV olarak/, "another project's records stay out");
+
+  // rules reach the workers they are for; a project's own rule takes the place of the general one
+  const rules = await write("test", "system", st => {
+    const rule = (project: string | null, text: string, extra: Partial<Memory> = {}) =>
+      addMemory(st, { project, kind: project === null ? "preference" : "constraint", text, origin: "user", sources: [{ type: "panel", id: 0 }], ...extra })!.id;
+    const general = rule(null, "Yorumlar Türkçe yazılır");
+    return [general, rule(null, "Önce test yaz", { target: { role: "worker", levels: [5, 6] } }), rule(scope, "Yorumlar İngilizce yazılır", { overrides: general })];
+  });
+  const easy = (await runTask({ title: "Kolay iş", level: 2 })).req.prompt, hard = (await runTask({ title: "Zor iş", level: 5 })).req.prompt;
+  for (const prompt of [easy, hard]) {
+    assert.match(prompt, /## Memory[^\n]*\nRules of this project[^\n]*\n- \[constraint\] Yorumlar İngilizce yazılır\n/);
+    assert.doesNotMatch(prompt, /Yorumlar Türkçe/, "the general rule is replaced here");
+  }
+  assert.match(hard, /\n- \[preference\] Önce test yaz\n/);
+  assert.doesNotMatch(easy, /Önce test yaz/, "a rule for levels 5 and 6");
+  assert.match((await runTask({ title: "Diğer projede iş", project: "q", level: 2 })).req.prompt, /\n- \[preference\] Yorumlar Türkçe yazılır\n/);
+  await write("test", "system", st => { for (const id of rules) st.memories.delete(id); });
   await memory({ enabled: false });
   assert.doesNotMatch((await runTask({ title })).req.prompt, /## Memory/, "memory off");
 

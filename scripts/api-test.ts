@@ -17,8 +17,8 @@ import { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/client";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { openSql } from "../src/db/sql/store.js";
-import type { ChatCard, Memory, Settings } from "../src/store.js";
-import { MEMORY_DEFAULTS } from "../src/memory-config.js";
+import type { ChatCard, Settings } from "../src/store.js";
+import { MEMORY_DEFAULTS, type MemoryView } from "../src/memory-config.js";
 import { lookup } from "../src/i18n/core.js";
 import { en } from "../src/i18n/locales/en/index.js";
 import { tr } from "../src/i18n/locales/tr/index.js";
@@ -433,7 +433,7 @@ try {
   // API token (X1): every state-changing request needs the per-process token that only the panel page carries.
   await test("X1", async () => {
     for (const [method, p] of [["POST", "/api/pause"], ["POST", "/api/shutdown"], ["POST", "/api/task/1/approve"], ["PUT", "/api/state"], ["DELETE", "/api/task/1"], ["PATCH", "/api/settings"],
-      ["POST", "/api/memory"], ["POST", "/api/memory/change"], ["POST", "/api/memory/delete"], ["POST", "/api/memory/run"], ["POST", "/api/memory/note/delete"]] as const) {
+      ["POST", "/api/memory"], ["POST", "/api/memory/change"], ["POST", "/api/memory/scope"], ["POST", "/api/memory/delete"], ["POST", "/api/memory/run"], ["POST", "/api/memory/note/delete"]] as const) {
       const r = await req(method, p, { json: {}, noToken: true });
       assert.equal(r.status, 403, `X1 ${method} ${p} without token`);
       assertJsonHeaders(r, `X1 ${method} ${p}`);
@@ -1681,11 +1681,10 @@ try {
 
   // Memory (Y1): the panel's records, the settings and the agents' search. No memory agent is ever started: the dispatcher stays paused.
   await test("Y1", async () => {
-    type View = { records: Memory[]; counts: { active: number; stale: number; pinned: number }; waiting: number; agentRunning: boolean };
     const view = async (query = "") => {
       const r = await get("/api/memory" + query);
       assert.equal(r.status, 200, `Y1 GET /api/memory${query}`);
-      return r.json as View;
+      return r.json as MemoryView;
     };
     const state = async () => (await get("/api/state")).json as { settings: Settings; notes: Record<string, unknown> };
     const add = async (project: string, kind: string, text: string) => {
@@ -1706,10 +1705,62 @@ try {
     const store = openSql(srv.dir);
     const record = (id: number) => store.read(st => st.memories.get(id)!);
     const general: number[] = [];
+    const rules = async () => {
+      const rule = async (body: Record<string, unknown>) => {
+        const r = await post("/api/memory", body);
+        assert.equal(r.status, 200, JSON.stringify(r.json));
+        return (r.json as { id: number }).id;
+      };
+      const badTarget = "Geçersiz hedef: yalnızca kuralların hedefi olur (üst ajan, işçiler ya da 1–6 arası seviyeler).";
+      const badLink = "Yalnızca bir proje kuralı, geçerli bir genel kuralın yerine geçebilir.";
+      const g = await rule({ kind: "preference", text: "Yorumlar Türkçe yazılır", target: { role: "worker", levels: [6, 5] } });
+      const own = await rule({ project: "y1", kind: "constraint", text: "Yorumlar İngilizce yazılır", overrides: g });
+      assert.deepEqual([(await record(g)).target, (await record(own)).overrides], [{ role: "worker", levels: [5, 6] }, g], "Y1 rule");
+      await refused("/api/memory", { kind: "preference", text: "x", target: { role: "worker", levels: [9] } }, 400, badTarget);
+      await refused("/api/memory", { project: "y1", kind: "fact", text: "x", target: { role: "manager" } }, 400, badTarget);
+      for (const body of [{ kind: "preference", overrides: g }, { project: "y1", kind: "fact", overrides: g }, { project: "y1", kind: "constraint", overrides: own }, { kind: "constraint", overrides: g }])
+        await refused("/api/memory", { text: "x", ...body }, 400, badLink);
+
+      const project = await view("?project=y1");
+      assert.deepEqual([project.general.map(m => m.id), project.replacedBy], [[g], { [g]: [{ id: own }] }], "Y1 a project lists the general rules");
+      assert.deepEqual((await view()).replacedBy, { [g]: [{ id: own }] }, "Y1 the general view shows where a rule is replaced");
+
+      await change({ id: g, target: { role: "manager" } });
+      assert.deepEqual((await record(g)).target, { role: "manager" });
+      await change({ id: g, pinned: true });
+      assert.deepEqual((await record(g)).target, { role: "manager" }, "Y1 another change keeps the target");
+      await change({ id: g, target: null, pinned: false });
+      assert.ok(!("target" in (await record(g))), "Y1 for everyone again");
+      await refused("/api/memory/change", { id: g, target: "herkes" }, 400, badTarget);
+
+      // moving
+      const move = async (id: number, to: string) => assert.deepEqual((await post("/api/memory/scope", { id, project: to })).json, { ok: true });
+      await move(own, "");
+      assert.deepEqual([(await record(own)).project, (await record(own)).kind, (await record(g)).status, (await record(g)).mergedInto], [null, "preference", "stale", own], "Y1 made general");
+      await move(own, "y1");
+      assert.equal((await record(own)).kind, "constraint", "Y1 the project's own again");
+      await refused("/api/memory/scope", { id: own, project: "yok" }, 404, "project not found");
+      await refused("/api/memory/scope", { id: 999999 }, 404, "record not found");
+      const named = await rule({ project: "y1", kind: "constraint", text: "y1 için kısa yaz" }), wordy = await rule({ project: "y1", kind: "constraint", text: "u".repeat(301) });
+      await refused("/api/memory/scope", { id: named }, 400, "Metinde bir projenin adı, klasörü ya da bir görev numarası geçiyor. Genel yapmadan önce metni düzeltin.");
+      await refused("/api/memory/scope", { id: wordy }, 400, "Genel kural en çok 300 karakter olabilir. Önce kısaltın.");
+      await refused("/api/memory/scope", { id: general[0]!, project: "y1" }, 400, "Yalnızca geçerli bir genel kural ya da sizin sözünüze dayanan bir proje kuralı taşınabilir.");
+
+      // no room left: adding, bringing back and making general are refused, correcting one to be shorter is not
+      const full = "Genel kurallara yer kalmadı (en çok 20 kural ve 1800 karakter). Önce birini kısaltın, birleştirin ya da eskitin.";
+      const fill: number[] = [];
+      for (let i = 0; i < 6; i++) fill.push(await rule({ kind: "preference", text: `${i}`.padEnd(300, "d") }));
+      await refused("/api/memory", { kind: "preference", text: "bir tane daha" }, 400, full);
+      await refused("/api/memory/change", { id: g, stale: false }, 400, full);
+      await refused("/api/memory/scope", { id: own }, 400, full);
+      await change({ id: fill[0]!, text: "kısa" });
+      await change({ id: g, stale: false });
+      for (const id of [...fill, g, own, named, wordy]) assert.deepEqual((await post("/api/memory/delete", { id })).json, { ok: true });
+    };
     try {
       const before = await view();
       assert.equal(before.agentRunning, false);
-      assert.deepEqual(await view("?project=y1"), { records: [], counts: { active: 0, stale: 0, pinned: 0 }, waiting: 0, agentRunning: false });
+      assert.deepEqual(await view("?project=y1"), { records: [], counts: { active: 0, stale: 0, pinned: 0 }, waiting: 0, agentRunning: false, general: [], replacedBy: {} });
       const missing = await get("/api/memory?project=yok");
       assert.deepEqual([missing.status, missing.json], [404, { error: "project not found" }]);
 
@@ -1768,6 +1819,9 @@ try {
       await refused("/api/memory/change", { id: first, text: " " }, 400, "Kayıt boş olamaz.");
       await refused("/api/memory/change", { id: 999999, text: "metin" }, 404, "record not found");
 
+      // rules: target, taking the place of a general rule, moving between one project and all
+      await rules();
+
       // shared notes
       await store.write("manager", "manager", st => { st.notes.put("y1/not", { content: "x", updatedBy: "manager", updatedAt: new Date().toISOString() }); });
       assert.deepEqual((await post("/api/memory/note/delete", { key: "y1/not" })).json, { ok: true });
@@ -1790,6 +1844,11 @@ try {
         assert.ok(hit.text.includes("- [decision, user, panel] Ödeme ekranında kartlar saklanmasın"), "Y1 MCP hit: " + hit.text);
         assert.deepEqual(await find({ query: "zürafa", project: "y1" }), { isError: false, text: "No records match. Try other words." });
         assert.equal((await find({ query: "kartlar", project: "yok" })).isError, true);
+        const usual = await add("", "preference", "Tarihler gün.ay.yıl yazılır"), own = await post("/api/memory", { project: "y1", kind: "constraint", text: "Tarihler ISO biçiminde yazılır", overrides: usual });
+        const dates = (await find({ query: "tarihler", project: "y1" })).text;
+        assert.ok(dates.includes("ISO biçiminde") && !dates.includes("gün.ay.yıl"), "Y1 MCP: a replaced general rule stays out: " + dates);
+        assert.ok((await find({ query: "tarihler" })).text.includes("gün.ay.yıl"), "Y1 MCP: outside the project it applies");
+        for (const id of [usual, (own.json as { id: number }).id]) assert.deepEqual((await post("/api/memory/delete", { id })).json, { ok: true });
       } finally { await mcp.close(); }
 
       // running by hand needs an agent (never called with one: that would start an engine)

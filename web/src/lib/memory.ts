@@ -1,5 +1,5 @@
-import { MEMORY_KINDS, MEMORY_LIMITS, type MemoryView } from "../../../src/memory-config";
-import type { MemoryKind, MemorySettings, MemorySource, Note, Run } from "../api/types";
+import { MEMORY_KINDS, MEMORY_LIMITS, PREFERENCES_COUNT_MAX, PREFERENCES_MAX, type MemoryView, type Replacement } from "../../../src/memory-config";
+import type { Memory, MemoryKind, MemorySettings, MemorySource, Note, RuleTarget, Run } from "../api/types";
 import { localeTag, t } from "../i18n";
 import { taskCode } from "./board";
 
@@ -26,6 +26,25 @@ export function sourceText(s: MemorySource): string {
     : s.type === "note" ? t("memory.source.note") : t("memory.source.panel");
   return s.at ? what + " · " + whenText(s.at) : what;
 }
+
+export type TargetChoice = "all" | "manager" | "worker" | "levels";
+export const targetChoice = (target: RuleTarget | undefined): TargetChoice => (!target ? "all" : target.levels ? "levels" : target.role);
+/** Workers "of some levels" need at least one level. */
+export const targetReady = (target: RuleTarget | undefined): boolean => !target?.levels || target.levels.length > 0;
+export const toggleLevel = (target: RuleTarget | undefined, n: number): RuleTarget => {
+  const had = target?.levels ?? [];
+  return { role: "worker", levels: had.includes(n) ? had.filter(x => x !== n) : [...had, n].sort() };
+};
+export const targetText = (target: RuleTarget): string =>
+  target.levels ? t("memory.target.onlyLevels", { levels: target.levels.join(", ") }) : t(`memory.target.${target.role}`);
+
+/** "#6", or "#6 (whom it is for)" when the general rule still applies to the others. */
+export const replacementText = (r: Replacement): string => "#" + r.id + (r.target ? ` (${targetText(r.target)})` : "");
+
+/** How much of the room for general rules is taken. */
+export const generalUse = (rules: Pick<Memory, "text">[]): string => t("memory.rules.use", {
+  count: rules.length, countMax: PREFERENCES_COUNT_MAX, chars: rules.reduce((n, m) => n + m.text.length, 0), charsMax: PREFERENCES_MAX
+});
 
 /** Why "run now" cannot start the memory agent, or null when it can. */
 export function runBlock(s: MemorySettings, view: Pick<MemoryView, "agentRunning" | "waiting">): "off" | "noAgent" | "busy" | "nothing" | null {

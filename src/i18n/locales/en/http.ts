@@ -85,6 +85,14 @@ export default {
   memory: {
     empty: "A record cannot be empty.",
     kind: "Unknown kind of record.",
+    full: "No room for another general rule (at most {count} rules and {chars} characters). Shorten, combine or retire one first.",
+    target: "Invalid target: only rules have one (the manager, the workers, or levels 1–6).",
+    overrides: "Only a project rule can take the place of an active general rule.",
+    move: {
+      notRule: "Only an active general rule, or a project rule in your own words, can be moved.",
+      long: "A general rule can have at most {max} characters. Shorten it first.",
+      namesProject: "The text names a project, its folder or a task number. Correct it before you make the rule general.",
+    },
     engineCannot: "{engine} cannot be the memory agent.",
     unknownModel: "Unknown model for the memory agent: {model}",
     range: "Invalid value: messages must be 1–200, idle time 1–1440 min, minimum interval 0–1440 min.",

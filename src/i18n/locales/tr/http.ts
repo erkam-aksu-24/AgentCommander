@@ -84,6 +84,14 @@ export default {
   memory: {
     empty: "Kayıt boş olamaz.",
     kind: "Geçersiz kayıt türü.",
+    full: "Genel kurallara yer kalmadı (en çok {count} kural ve {chars} karakter). Önce birini kısaltın, birleştirin ya da eskitin.",
+    target: "Geçersiz hedef: yalnızca kuralların hedefi olur (üst ajan, işçiler ya da 1–6 arası seviyeler).",
+    overrides: "Yalnızca bir proje kuralı, geçerli bir genel kuralın yerine geçebilir.",
+    move: {
+      notRule: "Yalnızca geçerli bir genel kural ya da sizin sözünüze dayanan bir proje kuralı taşınabilir.",
+      long: "Genel kural en çok {max} karakter olabilir. Önce kısaltın.",
+      namesProject: "Metinde bir projenin adı, klasörü ya da bir görev numarası geçiyor. Genel yapmadan önce metni düzeltin.",
+    },
     engineCannot: "{engine} hafıza ajanı olamıyor.",
     unknownModel: "Hafıza ajanı için bilinmeyen model: {model}",
     range: "Geçersiz değer: mesaj sayısı 1–200, boşta kalma 1–1440 dk, en az aralık 0–1440 dk olmalı.",

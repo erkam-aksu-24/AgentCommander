@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MemorySettings, Run } from "../api/types";
-import { ADD_KINDS, emptyText, lastRun, limitValue, runBlock, sortedNotes, sourceText } from "./memory";
+import { ADD_KINDS, emptyText, lastRun, limitValue, runBlock, sortedNotes, sourceText, targetChoice, targetReady, targetText, toggleLevel } from "./memory";
 
 const settings: MemorySettings = { enabled: true, everyMessages: 10, idleMinutes: 10, minIntervalMinutes: 30, agent: { engine: "claude", model: "haiku" } };
 const view = { agentRunning: false, waiting: 3 };
@@ -42,6 +42,14 @@ describe("memory", () => {
   it("does not offer summaries for adding", () => {
     expect(ADD_KINDS).not.toContain("summary");
     expect(ADD_KINDS).toContain("profile");
+  });
+
+  it("edits whom a rule is for", () => {
+    expect([undefined, { role: "manager" }, { role: "worker" }, { role: "worker", levels: [] }].map(x => targetChoice(x as never))).toEqual(["all", "manager", "worker", "levels"]);
+    const five = toggleLevel(undefined, 5);
+    expect(toggleLevel(five, 2)).toEqual({ role: "worker", levels: [2, 5] });
+    expect([undefined, five, toggleLevel(five, 5)].map(targetReady)).toEqual([true, true, false]);
+    expect([targetText(five), targetText({ role: "manager" })]).toEqual(["İşçiler · seviye 5", "Üst ajan"]);
   });
 
   it("lists shared notes newest first", () => {

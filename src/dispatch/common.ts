@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { COLLAB_DIR, type Engine, type Run, type Settings } from "../store.js";
 import { chatContext } from "../chat.js";
 import { memoryText } from "../memory.js";
+import { MEMORY_BUDGET } from "../memory-config.js";
 import type { Store } from "../db/api.js";
 import { write } from "../db/tx.js";
 import type { Route } from "../models.js";
@@ -43,7 +44,7 @@ export function humanNotes(st: Store, project?: string | null): string[] {
 
 /** Memory for a manager run; `seen` is text its prompt carries anyway. */
 export const managerMemory = (st: Store, project: string | null | undefined, about: string, seen = "") =>
-  memoryText(st, { project, about, seen, budget: 4000, reader: "manager" });
+  memoryText(st, { project, about, seen, budget: MEMORY_BUDGET, reader: { role: "manager" } });
 
 export const workerLabel = (r: Pick<Route, "engine" | "model">) => {
   const s = (r.engine === "agy" ? r.model : `${r.engine}-${r.model}`).replace(/[/~#:]/g, "-");

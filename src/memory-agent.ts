@@ -4,8 +4,9 @@
  * pinned or corrected are out of its reach. A merge keeps the merged records as history.
  */
 import type { Store } from "./db/api.js";
-import { MEMORY_KINDS, MEMORY_LONG_MAX, MEMORY_TEXT_MAX, memoryTextMax, PREFERENCE_MAX, PREFERENCES_MAX } from "./memory-config.js";
+import { isRule, MEMORY_KINDS, MEMORY_LONG_MAX, MEMORY_TEXT_MAX, memoryTextMax, PREFERENCE_MAX, PREFERENCES_COUNT_MAX, PREFERENCES_MAX } from "./memory-config.js";
 import { addMemory, cut, mergeSources, taskOutcome, type RawBatch } from "./memory.js";
+import { generalFits, relink } from "./memory-rules.js";
 import type { Memory, MemoryKind, MemorySettings, MemorySource } from "./store.js";
 
 const RAW_MAX = 12_000;  // characters of raw records per run: Windows command lines max out near 32K
@@ -63,7 +64,7 @@ export function memoryPrompt(projectName: string | null, items: RawItem[], known
     `Memory tells an agent how this user works and what output they expect, so that they never have to explain it twice. It is NOT a log or a summary of the conversation: what was asked, done, finished, reported or is still open is on the task board and in the chat already.`,
     `Test for every record: would it still change what an agent does months from now, in a task nobody has thought of yet? If not, leave it out. A few good records beat many.`,
     `\n## Kinds`,
-    `- preference: how the user works and what they expect in ANY project. Go through these one by one: what they want to see or approve before work starts; how results and reports should look (format, language, length, detail); what they keep for themselves; which rules they set for the agents' work; how they check quality; what they reject or do not care about. Look for what they repeat, correct, refuse or complain about, and for the reason behind it. Write a rule an agent can follow, at most ${PREFERENCE_MAX} characters, without project names, task numbers, file names or dates. An order for one task is not a preference; the habit behind several such orders is. All preferences together stay under ${PREFERENCES_MAX} characters: when they get close, merge or shorten instead of adding.`,
+    `- preference: how the user works and what they expect in ANY project. Go through these one by one: what they want to see or approve before work starts; how results and reports should look (format, language, length, detail); what they keep for themselves; which rules they set for the agents' work; how they check quality; what they reject or do not care about. Look for what they repeat, correct, refuse or complain about, and for the reason behind it. Write a rule an agent can follow, at most ${PREFERENCE_MAX} characters, without project names, task numbers, file names or dates. An order for one task is not a preference; the habit behind several such orders is. There is room for ${PREFERENCES_COUNT_MAX} preferences and ${PREFERENCES_MAX} characters altogether, and what goes beyond is refused: when they get close, merge or shorten instead of adding.`,
     ...(projectName ? [
       `- constraint: a lasting rule or limit of this project only. decision: a choice later work must follow, with its reason. fact: something lasting about the project that is not obvious from its files.`,
       `- module: how one part of the project works now (topic = its name). Keep one record per module and update it instead of adding another.`,
@@ -135,14 +136,14 @@ export function parseMemoryOps(raw: unknown): MemoryOps | null {
 
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 
-/** The sources that are really in the batch, and whether they show that the user said it. Only the user's own words count for a preference. */
-function checkSources(given: SourceRef[], items: ReadonlyMap<string, RawItem>, kind: MemoryKind | undefined): { sources: MemorySource[]; origin: Memory["origin"] } {
+/** The sources that are really in the batch, and whether they show that the user said it. Only the user's own words count for a rule. */
+function checkSources(given: SourceRef[], items: ReadonlyMap<string, RawItem>, rule: boolean): { sources: MemorySource[]; origin: Memory["origin"] } {
   const found = given.flatMap(s => {
     const item = items.get(s.ref);
     if (!item) return [];
     const quote = s.quote && s.quote.length >= 4 && flat(item.text).includes(flat(s.quote)) ? s.quote : undefined;
     return [{ user: item.from === "user" && !!quote, source: { ...item.source, ...(quote ? { quote } : {}) } }];
-  }).filter(f => f.user || kind !== "preference");
+  }).filter(f => f.user || !rule);
   return { sources: found.map(f => f.source), origin: found.length > 0 && found.every(f => f.user) ? "user" : "agent" };
 }
 
@@ -156,22 +157,28 @@ export function applyMemoryOps(st: Pick<Store, "memories">, scope: string | null
     return m && (m.project === scope || m.kind === "preference") && m.status === "active" && !locked(m) ? m : undefined;
   };
   for (const u of ops.update) {
-    const m = open(u.id), { sources, origin } = checkSources(u.sources, items, m?.kind);
-    if (!m || !sources.length) { n.refused++; continue; }
-    st.memories.update(m.id, { text: cut(u.text, memoryTextMax(m.kind)), sources: mergeSources(m.sources, sources), origin: m.origin === "user" ? origin : "agent", updatedAt: now });
+    const m = open(u.id), { sources, origin } = checkSources(u.sources, items, !!m && isRule(m));
+    const text = m && cut(u.text, memoryTextMax(m.kind));
+    if (!m || !text || !sources.length || (m.kind === "preference" && !generalFits(st, text, [m]))) { n.refused++; continue; }
+    st.memories.update(m.id, { text, sources: mergeSources(m.sources, sources), origin: m.origin === "user" ? origin : "agent", updatedAt: now });
     n.updated++;
   }
   for (const g of ops.merge) {
     const parts = g.ids.map(open).filter(m => m !== undefined);
-    const preferences = parts.filter(m => m.kind === "preference").length;
-    if (parts.length !== g.ids.length || (preferences && preferences !== parts.length)) { n.refused++; continue; }
-    const kind = parts.at(-1)!.kind, topic = parts.find(m => m.topic)?.topic;
+    // a rule keeps what makes it one: it only merges with rules of its kind, for the same readers and in place of the same general rule
+    const alike = new Set(parts.map(m => JSON.stringify(isRule(m) ? [m.kind, m.target, m.overrides] : []))).size === 1;
+    if (parts.length !== g.ids.length || !alike) { n.refused++; continue; }
+    const { kind, target, overrides } = parts.at(-1)!, topic = parts.find(m => m.topic)?.topic;
     const into = addMemory(st, {
-      project: scope, kind, ...(topic ? { topic } : {}), text: g.text,
+      project: scope, kind, ...(topic ? { topic } : {}), text: g.text, target, overrides,
       origin: parts.every(m => m.origin === "user") ? "user" : "agent", sources: parts.reduce<MemorySource[]>((a, m) => mergeSources(a, m.sources), [])
-    }, now);
+    }, now, kind === "preference" ? parts : []);
     if (!into) { n.refused++; continue; }
-    for (const m of parts) if (m.id !== into.id) st.memories.update(m.id, { status: "stale", mergedInto: into.id, updatedAt: now });
+    for (const m of parts) {
+      if (m.id === into.id) continue;
+      st.memories.update(m.id, { status: "stale", mergedInto: into.id, updatedAt: now });
+      relink(st, m.id, into.id);
+    }
     n.merged++;
   }
   for (const id of ops.stale) {
@@ -180,7 +187,7 @@ export function applyMemoryOps(st: Pick<Store, "memories">, scope: string | null
     n.stale++;
   }
   for (const a of ops.add) {
-    const { sources, origin } = checkSources(a.sources, items, a.kind);
+    const { sources, origin } = checkSources(a.sources, items, a.kind === "preference");
     if (sources.length && addMemory(st, { project: scope, kind: a.kind, ...(a.topic ? { topic: a.topic } : {}), text: a.text, origin, sources }, now)) n.added++; else n.refused++;
   }
   return n;
