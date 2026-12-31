@@ -1,17 +1,20 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { memorySettings } from "../../../../src/memory-config";
 import { useApp } from "../../api/AppState";
 import { useEngines } from "../../api/useEngines";
+import type { Memory } from "../../api/types";
 import { useMemory } from "../../api/useMemory";
 import { Loading } from "../../components/Loading";
 import { useToast } from "../../components/Toast";
 import { t } from "../../i18n";
 import { projectNames, validProjectFilter } from "../../lib/derive";
-import { emptyText, lastRun, runBlock } from "../../lib/memory";
+import { emptyText, generalUse, lastRun, runBlock } from "../../lib/memory";
 import { engineLabel } from "../../lib/models";
 import { AddForm } from "./AddForm";
+import { GeneralRules } from "./GeneralRules";
 import { NotesBox } from "./NotesBox";
 import { RecordRow } from "./RecordRow";
+import { useAddDraft } from "./useAddDraft";
 
 export function MemoryView({ projFilter }: { projFilter: string }) {
   const { state, act } = useApp();
@@ -25,6 +28,8 @@ export function MemoryView({ projFilter }: { projFilter: string }) {
   const [status, setStatus] = useState<"active" | "stale">("active");
   const project = state ? validProjectFilter(state, scope) : scope;
   const { view, error, q, reload } = useMemory(project, search, status);
+  const form = useAddDraft();
+  const addText = useRef<HTMLTextAreaElement>(null);
   if (!state) return <Loading />;
 
   const memory = memorySettings(state.settings);
@@ -35,6 +40,12 @@ export function MemoryView({ projFilter }: { projFilter: string }) {
     if (!await act("/api/memory/run", { project }, { quiet: true })) return;
     toast(t("memory.run.started"));
     await reload();
+  };
+
+  /** Starts a rule of this project that takes the place of a general one. */
+  const replace = (rule: Memory) => {
+    form.setDraft({ kind: "constraint", text: rule.text, target: rule.target, overrides: rule.id });
+    addText.current?.focus();
   };
 
   return (
@@ -65,6 +76,7 @@ export function MemoryView({ projFilter }: { projFilter: string }) {
             <div className="row memsum">
               <span>{t("memory.summary", { ...view.counts, waiting: view.waiting })}</span>
               <span>{t("memory.recorder", { who: recorder })}</span>
+              {project ? null : <span>{t("memory.rules.general", { use: generalUse(view.general) })}</span>}
               {view.agentRunning ? <span className="bdg info">{t("memory.running")}</span> : null}
               {/* The title sits on the wrapper: a disabled button shows none. */}
               <span title={t(block ? `memory.run.${block}` : "memory.run.ready")}>
@@ -77,13 +89,14 @@ export function MemoryView({ projFilter }: { projFilter: string }) {
           {!view ? (error ? null : <Loading />) : view.records.length ? (
             <>
               <ul className="memlist">
-                {view.records.map(m => <RecordRow key={m.id} record={m} onChanged={() => void reload()} />)}
+                {view.records.map(m => <RecordRow key={m.id} record={m} replacedBy={view.replacedBy[m.id]} onChanged={() => void reload()} />)}
               </ul>
               {!q && view.records.length < view.counts[status] ? <div className="hint memsum">{t("memory.truncated", { count: view.records.length })}</div> : null}
             </>
           ) : <div className="empty">{emptyText(q, status, project)}</div>}
         </div>
-        <AddForm project={project} onAdded={() => void reload()} />
+        {view && project ? <GeneralRules rules={view.general} replacedBy={view.replacedBy} project={project} onReplace={replace} onChanged={() => void reload()} /> : null}
+        <AddForm project={project} form={form} textRef={addText} onAdded={() => void reload()} />
         <NotesBox />
       </section>
     </div>

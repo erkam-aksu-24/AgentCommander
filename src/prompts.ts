@@ -4,6 +4,7 @@ import { COLLAB_DIR, LEVELS, LEVEL_LABELS, type AgentProfile, type Interview, ty
 import { CONTEXT7_PROMPT } from "./context7.js";
 import { getEngine } from "./engines/index.js";
 import { MAX_OPTIONS, MAX_QUESTIONS, MIN_OPTIONS, MIN_QUESTIONS, transcript } from "./interview.js";
+import { MEMORY_BUDGET } from "./memory-config.js";
 import { agentProfile, levelSlot } from "./profiles.js";
 import type { SkillIndexEntry } from "./skills.js";
 
@@ -100,7 +101,7 @@ export function userNotesBlock(notes: string[]): string {
 
 /** Records from earlier work (memory.ts memoryText, which picks them to fit; the cut here is only the last guard). */
 export function memoryBlock(records?: string): string {
-  return records?.trim() ? "\n## Memory (from earlier work; it may be out of date: the files, the task text and the user's newest words come first)\n" + records.trim().slice(0, 4000) : "";
+  return records?.trim() ? "\n## Memory (from earlier work; it may be out of date: the files, the task text and the user's newest words come first)\n" + records.trim().slice(0, MEMORY_BUDGET) : "";
 }
 
 /** Skills the user invoked with /skill-name in the message box: the manager applies them as the coordinator and attaches them to the tasks it creates. */

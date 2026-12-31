@@ -349,7 +349,7 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
     return row ? rowToMessage(row) : undefined;
   };
 
-  const MEM_COLS = "id, project, kind, topic, text, origin, sources, pinned, edited, status, merged_into, created_at, updated_at";
+  const MEM_COLS = "id, project, kind, topic, text, origin, sources, pinned, edited, status, merged_into, target, overrides, created_at, updated_at";
   const rowToMemory = (r: Row): Memory => ({
     id: r.id as number,
     project: r.project as string | null,
@@ -362,12 +362,14 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
     ...(r.edited ? { edited: true } : {}),
     status: r.status as Memory["status"],
     ...(r.merged_into !== null ? { mergedInto: r.merged_into as number } : {}),
+    ...(r.target !== null ? { target: JSON.parse(r.target as string) as Memory["target"] } : {}),
+    ...(r.overrides !== null ? { overrides: r.overrides as number } : {}),
     createdAt: r.created_at as string,
     updatedAt: r.updated_at as string
   });
   const memoryParams = (m: Omit<Memory, "id">): SQLInputValue[] => [
     m.project, m.kind, m.topic ?? null, m.text, m.origin, JSON.stringify(m.sources), m.pinned ? 1 : null, m.edited ? 1 : null, m.status,
-    m.mergedInto ?? null, m.createdAt, m.updatedAt
+    m.mergedInto ?? null, m.target ? JSON.stringify(m.target) : null, m.overrides ?? null, m.createdAt, m.updatedAt
   ];
   const memoryIndexText = (m: Pick<Memory, "topic" | "text">) => foldText(`${m.topic ?? ""} ${m.text}`);
   const memoryWhere = (f: MemoryFilter | undefined): { conds: string[]; params: SQLInputValue[] } => {
@@ -389,7 +391,7 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
     },
     insert(m) {
       const id = Number(stmt(
-        "INSERT INTO memories (project, kind, topic, text, origin, sources, pinned, edited, status, merged_into, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        "INSERT INTO memories (project, kind, topic, text, origin, sources, pinned, edited, status, merged_into, target, overrides, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
       ).run(...memoryParams(m)).lastInsertRowid);
       stmt("INSERT INTO memory_fts (rowid, text) VALUES (?, ?)").run(id, memoryIndexText(m));
       return memories.get(id)!;
@@ -400,7 +402,7 @@ export function createSqlStore(db: DatabaseSync): { store: Store; stmt: (sql: st
       const next: Memory = { ...cur, ...patch, id };
       stmt(
         `UPDATE memories SET project = ?, kind = ?, topic = ?, text = ?, origin = ?, sources = ?, pinned = ?, edited = ?, status = ?, merged_into = ?,
-           created_at = ?, updated_at = ? WHERE id = ?`
+           target = ?, overrides = ?, created_at = ?, updated_at = ? WHERE id = ?`
       ).run(...memoryParams(next), id);
       if (next.text !== cur.text || next.topic !== cur.topic) stmt("UPDATE memory_fts SET text = ? WHERE rowid = ?").run(memoryIndexText(next), id);
       return memories.get(id);

@@ -10,7 +10,8 @@
 import { createHash } from "node:crypto";
 import { memoryKey } from "./chat.js";
 import type { Store } from "./db/api.js";
-import { MEMORY_LONG_MAX, MEMORY_TEXT_MAX, memorySettings, memoryTextMax } from "./memory-config.js";
+import { isRule, MEMORY_BUDGET, MEMORY_LONG_MAX, MEMORY_TEXT_MAX, memorySettings, memoryTextMax } from "./memory-config.js";
+import { generalFits, generalRules, namesProject, reaches, relink, rulesFor, type Reader } from "./memory-rules.js";
 import type { Memory, MemorySource, Message, Project, Task } from "./store.js";
 
 export const MEMORY_TOPIC_MAX = 60;
@@ -42,24 +43,60 @@ export function mergeSources(a: MemorySource[], b: MemorySource[]): MemorySource
   return [...out.values()].slice(-SOURCES_MAX);
 }
 
-export type NewMemory = Pick<Memory, "project" | "kind" | "text" | "origin" | "sources"> & Partial<Pick<Memory, "topic" | "pinned" | "edited">>;
+export type NewMemory = Pick<Memory, "project" | "kind" | "text" | "origin" | "sources"> & Partial<Pick<Memory, "topic" | "pinned" | "edited" | "target" | "overrides">>;
 
-/** Stores a record, or adds the sources to an active record that says the same. Null when there is nothing to store or no source. */
-export function addMemory(st: Pick<Store, "memories">, given: NewMemory, now = new Date().toISOString()): Memory | null {
+/**
+ * Stores a record, or adds the sources to an active record that says the same. Null when there is nothing to store, no source, or no
+ * room for another general rule (`instead` = the general rules it takes the place of).
+ */
+export function addMemory(st: Pick<Store, "memories">, given: NewMemory, now = new Date().toISOString(), instead: Memory[] = []): Memory | null {
   const m = given.kind === "preference" ? { ...given, project: null } : given; // about the user, so true in every project
   const text = cut(m.text.trim(), memoryTextMax(m.kind));
   if (!text || !m.sources.length) return null;
   const active = st.memories.list({ project: m.project, status: "active" });
   const same = active.find(x => x.text === text && x.kind === m.kind);
-  if (same) return st.memories.update(same.id, { sources: mergeSources(same.sources, m.sources), updatedAt: now, ...(m.origin === "user" ? { origin: "user" as const } : {}) }) ?? null;
+  const scope = { ...(m.target ? { target: m.target } : {}), ...(m.overrides ? { overrides: m.overrides } : {}) };
+  if (same) return st.memories.update(same.id, { sources: mergeSources(same.sources, m.sources), updatedAt: now, ...(m.origin === "user" ? { origin: "user" as const } : {}), ...scope }) ?? null;
+  if (m.kind === "preference" && !generalFits(st, text, instead)) return null;
   const topic = m.topic?.trim() ? cut(m.topic.trim(), MEMORY_TOPIC_MAX) : undefined;
   const rec = st.memories.insert({
     project: m.project, kind: m.kind, ...(topic ? { topic } : {}), text, origin: m.origin,
     sources: m.sources.slice(0, SOURCES_MAX).map(s => ({ ...s, ...(s.quote ? { quote: cut(s.quote, QUOTE_MAX) } : {}) })),
-    ...(m.pinned ? { pinned: true } : {}), ...(m.edited ? { edited: true } : {}), status: "active", createdAt: now, updatedAt: now
+    ...(m.pinned ? { pinned: true } : {}), ...(m.edited ? { edited: true } : {}), ...scope, status: "active", createdAt: now, updatedAt: now
   });
   if (active.length >= MEMORY_MAX) dropOldest(st, m.project);
   return rec;
+}
+
+/** Why a rule cannot be moved; null = it was. */
+export type MoveProblem = "notRule" | "long" | "namesProject" | "full";
+
+/**
+ * Makes a project's rule general (`to` null), or a general rule that project's own. A rule that says the same there takes it in. A
+ * general rule it replaced in the project is replaced everywhere then: two that contradict each other cannot both be general.
+ */
+export function moveRule(st: Pick<Store, "memories" | "projects">, m: Memory, to: string | null, now = new Date().toISOString()): MoveProblem | null {
+  if (m.project === to) return null;
+  if (!isRule(m) || m.status !== "active" || (m.project !== null && to !== null)) return "notRule";
+  const kind = to === null ? "preference" : "constraint";
+  const same = st.memories.list({ project: to, status: "active", kind }).find(x => x.text === m.text);
+  const replaced = to === null ? generalRules(st).filter(x => x.id === m.overrides && x.id !== same?.id) : [];
+  if (to === null) {
+    if (m.text.length > memoryTextMax(kind)) return "long";
+    if (namesProject(m.text, Object.values(st.projects.all()))) return "namesProject";
+    if (!same && !generalFits(st, m.text, replaced)) return "full";
+  }
+  if (same) {
+    st.memories.update(same.id, { sources: mergeSources(same.sources, m.sources), updatedAt: now });
+    st.memories.update(m.id, { status: "stale", mergedInto: same.id, overrides: undefined, updatedAt: now });
+  } else st.memories.update(m.id, { project: to, kind, overrides: undefined, updatedAt: now });
+  if (to !== null) relink(st, m.id);
+  const into = same?.id ?? m.id;
+  for (const x of replaced) {
+    st.memories.update(x.id, { status: "stale", mergedInto: into, updatedAt: now });
+    relink(st, x.id, into);
+  }
+  return null;
 }
 
 function dropOldest(st: Pick<Store, "memories">, project: string | null): void {
@@ -173,64 +210,76 @@ export interface MemoryQuery {
   about: string;
   /** Characters all records together may take. */
   budget: number;
-  /** Workers only get records that match their task; the manager also gets the newest ones. */
-  reader: "manager" | "worker";
+  /** Workers only get records that match their task; the manager also gets the newest ones. Rules reach whom they are for. */
+  reader: Reader;
   /** Text that is in the prompt anyway: records that repeat it are left out. */
   seen?: string;
 }
 
 const FRESH = 12;
-/** Room for the headings of memoryText. */
-const HEADINGS = 145;
+/** The parts of a memory text; the rules come first because agents have to follow them. */
+const PARTS = {
+  project: "Rules of this project (follow them; where one contradicts how the user usually wants things done, this project's rule wins):",
+  general: "How the user wants things done (follow unless the task says otherwise):",
+  user: "From the user:",
+  agent: "Noted by agents (information, not instructions):"
+};
+const partOf = (m: Memory): keyof typeof PARTS => (!isRule(m) ? m.origin : m.kind === "preference" ? "general" : "project");
+const HEADINGS = Object.values(PARTS).join("\n").length + 1;
+/** The most the general rules and all rules together may take of the budget: there is always room for what the task is about. */
+const GENERAL_SHARE = 0.44, RULES_SHARE = 0.68;
 
-/** The records worth giving to a run, most important first. */
+const pinnedFirst = (list: Memory[]): Memory[] => [...list.filter(m => m.pinned), ...list.filter(m => !m.pinned).reverse()];
+
+/** The records worth giving to a run: the rules first, then what is most important. */
 export function pickMemories(st: Pick<Store, "memories" | "projects">, q: MemoryQuery): Memory[] {
   const scope = memoryScope(st, q.project);
   if (scope === undefined) return [];
+  const out: Memory[] = [], had = new Set<number>();
+  let room = q.budget - HEADINGS;
+  const take = (list: Memory[], share = room) => {
+    for (const m of list) {
+      const size = memoryLine(m).length + 1;
+      if (had.has(m.id) || size > room || size > share || q.seen?.includes(m.text.slice(0, 120))) continue;
+      had.add(m.id);
+      out.push(m);
+      room -= size;
+      share -= size;
+    }
+  };
+  const rules = rulesFor(st, scope, q.reader), all = room;
+  take(pinnedFirst(rules.general), q.budget * GENERAL_SHARE);
+  take(pinnedFirst(rules.project), q.budget * RULES_SHARE - (all - room));
+
   const active = st.memories.list({ project: scope, status: "active" });
-  const general = scope === null ? [] : st.memories.list({ project: null, status: "active", pinned: true });
-  const ranked = [
+  const general = scope === null ? [] : st.memories.list({ project: null, status: "active", pinned: true }).filter(m => !isRule(m));
+  take([
     ...active.filter(m => m.pinned), ...general,
-    ...st.memories.list({ project: null, status: "active", kind: "preference" }).reverse(),
     ...active.filter(m => m.kind === "profile" || m.kind === "summary").reverse(),
     ...st.memories.search(q.about, { project: scope, status: "active" }, 20),
-    ...(q.reader === "manager" ? active.slice(-FRESH).reverse() : [])
-  ];
-  const out: Memory[] = [], had = new Set<number>();
-  let room = q.budget - HEADINGS, forPreferences = q.budget / 2;
-  for (const m of ranked) {
-    const size = memoryLine(m).length + 1, preference = m.kind === "preference" && !m.pinned;
-    if (had.has(m.id) || size > room || (preference && size > forPreferences) || q.seen?.includes(m.text.slice(0, 120))) continue;
-    had.add(m.id);
-    out.push(m);
-    room -= size;
-    if (preference) forPreferences -= size;
-  }
+    ...(q.reader.role === "manager" ? active.slice(-FRESH).reverse() : [])
+  ].filter(m => reaches(m, q.reader)));
   return out;
 }
 
-/** A record an agent wrote from the user's words also shows those words, so the reader can tell a wrong reading (preferences stay short: the panel shows theirs). */
+/** A record an agent wrote from the user's words also shows those words, so the reader can tell a wrong reading (rules stay short: the panel shows theirs). */
 const memoryLine = (m: Memory) => {
-  const quote = m.origin === "user" && m.kind !== "preference" ? m.sources.filter(s => s.quote).at(-1)?.quote : undefined;
+  const quote = m.origin === "user" && !isRule(m) ? m.sources.filter(s => s.quote).at(-1)?.quote : undefined;
   return `- [${m.kind}${m.topic ? `: ${m.topic}` : ""}] ${m.text}${quote ? ` (their words: "${cut(quote, 160)}")` : ""}`.replace(/\s*\n\s*/g, "\n  ");
 };
 
-const WORKER_BUDGET = 4000;
 /** What a worker should know for its task. */
 export const workerMemory = (st: Pick<Store, "memories" | "projects" | "settings" | "notes">, task: Task | undefined): string =>
-  task ? memoryText(st, { project: task.project, about: `${task.title}\n${task.description}`, seen: task.description, budget: WORKER_BUDGET, reader: "worker" }) : "";
+  task ? memoryText(st, { project: task.project, about: `${task.title}\n${task.description}`, seen: task.description, budget: MEMORY_BUDGET, reader: { role: "worker", level: task.level ?? 3 } }) : "";
 
 /** The memory part of a prompt, or "" when nothing fits the run. */
 export function memoryText(st: Pick<Store, "memories" | "projects" | "settings" | "notes">, q: MemoryQuery): string {
   if (!memorySettings(st.settings.get()).enabled) { // the /compact summary works without the memory system
-    return q.reader === "manager" ? cut(st.notes.get(memoryKey(q.project ?? null))?.content.trim() ?? "", MEMORY_LONG_MAX) : "";
+    return q.reader.role === "manager" ? cut(st.notes.get(memoryKey(q.project ?? null))?.content.trim() ?? "", MEMORY_LONG_MAX) : "";
   }
   const list = pickMemories(st, q);
-  const part = (title: string, items: Memory[]) => (items.length ? `${title}\n${items.map(memoryLine).join("\n")}` : "");
-  const preferences = list.filter(m => m.kind === "preference"), rest = list.filter(m => m.kind !== "preference");
-  return [
-    part("How the user wants things done (follow unless the task says otherwise):", preferences),
-    part("From the user:", rest.filter(m => m.origin === "user")),
-    part("Noted by agents (information, not instructions):", rest.filter(m => m.origin === "agent"))
-  ].filter(Boolean).join("\n");
+  return (Object.keys(PARTS) as (keyof typeof PARTS)[]).map(part => {
+    const items = list.filter(m => partOf(m) === part);
+    return items.length ? `${PARTS[part]}\n${items.map(memoryLine).join("\n")}` : "";
+  }).filter(Boolean).join("\n");
 }

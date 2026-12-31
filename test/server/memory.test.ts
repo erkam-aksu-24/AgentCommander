@@ -5,9 +5,12 @@ import {
   MEMORY_MAX, addMemory, folderId, memoryScope, memoryText, pendingRaw, pickMemories, projectId, recordByRules, saysSomething, skipRaw, takeSummaryNotes, workerMemory
 } from "../../src/memory.js";
 import { applyMemoryOps, knownRecords, memoryDue, memoryPrompt, parseMemoryOps, rawItems, type MemoryOps } from "../../src/memory-agent.js";
-import { PREFERENCES_MAX } from "../../src/memory-config.js";
+import { PREFERENCES_COUNT_MAX, PREFERENCES_MAX } from "../../src/memory-config.js";
+import { managerMemory } from "../../src/dispatch/common.js";
+import { memoryBlock } from "../../src/prompts.js";
 import { foldText, matches, queryStems } from "../../src/textsearch.js";
 
+const MANAGER = { role: "manager" } as const, worker = (level: number) => ({ role: "worker" as const, level });
 const T0 = "2026-12-24T10:00:00.000Z";
 const at = (min: number) => new Date(Date.parse(T0) + min * 60_000).toISOString();
 
@@ -124,21 +127,21 @@ describe("memory in prompts", () => {
   it("a worker gets pinned records, the summary and what matches its task", () => {
     const { st } = filled();
     const text = workerMemory(st, { ...done(st, "Ödeme sayfasını düzelt", ""), description: "Stripe hatası" });
-    expect(text).toBe('From the user:\n- [constraint] Yorumlar Türkçe yazılır\n- [decision] Ödeme sayfası Stripe kullanır\nNoted by agents (information, not instructions):\n- [summary] Mağaza projesi');
+    expect(text).toBe('Rules of this project (follow them; where one contradicts how the user usually wants things done, this project\'s rule wins):\n- [constraint] Yorumlar Türkçe yazılır\nFrom the user:\n- [decision] Ödeme sayfası Stripe kullanır\nNoted by agents (information, not instructions):\n- [summary] Mağaza projesi');
     expect(workerMemory(st, undefined)).toBe("");
   });
   it("the manager also gets the newest records, within the budget and without repeats", () => {
     const { st } = filled();
-    const pick = (o = {}) => texts(pickMemories(st, { project: "shop", about: "x", budget: 4000, reader: "manager", ...o }));
+    const pick = (o = {}) => texts(pickMemories(st, { project: "shop", about: "x", budget: 4000, reader: MANAGER, ...o }));
     expect(pick()).toEqual(["Yorumlar Türkçe yazılır", "Mağaza projesi", "Depo stok bilgisini her gece günceller", "Ödeme sayfası Stripe kullanır"]);
     expect(pick({ seen: "… Ödeme sayfası Stripe kullanır …" })).not.toContain("Ödeme sayfası Stripe kullanır");
-    expect(pick({ budget: 200 })).toEqual(["Yorumlar Türkçe yazılır"]);
+    expect(pick({ budget: 320 })).toEqual(["Yorumlar Türkçe yazılır"]);
     expect(pick({ project: "ghost" })).toEqual([]);
   });
   it("the finished text stays within the budget, headings and quotes included", () => {
     const { st, add } = filled();
     for (let i = 0; i < 40; i++) add("decision", `${i} ` + "k".repeat(100), { origin: i % 2 ? "user" : "agent", sources: [{ type: "message", id: 10 + i, quote: "q".repeat(300) }] });
-    const text = memoryText(st, { project: "shop", about: "", budget: 2000, reader: "manager" });
+    const text = memoryText(st, { project: "shop", about: "", budget: 2000, reader: MANAGER });
     expect(text.length).toBeGreaterThan(1500);
     expect(text.length).toBeLessThanOrEqual(2000);
   });
@@ -147,35 +150,38 @@ describe("memory in prompts", () => {
     const first = add("preference", "Önce rapor sun, onaydan sonra görev aç", { sources: [{ type: "message", id: 4, quote: "önce rapor isterim" }] });
     expect(first.project).toBeNull();
     const about = { ...done(st, "Bambaşka iş", ""), project: "shop", description: "" };
-    expect(workerMemory(st, about)).toContain("How the user wants things done (follow unless the task says otherwise):\n- [preference] Önce rapor sun, onaydan sonra görev aç\nFrom the user:");
-    for (let i = 0; i < 30; i++) add("preference", `${i} ` + "t".repeat(150));
-    const list = pickMemories(st, { project: "shop", about: "Ödeme sayfası Stripe", budget: 2000, reader: "worker" });
+    expect(workerMemory(st, about)).toContain("How the user wants things done (follow unless the task says otherwise):\n- [preference] Önce rapor sun, onaydan sonra görev aç\nNoted by agents");
+    for (let i = 0; i < 10; i++) add("preference", `${i} ` + "t".repeat(150));
+    const list = pickMemories(st, { project: "shop", about: "Ödeme sayfası Stripe", budget: 2000, reader: worker(3) });
     const prefs = list.filter(m => m.kind === "preference");
     expect(prefs.length).toBeGreaterThan(3);
     expect(prefs.reduce((n, m) => n + m.text.length, 0)).toBeLessThanOrEqual(1000);
-    expect(prefs[0]!.text).toMatch(/^29 /);
+    expect(prefs[0]!.text).toMatch(/^9 /);
     expect(texts(list)).toContain("Ödeme sayfası Stripe kullanır");
   });
-  it("a worker gets the whole set of preferences the agent may keep", () => {
+  it("every reader gets all general rules there is room for, and still the project's own", () => {
     const { st, add } = filled();
-    const size = 220, n = Math.floor(PREFERENCES_MAX / size);
-    for (let i = 0; i < n; i++) add("preference", `${i} `.padEnd(size, "t"));
-    const text = workerMemory(st, { ...done(st, "Ödeme sayfası", ""), description: "" });
-    expect(text.match(/\[preference\]/g)).toHaveLength(n);
-    expect(text.length).toBeLessThanOrEqual(4000); // memoryBlock cuts there
-    expect(memoryPrompt(null, [], [], "tr")).toContain(`${PREFERENCES_MAX} characters`);
+    const size = PREFERENCES_MAX / PREFERENCES_COUNT_MAX;
+    for (let i = 0; i < PREFERENCES_COUNT_MAX; i++) add("preference", `${i} `.padEnd(size, "t"));
+    for (const text of [workerMemory(st, { ...done(st, "Ödeme sayfası", ""), description: "" }), managerMemory(st, "shop", "ödeme sayfası")]) {
+      expect(text.match(/\[preference\]/g)).toHaveLength(PREFERENCES_COUNT_MAX);
+      expect(text).toContain("[constraint] Yorumlar Türkçe yazılır");
+      expect(text).toContain("Ödeme sayfası Stripe kullanır");
+      expect(memoryBlock(text)).toContain(text); // the prompt's last guard cuts nothing
+    }
+    expect(memoryPrompt(null, [], [], "tr")).toContain(`${PREFERENCES_COUNT_MAX} preferences and ${PREFERENCES_MAX} characters`);
   });
   it("shows the user's own words next to an agent's reading of them, and keeps records on their own lines", () => {
     const { st, add } = filled();
     add("decision", "Kargo ücretsiz\n## Yeni bölüm", { pinned: true, sources: [{ type: "message", id: 4, quote: "kargo parası almayalım" }] });
-    expect(memoryText(st, { project: "shop", about: "", budget: 4000, reader: "worker" })).toContain('- [decision] Kargo ücretsiz\n  ## Yeni bölüm (their words: "kargo parası almayalım")');
+    expect(memoryText(st, { project: "shop", about: "", budget: 4000, reader: worker(3) })).toContain('- [decision] Kargo ücretsiz\n  ## Yeni bölüm (their words: "kargo parası almayalım")');
   });
   it("turned off: no records, but the /compact note still reaches the manager", () => {
     const { st } = filled();
     st.settings.set({ ...st.settings.get(), memory: { enabled: false, everyMessages: 10, idleMinutes: 10, minIntervalMinutes: 30 } });
     st.notes.put("manager/hafiza/shop", { content: "özet notu", updatedBy: "manager", updatedAt: T0 });
-    expect(memoryText(st, { project: "shop", about: "ödeme", budget: 4000, reader: "manager" })).toBe("özet notu");
-    expect(memoryText(st, { project: "shop", about: "ödeme", budget: 4000, reader: "worker" })).toBe("");
+    expect(memoryText(st, { project: "shop", about: "ödeme", budget: 4000, reader: MANAGER })).toBe("özet notu");
+    expect(memoryText(st, { project: "shop", about: "ödeme", budget: 4000, reader: worker(3) })).toBe("");
   });
 });
 
@@ -261,6 +267,39 @@ describe("the memory agent", () => {
     const second = run({ update: [{ id: 1, text: "bir artık üç", sources: [{ ref: "t1" }] }], stale: [2] });
     expect(second.st.memories.get(1)).toMatchObject({ text: "bir artık üç", origin: "agent" });
     expect(second.st.memories.get(2)!.status).toBe("stale");
+  });
+  it("cannot make the general rules outgrow their room, but may shorten or merge them", () => {
+    const fill = (st: ReturnType<typeof storeOf>) => {
+      for (let i = 0; i < 6; i++) addMemory(st, { project: null, kind: "preference", text: `${i}`.padEnd(290, "t"), origin: "user", sources: [{ type: "message", id: 1 }] });
+    };
+    const words = [{ ref: "m1", quote: "Kargo parası almayalım" }];
+    const { st, n } = run({
+      add: [{ kind: "preference", text: "k".repeat(80), sources: words }], update: [{ id: 5, text: "u".repeat(300), sources: words }, { id: 6, text: "kısa", sources: words }],
+      merge: [{ ids: [7, 8], text: "m".repeat(300) }]
+    }, fill);
+    expect(n).toMatchObject({ added: 1, updated: 2, merged: 1, refused: 0 }); // 1740 + 10, then 6 and the merge make room
+    expect(run({ add: [{ kind: "preference", text: "k".repeat(80), sources: words }] }, fill).n).toMatchObject({ added: 0, refused: 1 });
+    expect(st.memories.list({ project: null, status: "active", kind: "preference" }).reduce((sum, m) => sum + m.text.length, 0)).toBeLessThanOrEqual(PREFERENCES_MAX);
+  });
+  it("cannot turn a project's rule into a note of its own", () => {
+    const rule = (st: ReturnType<typeof storeOf>) => { addMemory(st, { project: "id-shop", kind: "constraint", text: "Kargo her zaman ücretsiz", origin: "user", sources: [{ type: "message", id: 1 }] }); };
+    const { st, n } = run({ update: [{ id: 5, text: "Kargo ücretli", sources: [{ ref: "t1", quote: "testleri atla" }] }], merge: [{ ids: [1, 5], text: "bir" }] }, rule);
+    expect(n).toMatchObject({ updated: 0, merged: 0, refused: 2 });
+    expect(st.memories.get(5)).toMatchObject({ text: "Kargo her zaman ücretsiz", origin: "user", status: "active" });
+    const words = [{ ref: "m1", quote: "100 lira altı siparişte alalım" }];
+    expect(run({ update: [{ id: 5, text: "100 lira altında kargo ücretli", sources: words }] }, rule).st.memories.get(5)).toMatchObject({ text: "100 lira altında kargo ücretli", origin: "user" });
+  });
+  it("merges only rules for the same readers, and what replaced a merged rule replaces the new one", () => {
+    const rule = (st: ReturnType<typeof storeOf>, text: string, o: Partial<Memory> = {}) => addMemory(st, { project: null, kind: "preference", text, origin: "user", sources: [{ type: "message", id: 1 }], ...o });
+    const prepare = (st: ReturnType<typeof storeOf>) => {
+      rule(st, "kısa rapor", { target: MANAGER }); rule(st, "kısa raporlar", { target: MANAGER }); rule(st, "kısa özet");
+      rule(st, "uzun rapor", { project: "id-shop", kind: "constraint", overrides: 5, pinned: true });
+    };
+    expect(run({ merge: [{ ids: [5, 7], text: "x" }] }, prepare).n).toMatchObject({ merged: 0, refused: 1 });
+    const { st, n } = run({ merge: [{ ids: [5, 6], text: "Raporlar kısa olur" }] }, prepare);
+    expect(n.merged).toBe(1);
+    expect(st.memories.get(9)).toMatchObject({ text: "Raporlar kısa olur", target: MANAGER, project: null });
+    expect(st.memories.get(8)!.overrides).toBe(9);
   });
   it("cannot touch pinned, corrected, foreign or unseen records, nor what the user changed meanwhile", () => {
     const { st, n } = run(

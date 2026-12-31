@@ -195,6 +195,8 @@ export interface RunGate {
 export type MemoryKind = "preference" | "request" | "decision" | "constraint" | "fact" | "result" | "module" | "profile" | "summary";
 /** The raw record a memory comes from. `quote` is a passage that code found in it word for word; it outlives the raw record. */
 export interface MemorySource { type: "message" | "task" | "note" | "panel"; id: number; at?: string; quote?: string }
+/** Whom a rule is for: the manager, or the workers (all of them, or those with a task of one of these levels). */
+export interface RuleTarget { role: "manager" | "worker"; levels?: number[] }
 /** One memory record (src/memory.ts). */
 export interface Memory {
   id: number;
@@ -216,6 +218,10 @@ export interface Memory {
   status: "active" | "stale";
   /** The record that replaced this one. */
   mergedInto?: number;
+  /** Rules only (memory-config.ts isRule): whom it is for; unset = everyone. */
+  target?: RuleTarget;
+  /** Project rules only: the general rule that does not apply in this project because this one does. */
+  overrides?: number;
   createdAt: string; updatedAt: string;
 }
 export interface MemorySettings {
